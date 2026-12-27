@@ -35,7 +35,7 @@ class FJiggaSource
 {
 public:
 	virtual ~FJiggaSource() = default;
-	/** What to call it on screen, as in "Search YouTube". */
+	/** The source's name, should a screen ever need to say where the music came from. */
 	virtual FString Name() const = 0;
 	/** More is empty for the first page, or the token that the last page came with. */
 	virtual void Search(const FString& Query, const FString& More, TFunction<void(FJiggaPage Page, FString Error)> Done) = 0;
