@@ -499,8 +499,8 @@ const std::vector<const char*>& Phrases(Difficulty Level)
 	return Rows[(int)Level];
 }
 constexpr double Paths[8][2] = {
-	{ 0.34, -0.41 }, { 0.60, -0.63 }, { 0.74, -0.37 }, { 0.44, -0.20 },
-	{ 0.62, -0.40 }, { 0.38, -0.58 }, { 0.74, -0.52 }, { 0.54, -0.24 },
+	{ 0.28, -0.41 }, { 0.42, -0.63 }, { 0.62, -0.37 }, { 0.33, -0.20 },
+	{ 0.46, -0.40 }, { 0.28, -0.58 }, { 0.74, -0.52 }, { 0.38, -0.24 },
 };
 constexpr double Reach = CubeSize / 2 + 0.03;
 constexpr double MinSwingSpeed = 0.45;

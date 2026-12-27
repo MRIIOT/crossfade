@@ -28,7 +28,8 @@ const Rules& RulesFor(Difficulty Level)
 }
 
 enum Kind { Kick, Other, Snare };
-constexpr double Widths[4] = { 0.38, 0.66, 0.54, 0.74 };
+// One for each beat of a row. Most stay close, so that the few wide ones stand out.
+constexpr double Widths[8] = { 0.28, 0.42, 0.34, 0.62, 0.30, 0.48, 0.74, 0.38 };
 constexpr double Heights[3] = { -0.59, -0.40, -0.24 };
 constexpr double Nudges[3] = { 0, 0.03, -0.03 };
 
@@ -421,7 +422,7 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 		}
 		const double K = H.Heard.Kick, S = H.Heard.Snare;
 		const Kind Drum = K > 1.15 * S && K > 0.9 ? Kick : S > 1.15 * K && S > 0.9 ? Snare : Other;
-		const double Width = Widths[H.Index / 2 % 4], Height = Heights[Drum] + Nudges[H.Index % 3];
+		const double Width = Widths[H.Index / 2 % 8], Height = Heights[Drum] + Nudges[H.Index % 3];
 		const double Before = I ? H.Time - Hits[I - 1].Time : Never, After = I + 1 < Hits.size() ? Hits[I + 1].Time - H.Time : Never;
 		const bool bSolo = Setup.Sabers == 1;
 		// Both sabers go the same way. One that isn't ready needs time to wind up.

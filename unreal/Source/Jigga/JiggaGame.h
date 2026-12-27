@@ -127,6 +127,7 @@ private:
 	FString BestKey() const;
 	double SongTime();
 	bool AreSabersTracked() const;
+	void FindHand(int32 H, FVector& Hand, FQuat& Turn);
 
 	UPROPERTY() TObjectPtr<USceneComponent> Origin;
 	UPROPERTY() TObjectPtr<UCameraComponent> Camera;
@@ -139,6 +140,8 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CubeSkins[2];
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GlowSkins[2];
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FlatSkins[3];
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ArrowSkins[2];
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> DotSkins[2];
 	UPROPERTY() TObjectPtr<UWidgetComponent> MenuCard;
 	UPROPERTY() TObjectPtr<UWidgetComponent> HudCard;
 	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Meshes;
@@ -226,7 +229,12 @@ private:
 	int32 Pointing = 1;
 	FVector2D Pointer = FVector2D(-1);
 	jigga::Blade Blades[2], LastBlades[2];
-	bool bTracked[2] = {};
+	bool bTracked[2] = {}; // Seen now, or lost so briefly that its place can be guessed
+	bool bSwept[2] = {};   // Whether it moved here from its last place, rather than jumping
+	bool bKnown[2] = {}, bInView[2] = {};
+	float Away[2] = {};    // Seconds since the headset last had its position
+	FVector HandFrom[2];      // From the eyes to the hand
+	FQuat Turned[2];
 	float Lost = 0, Buzz[2] = {};
 	enum EButton { LeftTrigger, RightTrigger, PauseButton, BackButton, MenuButton, ButtonCount };
 	UPROPERTY() TObjectPtr<UInputAction> Actions[ButtonCount];

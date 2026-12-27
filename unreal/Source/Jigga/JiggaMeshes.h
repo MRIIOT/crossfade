@@ -22,9 +22,8 @@ struct FJiggaMesh
 	/** A square of the given half size facing -X, centred on the origin. */
 	static FJiggaMesh Card(float HalfWidth, float HalfHeight);
 	static FJiggaMesh Brackets();
-	/** Marks for the front of a block, 100 wide: a chevron pointing right, or a dot. */
-	static FJiggaMesh Arrow();
-	static FJiggaMesh Dot();
+	/** The front of a block, 100 wide, for M_Mark to draw an arrow or a dot on. */
+	static FJiggaMesh Mark();
 	/** A spiked ball. */
 	static FJiggaMesh Bomb();
 	static FJiggaMesh Sky();

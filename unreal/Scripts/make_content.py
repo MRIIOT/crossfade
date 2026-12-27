@@ -157,32 +157,61 @@ float up = smoothstep(-.57, .58, p.y);
 float face = smoothstep(.87, 1., n.z);
 float edge = 1. - max(max(abs(n.x), abs(n.y)), abs(n.z));
 float fresnel = pow(1. - saturate(dot(normal, view)), 2.);
-float3 dark = lerp(float3(.008, .045, .25), float3(.42, .012, .04), tint.r);
-float3 col = lerp(dark, tint, .16 + .42 * up + .25 * face);
-col += float3(.24, .2, .23) * max(0., normal.y);
-col += tint * (fresnel + .44 * smoothstep(0., .07, edge));
-col += float3(.95, .91, .86) * (.84 * pow(max(0., dot(normal, normalize(float3(-.25, .71, .68)))), 24.)
-  + .56 * pow(max(0., dot(normal, normalize(float3(.93, .34, .17)))), 36.) + .74 * pow(fresnel, 3.));
-col += smoothstep(.82, .88, rv.y) * .14 + exp(-abs(rv.y - .68) * 32.) * .23;
+float3 deep = lerp(float3(.0, .035, .17), float3(.23, .01, .045), tint.r);
+float3 rich = lerp(float3(.0, .47, .96), float3(1., .20, .04), tint.r);
+float3 hot = lerp(tint, float3(1., .97, .92), .62);
+// Dark glass, lit from inside, with a bright rim.
+float3 col = lerp(deep, rich, .10 + .30 * up);
+col += rich * (.55 * fresnel + .5 * smoothstep(.02, .10, edge));
+col += float3(.9, .92, 1.) * (.7 * pow(max(0., dot(normal, normalize(float3(-.25, .71, .68)))), 30.) + .35 * pow(fresnel, 3.));
+col += (smoothstep(.80, .86, rv.y) * .16 + exp(-abs(rv.y - .66) * 34.) * .20) * lerp(tint, 1., .4);
 float2 uv = n.z > .85 ? p.xy : (abs(n.x) > abs(n.y) ? p.zy : p.xz);
-float d = t.box(uv, float2(.431, .431), .125);
+float d = t.box(uv, float2(.425, .425), .13);
 float aa = min(.024, max(.001, fwidth(d)));
 if (n.z > .85) {
-  float3 fill = lerp(dark, tint, .6 + .34 * up - .16 * p.x);
-  fill += float3(.19, .14, .11) * smoothstep(.22, .24, p.y + p.x * .35) * up;
-  fill += float3(.10, .045, .04) * up;
-  fill += tint * (.55 * exp(-abs(d) * 13.) + .25 * exp(-length(uv) * 6.));
-  fill *= 1. - .4 * exp(-dot(uv, uv) * 9.); // Sets off the arrow
-  col = lerp(col, fill, 1. - smoothstep(-aa, aa, d));
-  col *= 1. - .42 * exp(-abs(d - .017) * 90.);
-  col += (.48 + .5 * up) * float3(.96, .92, .88) * exp(-abs(d) * 100.);
-  col += tint * exp(-abs(d + .022) * 120.);
+  // A frame of light around a sunken panel.
+  float inner = d + .082;
+  float3 frame = lerp(rich, tint, .55 + .45 * up) + .22 * up;
+  frame += (hot - frame) * exp(-abs(d + .040) * 85.);
+  float3 panel = lerp(deep, rich, .16 + .34 * up);
+  panel += tint * (.46 * exp(inner * 19.) + .14 * exp(-dot(uv, uv) * 11.));
+  panel *= 1. - .45 * exp(inner * 75.) * smoothstep(-.1, .3, uv.y);
+  panel += float3(.13, .14, .16) * smoothstep(.0, .012, uv.y + uv.x * .4 - .17) * (.35 + .65 * up);
+  float3 front = lerp(panel, frame, smoothstep(-aa, aa, inner));
+  col = lerp(col, front, 1. - smoothstep(-aa, aa, d));
+  col += hot * .55 * exp(-abs(d) * 80.);
 } else if (abs(n.x) > .96 || abs(n.y) > .96) {
   float front = .5 - p.z;
-  col *= .54 + .46 * smoothstep(.025, .043, abs(front - .188));
-  col += (tint + .16) * exp(-abs(front - .191) * 95.);
-  col += (tint + .44) * exp(-abs(front - .84) * 43.);
+  col = lerp(col, deep, .35 * smoothstep(-.05, -.16, d));
+  col += tint * .85 * exp(-abs(d + .03) * 60.);
+  col += tint * .30 * exp(-front * 5.);
 }
+return t.finish(col);
+'''
+
+# An arrow pointing right with a fainter one behind it, or a dot in a ring.
+MARK = HEAD + '''
+float2 q = float2(UV.x - .5, .5 - UV.y);
+float d, echo;
+if (Dot > .5) {
+  float r = length(q);
+  d = r - .135;
+  echo = abs(r - .235) - .012;
+} else {
+  float2 a = float2(q.x, abs(q.y));
+  // Distance to a bold, rounded chevron: a line from its tip to one end.
+  float2 tip = float2(.235, 0.), arm = float2(-.255, .285);
+  float2 e = a - tip;
+  d = length(e - arm * saturate(dot(e, arm) / dot(arm, arm))) - .066;
+  e.x += .205;
+  arm *= .74;
+  echo = length(e - arm * saturate(dot(e, arm) / dot(arm, arm))) - .021;
+}
+float aa = max(.004, fwidth(d));
+float core = 1. - smoothstep(-aa, aa, d), faint = 1. - smoothstep(-aa, aa, echo);
+float3 col = max(core, .55 * faint) * float3(1., 1., 1.);
+col += Tint.rgb * (1. - core) * (.60 * exp(-max(d, 0.) * 26.) + .22 * exp(-max(echo, 0.) * 40.));
+col *= 1. - smoothstep(.40, .5, max(abs(q.x), abs(q.y)));
 return t.finish(col);
 '''
 
@@ -295,6 +324,7 @@ noise = make_noise()
 material('M_Sky', SKY, ['P', 'Noise', 'Charge', 'Drop'])
 material('M_Track', TRACK, ['P', 'Clock', 'Pulse', 'Charge', 'Drop'])
 material('M_Cube', CUBE, ['P', 'N', 'W', 'V', 'Tint'])
+material('M_Mark', MARK, ['UV', 'Tint', 'Dot'], additive=True)
 material('M_Light', LIGHT, ['UV', 'Color'], additive=True)
 material('M_Glow', GLOW, ['UV', 'Tint'], additive=True)
 material('M_Beam', BEAM, ['UV', 'Tint'], additive=True)

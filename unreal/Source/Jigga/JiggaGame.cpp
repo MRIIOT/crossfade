@@ -15,6 +15,7 @@
 #include "IOpenXRHMD.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
+#include "IMotionController.h"
 #include "IXRTrackingSystem.h"
 #include "JiggaMusic.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -23,6 +24,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Features/IModularFeatures.h"
 #include "MotionControllerComponent.h"
 #include "ProceduralMeshComponent.h"
 #include "UnrealClient.h"
@@ -182,6 +184,9 @@ void AJiggaPawn::BeginPlay()
 		CubeSkins[H] = Tinted(TEXT("M_Cube"), Tint[H]);
 		GlowSkins[H] = Tinted(TEXT("M_Glow"), Paint[H]);
 		FlatSkins[H] = Tinted(TEXT("M_Flat"), Paint[H]);
+		ArrowSkins[H] = Tinted(TEXT("M_Mark"), Tint[H]);
+		DotSkins[H] = Tinted(TEXT("M_Mark"), Tint[H]);
+		DotSkins[H]->SetScalarParameterValue(TEXT("Dot"), 1);
 
 		// The blade runs along +X from its base. The grip sits behind it.
 		Sabers[H] = NewObject<USceneComponent>(this);
@@ -211,10 +216,10 @@ void AJiggaPawn::BeginPlay()
 		Lasers[H] = AddMesh(Ray, FlatSkins[H]);
 		Lasers[H]->SetVisibility(false);
 	}
-	const FJiggaMesh Arrow = FJiggaMesh::Arrow(), Dot = FJiggaMesh::Dot();
+	const FJiggaMesh Mark = FJiggaMesh::Mark();
 	for (int32 I = 0; I < 28; I++)
 	{
-		FCube Cube{ AddMesh(Block, CubeSkins[0]), AddMesh(Halo, GlowSkins[0]), AddMesh(Arrow, FlatSkins[2]), AddMesh(Dot, FlatSkins[2]) };
+		FCube Cube{ AddMesh(Block, CubeSkins[0]), AddMesh(Halo, GlowSkins[0]), AddMesh(Mark, ArrowSkins[0]), AddMesh(Mark, DotSkins[0]) };
 		for (UProceduralMeshComponent* Part : { Cube.Block, Cube.Glow, Cube.Arrow, Cube.Dot }) Part->SetVisibility(false);
 		Cube.Arrow->SetTranslucentSortPriority(2);
 		Cube.Dot->SetTranslucentSortPriority(2);
@@ -703,6 +708,51 @@ void AJiggaPawn::ReadInput(float Dt)
 	bBackButton = bPressed[BackButton];
 }
 
+/**
+ * Where a hand is, even just after the cameras lose sight of it. The controller
+ * still feels itself turning, so follow that and keep the hand where it was beside the player.
+ */
+void AJiggaPawn::FindHand(int32 H, FVector& Hand, FQuat& Turn)
+{
+	constexpr float Guessing = 3, Frozen = 0.5f; // Seconds with and without its rotation
+	const FVector Eye = Camera->GetComponentLocation();
+	const bool bSeen = Grips[H]->IsTracked() && Aims[H]->IsTracked();
+	const bool bView = bSeen && Grips[H]->CurrentTrackingStatus == ETrackingStatus::Tracked;
+	bSwept[H] = true;
+	if (bSeen)
+	{
+		Hand = Grips[H]->GetComponentLocation();
+		Turn = Aims[H]->GetComponentQuat();
+		// Back in view, its real place can be far from the guess. That jump isn't a swing.
+		if (bKnown[H] && (Away[H] > 0 || bView != bInView[H]) && FVector::Dist(Hand, Eye + HandFrom[H]) > 12) bSwept[H] = false;
+		if (Away[H] > 0.1f) UE_LOG(LogJigga, Display, TEXT("%s controller back after %.2f s"), H ? TEXT("Right") : TEXT("Left"), Away[H]);
+		Away[H] = 0;
+		bTracked[H] = bKnown[H] = true;
+	}
+	else
+	{
+		bool bTurning = false;
+		Hand = Eye + HandFrom[H];
+		Turn = Turned[H];
+		const FName Source = Aims[H]->GetTrackingMotionSource();
+		for (IMotionController* Each : IModularFeatures::Get().GetModularFeatureImplementations<IMotionController>(IMotionController::GetModularFeatureName()))
+		{
+			FRotator Rotation = FRotator::ZeroRotator;
+			FVector Ignored;
+			// This version answers with whatever is known, and no rotation at all is exactly zero.
+			if (!Each || !Each->GetControllerOrientationAndPosition(0, Source, Rotation, Ignored, 100) || Rotation.IsZero()) continue;
+			Turn = Origin->GetComponentQuat() * Rotation.Quaternion();
+			bTurning = true;
+			break;
+		}
+		Away[H] += GetWorld()->GetDeltaSeconds();
+		bTracked[H] = bKnown[H] && Mode == EMode::Playing && Away[H] < (bTurning ? Guessing : Frozen);
+	}
+	bInView[H] = bView;
+	HandFrom[H] = Hand - Eye;
+	Turned[H] = Turn;
+}
+
 void AJiggaPawn::PoseSabers()
 {
 	const FVector Eye = Camera->GetComponentLocation();
@@ -711,15 +761,18 @@ void AJiggaPawn::PoseSabers()
 	{
 		if (!bDemo)
 		{
-			bTracked[H] = Grips[H]->IsTracked() && Aims[H]->IsTracked();
-			const FVector Along = Aims[H]->GetComponentQuat().RotateVector(Lean);
-			const FVector Base = Grips[H]->GetComponentLocation() + Along * 10;
+			FVector Hand;
+			FQuat Turn;
+			FindHand(H, Hand, Turn);
+			const FVector Along = Turn.RotateVector(Lean);
+			const FVector Base = Hand + Along * 10;
 			Blades[H] = { jigga::Hand(H), FromWorld(Base), FromWorld(Base + Along * SaberLength * 100) };
 			// Attached to the grip, the saber also gets the headset's last-moment pose update.
 			Sabers[H]->SetWorldLocationAndRotation(Base, Along.ToOrientationQuat());
 		}
 		else
 		{
+			bSwept[H] = true;
 			const FVector Base = ToWorld(Blades[H].Base), Tip = ToWorld(Blades[H].Tip);
 			Sabers[H]->SetWorldLocationAndRotation(Base, (Tip - Base).ToOrientationQuat());
 		}
@@ -1052,7 +1105,7 @@ void AJiggaPawn::Tick(float Dt)
 		const auto& Beats = Current().Beat.Beats;
 		while (Beat + 1 < int32(Beats.size()) && Beats[Beat + 1] <= Time) Beat++;
 		std::vector<jigga::Blade> Swings;
-		for (int32 H = 0; H < 2; H++) if (bTracked[H]) Swings.push_back(Blades[H]);
+		for (int32 H = 0; H < 2; H++) if (bTracked[H] && bSwept[H]) Swings.push_back(Blades[H]);
 		// Without a headset or a demo there is no head to hit a wall with.
 		const jigga::Vec Head = FromWorld(Camera->GetComponentLocation());
 		for (const jigga::Event& Event : Game->Update(Time, Swings, &Head)) React(Event, Time);
@@ -1225,6 +1278,7 @@ void AJiggaPawn::ShowCubes(double Time)
 			UProceduralMeshComponent* Mark = bAny ? Cube.Dot : Cube.Arrow;
 			Mark->SetWorldLocationAndRotation(At, Cube.Block->GetComponentQuat() * FQuat(FVector::ForwardVector, FMath::Max(0, N.Cut) * UE_PI / 4));
 			Mark->SetWorldScale3D(Scale);
+			Mark->SetMaterial(0, (bAny ? DotSkins : ArrowSkins)[N.Side]);
 			Mark->SetVisibility(true);
 			(bAny ? Cube.Arrow : Cube.Dot)->SetVisibility(false);
 			if (N.Bleep) Mark->SetVisibility(false);
