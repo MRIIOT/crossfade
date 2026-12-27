@@ -209,12 +209,13 @@ void AJiggaPawn::BeginPlay()
 		Lasers[H] = AddMesh(Ray, FlatSkins[H]);
 		Lasers[H]->SetVisibility(false);
 	}
+	const FJiggaMesh Arrow = FJiggaMesh::Arrow(), Dot = FJiggaMesh::Dot();
 	for (int32 I = 0; I < 28; I++)
 	{
-		FCube Cube{ AddMesh(Block, CubeSkins[0]), nullptr };
-		Cube.Glow = AddMesh(Halo, GlowSkins[0]);
-		Cube.Block->SetVisibility(false);
-		Cube.Glow->SetVisibility(false);
+		FCube Cube{ AddMesh(Block, CubeSkins[0]), AddMesh(Halo, GlowSkins[0]), AddMesh(Arrow, FlatSkins[2]), AddMesh(Dot, FlatSkins[2]) };
+		for (UProceduralMeshComponent* Part : { Cube.Block, Cube.Glow, Cube.Arrow, Cube.Dot }) Part->SetVisibility(false);
+		Cube.Arrow->SetTranslucentSortPriority(2);
+		Cube.Dot->SetTranslucentSortPriority(2);
 		Cubes.Add(Cube);
 	}
 	const FJiggaMesh Corner = FJiggaMesh::Brackets();
@@ -273,6 +274,8 @@ void AJiggaPawn::BeginPlay()
 	FFileHelper::LoadFileToString(Query, *(FJiggaAudio::MusicFolder() / TEXT("../search.txt")));
 	FFileHelper::LoadFileToString(Id, *(FJiggaAudio::MusicFolder() / TEXT("../fetch.txt")));
 #endif
+	FParse::Value(FCommandLine::Get(), TEXT("JiggaLevel="), Level);
+	Level = FMath::Clamp(Level, 0, 2);
 	Query.TrimStartAndEndInline();
 	Id.TrimStartAndEndInline();
 	if (!Query.IsEmpty() || !Id.IsEmpty()) FJiggaSource::Probe(Query, Id);
@@ -292,10 +295,12 @@ void AJiggaPawn::EndPlay(const EEndPlayReason::Type Reason)
 void AJiggaPawn::LoadPrefs()
 {
 	auto Int = [](const TCHAR* Key, int32& Value) { GConfig->GetInt(Prefs, Key, Value, GGameUserSettingsIni); };
-	Int(TEXT("Level"), Level);
+	// "Level" held the old difficulties, whose Hard is now Easy.
+	Int(TEXT("Difficulty"), Level);
 	Int(TEXT("Setup"), Setup);
 	Level = FMath::Clamp(Level, 0, 2);
 	Setup = FMath::Clamp(Setup, 0, 2);
+	for (int32 I = 0; I < 3; I++) Int(*FString::Printf(TEXT("Modifiers%d"), I), Changes[I]);
 	GConfig->GetFloat(Prefs, TEXT("DelayMs"), DelayMs, GGameUserSettingsIni);
 	float Volume = Audio->Volume;
 	GConfig->GetFloat(Prefs, TEXT("Volume"), Volume, GGameUserSettingsIni);
@@ -304,8 +309,9 @@ void AJiggaPawn::LoadPrefs()
 
 void AJiggaPawn::SavePrefs()
 {
-	GConfig->SetInt(Prefs, TEXT("Level"), Level, GGameUserSettingsIni);
+	GConfig->SetInt(Prefs, TEXT("Difficulty"), Level, GGameUserSettingsIni);
 	GConfig->SetInt(Prefs, TEXT("Setup"), Setup, GGameUserSettingsIni);
+	for (int32 I = 0; I < 3; I++) GConfig->SetInt(Prefs, *FString::Printf(TEXT("Modifiers%d"), I), Changes[I], GGameUserSettingsIni);
 	GConfig->SetFloat(Prefs, TEXT("DelayMs"), DelayMs, GGameUserSettingsIni);
 	GConfig->SetFloat(Prefs, TEXT("Volume"), Audio->Volume, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
@@ -313,7 +319,11 @@ void AJiggaPawn::SavePrefs()
 
 FString AJiggaPawn::BestKey() const
 {
-	return FString::Printf(TEXT("Best_%08x_%d_%d"), GetTypeHash(Selected), Level, Setup);
+	// Swing scoring began a second set of best scores.
+	FString Key = FString::Printf(TEXT("Best2_%08x_%d_%d"), GetTypeHash(Selected), Level, Setup);
+	// Each choice of modifiers has its own best score.
+	if (Changes[Level]) Key += FString::Printf(TEXT("_%d"), Changes[Level]);
+	return Key;
 }
 
 void AJiggaPawn::Select(const FString& File)
@@ -326,16 +336,35 @@ void AJiggaPawn::Select(const FString& File)
 
 void AJiggaPawn::PrepareLevel()
 {
-	if (Mode != EMode::Menu || bSearching || Pending.IsValid() || !Songs.Contains(Selected)) return;
+	if (Mode != EMode::Menu || bSearching || !Songs.Contains(Selected)) return;
 	bDeleting = bSettings = false;
 	Audio->Preview();
 	Message.Empty();
+	Track.reset();
+	bStartWhenReady = false;
 	Mode = EMode::Loading;
+	Load();
+}
+
+/** Prepare the selected song behind the modifiers. One song loads at a time. */
+void AJiggaPawn::Load()
+{
+	if (Pending.IsValid()) return;
+	PendingFile = Selected;
 	LoadStage.store(FJiggaAudio::EStage::Decode);
 	Pending = Async(EAsyncExecution::Thread, [Path = FJiggaAudio::MusicFolder() / Selected, Stage = &LoadStage]
 	{
 		return FJiggaAudio::Load(Path, *Stage);
 	});
+}
+
+jigga::Modifiers AJiggaPawn::Mods() const
+{
+	jigga::Modifiers M = jigga::UsualFor(jigga::Difficulty(Level));
+	bool* Switches[] = { &M.bArrows, &M.bStrict, &M.bSwings, &M.bQuick, &M.bDoubles };
+	for (int32 I = 0; I < 5; I++) if (Changes[Level] >> I & 1) *Switches[I] = !*Switches[I];
+	M.Pace = (M.Pace + (Changes[Level] >> 5)) % 3;
+	return M;
 }
 
 void AJiggaPawn::Start()
@@ -346,6 +375,7 @@ void AJiggaPawn::Start()
 	Options.Duration = Track->Duration;
 	Options.Beat = Track->Beat;
 	Options.Level = jigga::Difficulty(Level);
+	Options.Chosen = Mods();
 	Options.Sabers = Setup == 2 ? 2 : 1;
 	Options.Solo = Setup == 0 ? jigga::Left : jigga::Right;
 	Game = MakeUnique<jigga::Game>(Options);
@@ -386,7 +416,7 @@ void AJiggaPawn::Finish()
 	Best = FMath::Max(Previous, Game->Score);
 	GConfig->SetInt(Prefs, *BestKey(), Best, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
-	UE_LOG(LogJigga, Display, TEXT("Finished: score %d, %d hits, %d misses, %d perfect"), Game->Score, Game->Hits, Game->Misses, Game->Perfect);
+	UE_LOG(LogJigga, Display, TEXT("Finished: score %d, %d hits, %d misses, %d perfect, average cut %d"), Game->Score, Game->Hits, Game->Misses, Game->Perfect, Game->AverageCut());
 }
 
 void AJiggaPawn::Home()
@@ -544,11 +574,14 @@ void AJiggaPawn::PressButtons(float Dt)
 	const FStep Steps[] = {
 		{ EMode::Menu, RightTrigger, TEXT("DIFFICULTY") }, { EMode::Menu, LeftTrigger, TEXT("DIFFICULTY") }, { EMode::Menu, RightTrigger, TEXT("DIFFICULTY") },
 		{ EMode::Menu, LeftTrigger, TEXT("SABERS") }, { EMode::Menu, RightTrigger, TEXT("SABERS") }, { EMode::Menu, LeftTrigger, TEXT("SABERS") },
-		{ EMode::Menu, RightTrigger, TEXT("PLAY") },
+		// Go back while the song loads, then change and restore a modifier.
+		{ EMode::Menu, RightTrigger, TEXT("PLAY") }, { EMode::Loading, BackButton, nullptr, 0.1f }, { EMode::Menu, RightTrigger, TEXT("PLAY") },
+		{ EMode::Loading, RightTrigger, TEXT("Arrows") }, { EMode::Loading, LeftTrigger, TEXT("Block speed") }, { EMode::Loading, RightTrigger, TEXT("Reset") },
+		{ EMode::Loading, RightTrigger, TEXT("PLAY") },
 		{ EMode::Playing, PauseButton, nullptr }, { EMode::Paused, PauseButton, nullptr }, { EMode::Playing, BackButton, nullptr },
 		{ EMode::Paused, LeftTrigger, TEXT("Resume") }, { EMode::Playing, MenuButton, nullptr }, { EMode::Paused, BackButton, nullptr },
 		// A second song, then a restart, after pausing partway through another.
-		{ EMode::Menu, RightTrigger, TEXT("*") }, { EMode::Menu, RightTrigger, TEXT("PLAY") }, { EMode::Playing, BackButton, nullptr, 6 },
+		{ EMode::Menu, RightTrigger, TEXT("*") }, { EMode::Menu, RightTrigger, TEXT("PLAY") }, { EMode::Loading, RightTrigger, TEXT("PLAY"), 0.1f }, { EMode::Playing, BackButton, nullptr, 6 },
 		{ EMode::Paused, RightTrigger, TEXT("Restart") }, { EMode::Playing, BackButton, nullptr, 6 }, { EMode::Paused, BackButton, nullptr },
 		{ EMode::Menu, RightTrigger, TEXT("Quit") } };
 	if (TestStep >= int32(UE_ARRAY_COUNT(Steps))) return;
@@ -580,7 +613,7 @@ void AJiggaPawn::PressButtons(float Dt)
 		UE_LOG(LogJigga, Display, TEXT("Blocks in '%s' at %.1f s: %d on the way, next in %.1f s, %d hit, %d missed"), *Track->Title, SongTime(), int32(Game->Visible.size()), Next, Game->Hits, Game->Misses);
 	}
 	if (TestAge < Step.Wait + 0.6f) return;
-	UE_LOG(LogJigga, Display, TEXT("Button test step %d done: now mode %d, level %d"), TestStep, int32(Mode), Level);
+	UE_LOG(LogJigga, Display, TEXT("Button test step %d done: now mode %d, level %d, modifiers changed %d"), TestStep, int32(Mode), Level, Changes[Level]);
 	TestStep++;
 	TestAge = 0;
 }
@@ -588,16 +621,11 @@ void AJiggaPawn::PressButtons(float Dt)
 void AJiggaPawn::Demo(double Time)
 {
 	if (Mode == EMode::Menu && Message.IsEmpty() && DemoAge > 4 && !bButtonTest && !bSearching && !bSettings && !FParse::Param(FCommandLine::Get(), TEXT("JiggaOrbit"))) PrepareLevel();
+	if (Mode == EMode::Loading && Track && DemoAge > 7 && !bButtonTest) Start();
 	if (!Game) return;
 	for (int32 H = 0; H < 2; H++)
 	{
-		double X = H ? 0.3 : -0.3, Y = -0.3;
-		for (const jigga::Note& N : Game->Notes)
-		{
-			const double U = (Time - N.Time) / 0.09;
-			if (N.Side == H && FMath::Abs(U) < 1) { X = N.Position.X + U * 0.35; Y = N.Position.Y - U * 0.12; }
-		}
-		Blades[H] = { jigga::Hand(H), { X * 0.6, Y - 0.12, -0.32 }, { X, Y, -1.25 } };
+		Blades[H] = jigga::PlayWell(Game->Notes, jigga::Hand(H), Time);
 		bTracked[H] = true;
 	}
 }
@@ -613,12 +641,17 @@ void AJiggaPawn::Tick(float Dt)
 	{
 		std::shared_ptr<FJiggaTrack> Loaded = Pending.Get();
 		Pending.Reset();
-		Message = Loaded->Error;
-		Mode = EMode::Menu;
-		if (Message.IsEmpty())
+		// The player may have gone back, or on to another song.
+		if (Mode == EMode::Loading && PendingFile != Selected) Load();
+		else if (Mode == EMode::Loading)
 		{
-			Track = MoveTemp(Loaded);
-			Start();
+			Message = Loaded->Error;
+			if (!Message.IsEmpty()) Mode = EMode::Menu;
+			else
+			{
+				Track = MoveTemp(Loaded);
+				if (bStartWhenReady) Start();
+			}
 		}
 		MenuKey.Empty();
 	}
@@ -647,6 +680,12 @@ void AJiggaPawn::Tick(float Dt)
 			else ToggleSearch();
 			MenuKey.Empty();
 		}
+		else if (bBackButton && Mode == EMode::Loading)
+		{
+			Track.reset();
+			Mode = EMode::Menu;
+			Select(Selected);
+		}
 		else if (bBackButton && bDeleting) bDeleting = false;
 		else if (bBackButton && bSettings) bSettings = false;
 		else if (bPauseButton && Mode == EMode::Paused) Resume();
@@ -667,7 +706,8 @@ void AJiggaPawn::Tick(float Dt)
 		for (int32 H = 0; H < 2; H++) if (bTracked[H]) Swings.push_back(Blades[H]);
 		for (const jigga::Event& Event : Game->Update(Time, Swings))
 		{
-			Feedback = Event.bHit ? FString::Printf(TEXT("%s  +%d"), *FString(Event.Rating).ToUpper(), Event.Points) : TEXT("MISS");
+			Feedback = FString(Event.Rating).ToUpper();
+			if (Event.bHit) Feedback += FString::Printf(TEXT("  +%d"), Event.Points);
 			FeedbackUntil = Time + 0.42;
 			if (!Event.bHit) continue;
 			const int32 H = Event.BladeSide;
@@ -717,7 +757,7 @@ void AJiggaPawn::Tick(float Dt)
 		if (StatsAt > 0) UE_LOG(LogJigga, Display, TEXT("Stats: mode %d, %.1f fps, worst frame %.1f ms, song %.3f, output latency %.1f ms, display lead %.1f ms, tracked %d %d%s"),
 			int32(Mode), Frames / (Now - StatsAt), WorstFrame * 1000, Time, Audio->LatencyMs(),
 			bPlaying ? (SongTime() + DelayMs * 0.001 - Audio->SongTimeAt(FJiggaAudio::HostNow())) * 1000 : 0, bTracked[0], bTracked[1],
-			Game ? *FString::Printf(TEXT(", hits %d, misses %d, perfect %d"), Game->Hits, Game->Misses, Game->Perfect) : TEXT(""));
+			Game ? *FString::Printf(TEXT(", hits %d, misses %d, perfect %d, average cut %d"), Game->Hits, Game->Misses, Game->Perfect, Game->AverageCut()) : TEXT(""));
 		StatsAt = Now;
 		Frames = 0;
 		WorstFrame = 0;
@@ -726,7 +766,7 @@ void AJiggaPawn::Tick(float Dt)
 	if (bDemo && FParse::Param(FCommandLine::Get(), TEXT("JiggaShots")))
 	{
 		static int32 Shot = 0;
-		const double At[] = { 3.5, 9, 11.3, 14.2 };
+		const double At[] = { FParse::Param(FCommandLine::Get(), TEXT("JiggaOrbit")) ? 3.5 : 6.5, 9, 11.3, 14.2 };
 		if (Shot == 3 && Mode == EMode::Playing && FParse::Param(FCommandLine::Get(), TEXT("JiggaPauseShot"))) Pause();
 		if (FParse::Param(FCommandLine::Get(), TEXT("JiggaOrbit")))
 		{
@@ -771,12 +811,19 @@ void AJiggaPawn::ShowCubes(double Time)
 			Cube.Glow->SetWorldScale3D(Scale);
 			Cube.Glow->SetMaterial(0, GlowSkins[N.Side]);
 			Cube.Glow->SetVisibility(true);
+			const bool bAny = N.Cut == jigga::AnyWay;
+			UProceduralMeshComponent* Mark = bAny ? Cube.Dot : Cube.Arrow;
+			Mark->SetWorldLocationAndRotation(At, Cube.Block->GetComponentQuat() * FQuat(FVector::ForwardVector, FMath::Max(0, N.Cut) * UE_PI / 4));
+			Mark->SetWorldScale3D(Scale);
+			Mark->SetVisibility(true);
+			(bAny ? Cube.Arrow : Cube.Dot)->SetVisibility(false);
 			if (Eta > 0.54 || Eta < -0.09 || J == Targets.Num()) continue;
 			TargetSkins[J]->SetVectorParameterValue(TEXT("Tint"), Hex(N.Side ? 0x84faff : 0xffb58a) * FMath::Min(1.0, (0.54 - Eta) * 6));
 			Targets[J]->SetWorldLocation(::ToWorld(N.Position.X, N.Position.Y, jigga::HitZ));
 			Targets[J++]->SetVisibility(true);
 		}
-	for (; I < Cubes.Num(); I++) { Cubes[I].Block->SetVisibility(false); Cubes[I].Glow->SetVisibility(false); }
+	for (; I < Cubes.Num(); I++) 
+		for (UProceduralMeshComponent* Part : { Cubes[I].Block, Cubes[I].Glow, Cubes[I].Arrow, Cubes[I].Dot }) Part->SetVisibility(false);
 	for (; J < Targets.Num(); J++) Targets[J]->SetVisibility(false);
 }
 
@@ -785,7 +832,7 @@ void AJiggaPawn::Burst(const jigga::Note& Note, double Angle)
 	FBurst& Each = Bursts[NextBurst++ % UE_ARRAY_COUNT(Bursts)];
 	Each.Age = 0;
 	const FVector At = ::ToWorld(Note.Position.X, Note.Position.Y, FMath::Min(-0.64, Note.Position.Z));
-	const FQuat Slice(FVector::ForwardVector, -Angle);
+	const FQuat Slice(FVector::ForwardVector, Angle);
 	for (int32 I = 0; I < Each.Shards.Num(); I++)
 	{
 		FShard& Shard = Each.Shards[I];
@@ -827,7 +874,7 @@ void AJiggaPawn::DrawHud(double Time)
 	if (!Note.IsEmpty())
 	{
 		C.Box(230, 162, 500, 66, FLinearColor(0.003f, 0.004f, 0.018f, 0.9f));
-		C.Text(Note, 480, 195, 40, Note == TEXT("MISS") || !AreSabersTracked() ? Warm : Ice, 470);
+		C.Text(Note, 480, 195, 40, Note == TEXT("MISS") || Note.StartsWith(TEXT("WRONG WAY")) || !AreSabersTracked() ? Warm : Ice, 470);
 	}
 	HudPanel->Show(C);
 }
@@ -903,9 +950,10 @@ void AJiggaPawn::DrawMenu()
 	for (int32 I = 0; I < Menu.Buttons.Num(); I++) if (Menu.Buttons[I].Area.IsInside(Pointer)) Over = I;
 	const bool bBusy = Mode == EMode::Loading;
 	const auto Stage = LoadStage.load();
-	const int32 Phase = bBusy ? int32(FMath::Fmod(FPlatformTime::Seconds(), 1.0) * 24) : 0;
+	const int32 Phase = bBusy && !Track ? int32(FMath::Fmod(FPlatformTime::Seconds(), 1.0) * 24) : 0;
 	FString Key = FString::Printf(TEXT("%d|%d|%s|%d|%d|%d|%.0f|%.2f|%s|%d|%d|%d|%d|%d"), int32(Mode), Over, *Selected, FirstSong, Level, Setup, DelayMs,
 		Audio->Volume.load(), *Message, Track ? 1 : 0, Songs.Num(), Phase, int32(Stage), int32(bSettings));
+	Key += FString::Printf(TEXT("|%d|%d"), Changes[Level], bStartWhenReady);
 	Key += FString::Printf(TEXT("|%d|%d|%d|%d|%d|%lld|%lld|%d|%d|%s|%s"), bSearching, bDeleting,
 		SearchPageIndex, Choice, Results.Num(), Received, Total, bWaiting, bDownloading, *SearchText, *SearchError);
 	if (Key == MenuKey) return;
@@ -940,7 +988,7 @@ void AJiggaPawn::DrawMenu()
 			C.Text(Values[I], 250 + I * 390, 350, 76, I ? White : Ice, 360);
 			C.Text(Labels[I], 250 + I * 390, 420, 30, Muted);
 		}
-		C.Text(FString::Printf(TEXT("%d perfect   %d great   %d good   %d missed"), Game->Perfect, Game->Great, Game->Good, Game->Misses), W / 2, 492, 32, White);
+		C.Text(FString::Printf(TEXT("%d perfect   %d great   %d good   %d missed   /   average cut %d"), Game->Perfect, Game->Great, Game->Good, Game->Misses, Game->AverageCut()), W / 2, 492, 32, White);
 		C.Text(bNewBest ? FString(TEXT("New best score!")) : TEXT("Best score  ") + Grouped(Best), W / 2, 542, 32, bNewBest ? Warm : Muted);
 		C.Button(90, 610, 380, 100, TEXT("Play again"), 42, true, [this] { Start(); });
 		C.Button(490, 610, 460, 100, TEXT("Choose a song"), 40, false, [this] { Home(); });
@@ -962,22 +1010,6 @@ void AJiggaPawn::DrawMenu()
 		if (bSettings) DrawSettings();
 		else DrawLibrary();
 	}
-	else
-	{
-		C.Box(180, 626, 920, 130, FLinearColor(FColor(10, 7, 32)), 65);
-		Record(640, 350, 295, Selected, true, false);
-		C.Text(FJiggaAudio::TitleOf(Selected).Left(45), 640, 554, 40, White, 836);
-		// The spinner animates independently. Only worker milestones change the label.
-		for (int32 J = 0; J < 20; J++)
-		{
-			const double Angle = (Phase - J) * UE_DOUBLE_PI / 12;
-			const float Intensity = FMath::Square(1.f - J / 21.f);
-			C.Box(365 + 31 * FMath::Cos(Angle), 693 + 31 * FMath::Sin(Angle), 10, 10,
-				FLinearColor(0.04f, 0.94f, 1.f, Intensity), 5);
-		}
-		const TCHAR* Status = Stage == FJiggaAudio::EStage::Decode ? TEXT("Decoding audio...")
-			: Stage == FJiggaAudio::EStage::Analyze ? TEXT("Analyzing rhythm...") : TEXT("Preparing playback...");
-		C.Text(Status, 441, 698, 44, White, 565, 0);
-	}
+	else DrawModifiers();
 	MenuPanel->Show(C);
 }

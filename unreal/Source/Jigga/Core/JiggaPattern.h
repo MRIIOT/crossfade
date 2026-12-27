@@ -11,6 +11,7 @@ struct Step
 	int Side = 0;   // 0 left, 1 right
 	int Lane = 0;   // -1, 0 or 1
 	double Width = 0, Height = 0;
+	int Cut = AnyWay;
 };
 
 // Grid holds the playable beats. Steps begin on its fifth.

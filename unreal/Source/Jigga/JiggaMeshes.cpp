@@ -104,6 +104,22 @@ FJiggaMesh FJiggaMesh::Brackets()
 	return Mesh;
 }
 
+FJiggaMesh FJiggaMesh::Arrow()
+{
+	FJiggaMesh Mesh;
+	auto At = [](double Y, double Z) { return FVector(-51.5, Y, Z); };
+	for (const double S : { -1.0, 1.0 }) Mesh.Quad(At(30, 0), At(-6, 36 * S), At(-30, 36 * S), At(6, 0));
+	return Mesh;
+}
+
+FJiggaMesh FJiggaMesh::Dot()
+{
+	FJiggaMesh Mesh;
+	auto At = [](int32 I) { return FVector(-51.5, 15 * FMath::Cos(2 * PI * I / 24), 15 * FMath::Sin(2 * PI * I / 24)); };
+	for (int32 I = 0; I < 24; I++) Mesh.Triangle(FVector(-51.5, 0, 0), At(I), At(I + 1), FLinearColor::White);
+	return Mesh;
+}
+
 FJiggaMesh FJiggaMesh::Sky()
 {
 	FJiggaMesh Mesh;

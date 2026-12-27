@@ -34,9 +34,9 @@ void Check(bool bOk, const std::string& What) { if (!bOk) { Failures++; printf("
 struct Limits { double Gap, Same, Pair; };
 Limits LimitsFor(Difficulty Level, int Sabers)
 {
-	const Limits All[3] = { { 0.55, 0.55, 9 }, { 0.2, 0.33, 0.44 }, { 0.14, 0.27, 0.35 } };
+	const Limits All[3] = { { 0.14, 0.27, 0.35 }, { 0.125, 0.24, 0.33 }, { 0.1, 0.2, 0.27 } };
 	Limits L = All[(int)Level];
-	if (Sabers == 1) L.Gap = L.Same = Level == Difficulty::Easy ? 0.55 : Level == Difficulty::Normal ? 0.35 : 0.25;
+	if (Sabers == 1) L.Gap = L.Same = Level == Difficulty::Easy ? 0.25 : Level == Difficulty::Normal ? 0.22 : 0.175;
 	return L;
 }
 
@@ -51,6 +51,42 @@ void CheckPlayable(const std::string& Name, const Options& O)
 	bool bPlaces = true, bOrder = true;
 	std::map<double, int> Times;
 	for (const Note& N : Notes) Times[N.Time]++;
+	// Each saber swings back the way it came, turning up to 45 degrees when hurried.
+	int Jerks = 0, Opposed = 0;
+	const Note* Swung[2] = {};
+	for (const Note& N : Notes)
+	{
+		const Note*& Before = Swung[N.Side];
+		auto Turn = [](int A, int B) { const int D = std::abs(A - B) % 8; return std::min(D, 8 - D); };
+		if (Before && N.Time - Before->Time < 1.2) 
+		{
+			// A saber may repeat its direction to join a pair, given time.
+			const bool bRewound = N.Time - Before->Time >= 0.5 && Times[N.Time] == 2;
+			Jerks += N.Cut != AnyWay && !bRewound && Turn(N.Cut, (Before->Cut + 4) % 8) > (N.Time - Before->Time < 0.6 ? 1 : 3);
+		}
+		const Note* Other = Swung[1 - N.Side];
+		if (N.Cut != AnyWay && Other && Other->Time == N.Time) Opposed += N.Cut != (12 - Other->Cut) % 8 && Turn(N.Cut, Other->Cut) > 2;
+		Before = &N;
+	}
+	Check(!Jerks && !Opposed, Where + std::to_string(Jerks) + " cuts don't flow, " + std::to_string(Opposed) + " pairs pull apart");
+	// Someone who follows every arrow should do well. Someone who does the
+	// opposite should not.
+	for (bool bBackwards : { false, true })
+	{
+		if (bBackwards && !O.Mods().bArrows) break;
+		Game G(O);
+		std::vector<Note> Path = G.Notes;
+		if (bBackwards) for (Note& N : Path) N.Cut = (N.Cut + 4) % 8;
+		for (double T = 0; !G.bFinished; T += 1 / 72.0)
+		{
+			std::vector<Blade> Blades;
+			for (Hand H : { Left, Right }) if (O.Sabers == 2 || H == O.Solo) Blades.push_back(PlayWell(Path, H, T));
+			G.Update(T, Blades);
+		}
+		const std::string Got = std::to_string(G.Hits) + " of " + std::to_string(Notes.size()) + " cut, " + std::to_string(G.Perfect) + " perfect, average " + std::to_string(G.AverageCut());
+		if (!bBackwards) Check(G.Misses == 0 && G.Perfect >= 0.9 * G.Hits, Where + "following the arrows: " + Got);
+		else Check(G.Perfect <= 0.1 * Notes.size(), Where + "swinging backwards: " + Got);
+	}
 	for (const Note& N : Notes)
 	{
 		bOrder &= N.Time >= Previous && N.Time <= O.Duration - 0.25;
@@ -156,7 +192,9 @@ void Test()
 			for (const Note& N : Notes)
 			{
 				const double At = (N.Time - Offset) / Beat, Part = At - std::floor(At + 0.045 / Beat);
-				Near += std::abs(Part) * Beat < 0.045 || std::abs(Part - S.Swing) * Beat < 0.045;
+				bool bNear = false;
+				for (double Step : { 0.0, S.Swing / 2, S.Swing, (1 + S.Swing) / 2 }) bNear |= (L || Step == 0 || Step == S.Swing) && std::abs(Part - Step) * Beat < 0.045;
+				Near += bNear;
 				Quiet += N.Time > S.Quiet0 * Duration && N.Time < S.Quiet1 * Duration;
 				Before += N.Time > (2 * S.Quiet0 - S.Quiet1) * Duration && N.Time < S.Quiet0 * Duration;
 			}
@@ -182,6 +220,43 @@ void Test()
 	}
 	Check(Rhythms["house 124"] != Rhythms["trap 140, half time"] && Rhythms["rock 118"] != Rhythms["funk 108"], "different songs share a rhythm");
 
+	// Every choice of modifiers does what it says and stays playable.
+	const std::vector<float> Funk = Render(Invented[8], 30);
+	Tempo Heard = AnalyzeTempo({ Funk.data() }, Funk.size(), Rate), Pulse;
+	for (int I = 0; I < 60; I++) Pulse.Beats.push_back(I / 2.0);
+	for (int Mask = 0; Mask < 96; Mask++)
+		for (int L = 0; L < 3; L++)
+			for (int Sabers : { 2, 1 })
+				for (const Tempo& Each : { Heard, Pulse })
+				{
+					Options O;
+					O.Duration = 30;
+					O.Beat = Each;
+					O.Level = Difficulty(L);
+					O.Sabers = Sabers;
+					const Modifiers M{ (Mask & 1) != 0, (Mask & 2) != 0, (Mask & 4) != 0, (Mask & 8) != 0, (Mask & 16) != 0, Mask / 32 };
+					O.Chosen = M;
+					const std::string Name = "modifiers " + std::to_string(Mask);
+					if (!Each.Heard.Flux.empty()) CheckPlayable(Name, O);
+					const Doubles Grid = PlayableBeats(O);
+					int Pairs = 0, Pointed = 0, Fine = 0;
+					double Last = -1;
+					for (const Note& N : MakeChart(O))
+					{
+						Pairs += N.Time == Last;
+						Last = N.Time;
+						Pointed += N.Cut != AnyWay;
+						Check(N.Speed == (M.Pace == 0 ? 4 : M.Pace == 1 ? 5 : 6.5), Name + ": wrong speed");
+						bool bEighth = std::abs(N.Time - Grid.back()) < 0.001;
+						for (size_t I = 0; I + 1 < Grid.size(); I++) bEighth |= std::abs(N.Time - Grid[I]) < 0.001 || std::abs(N.Time - Grid[I] - (Grid[I + 1] - Grid[I]) * O.Beat.Swing) < 0.001;
+						Fine += !bEighth;
+					}
+					Check((Pointed > 0) == M.bArrows, Name + ": wrong arrows");
+					Check(M.bDoubles || !Pairs, Name + ": doubles remain");
+					Check(M.bQuick || !Fine, Name + ": sixteenths remain");
+					if (M.bQuick && L == 2 && !Each.Heard.Flux.empty()) Check(Fine > 0, Name + ": no sixteenths");
+				}
+
 	// Pulse training has beats but no recording to follow.
 	Options Training;
 	for (int I = 0; I < 120; I++) Training.Beat.Beats.push_back(I / 2.0);
@@ -192,19 +267,54 @@ void Test()
 	Silent.Beat = AnalyzeTempo({ Silence.data() }, Silence.size(), Rate);
 	MakeChart(Silent);
 
-	// Each saber cuts only its own color.
+	// Each saber cuts only its own color, and a flick earns less than a full swing.
 	for (int Side = 0; Side < 2; Side++)
 	{
 		Game G(Training);
 		const Note N = *std::find_if(G.Notes.begin(), G.Notes.end(), [&](const Note& Each) { return Each.Side == Side; });
 		auto Swing = [&](Hand H, double At)
 		{
-			for (double U : { -0.01, 0.01 }) G.Update(N.Time + At + U, { { H, { N.Position.X + U * 25, N.Position.Y, -0.3 }, { N.Position.X + U * 25, N.Position.Y, -1.3 } } });
+			const Vec Way = Direction(N.Cut);
+			for (double U : { -0.01, 0.01 }) G.Update(N.Time + At + U, { { H, { N.Position.X + Way.X * U * 25, N.Position.Y + Way.Y * U * 25, -0.3 }, { N.Position.X + Way.X * U * 25, N.Position.Y + Way.Y * U * 25, -1.3 } } });
 		};
 		Swing(Hand(1 - Side), -0.05);
 		Check(G.Hits == 0, "the wrong saber cut a block");
 		Swing(Hand(Side), 0.05);
 		Check(G.Hits == 1, "the right saber missed a block");
+		Check(G.AverageCut() < 65, "a flick scored like a full swing");
+		Options Simple = Training;
+		Simple.Chosen = UsualFor(Simple.Level);
+		Simple.Chosen->bSwings = false;
+		Game Timed(Simple);
+		for (double U : { -0.01, 0.01 })
+		{
+			const Vec Way = Direction(N.Cut);
+			Timed.Update(N.Time + U, { { N.Side, { N.Position.X + Way.X * U * 25, N.Position.Y + Way.Y * U * 25, -0.3 }, { N.Position.X + Way.X * U * 25, N.Position.Y + Way.Y * U * 25, -1.3 } } });
+		}
+		Check(Timed.AverageCut() == 100, "timing alone should have earned full points");
+	}
+	// Against the arrow, a strict level lets the saber pass and Easy gives half.
+	for (Difficulty Level : { Difficulty::Easy, Difficulty::Normal, Difficulty::Hard })
+	{
+		Options O = Training;
+		O.Level = Level;
+		for (double Turned : { 0.0, 60.0, 70.0, 180.0 })
+		{
+			Game G(O);
+			const Note N = *std::find_if(G.Notes.begin(), G.Notes.end(), [](const Note& Each) { return Each.Cut != AnyWay; });
+			const double A = Turned / 57.29578;
+			const Vec D = Direction(N.Cut), Way{ D.X * std::cos(A) - D.Y * std::sin(A), D.X * std::sin(A) + D.Y * std::cos(A) };
+			std::string Said;
+			for (double T = -0.06; T < 0.3; T += 0.01)
+			{
+				const double U = std::clamp(T * 15, -0.6, 0.6);
+				for (const Event& E : G.Update(N.Time + T, { { N.Side, { N.Position.X + Way.X * U, N.Position.Y + Way.Y * U, -0.3 }, { N.Position.X + Way.X * U, N.Position.Y + Way.Y * U, -1.3 } } }))
+					if (E.Note.Id == N.Id) Said = E.Rating;
+			}
+			const bool bWrong = Turned > 65;
+			const int Expected = !bWrong || Level == Difficulty::Easy;
+			Check(G.Hits == Expected && (Said == "wrong way") == bWrong, "a cut " + std::to_string((int)Turned) + " degrees off, level " + std::to_string((int)Level) + ": " + std::to_string(G.Hits) + " hit, " + Said);
+		}
 	}
 	printf("%s\n", Failures ? "FAILED" : "All rhythm checks passed.");
 }
@@ -216,6 +326,8 @@ struct Studied { std::string Name; Tempo Beat; std::vector<Note> Notes; std::vec
 
 void Report(Difficulty Level, int Count, char** Files)
 {
+	const int Parts = Level == Difficulty::Easy ? 2 : 4;
+	const size_t Row = 8 * Parts;
 	std::vector<Studied> Songs;
 	for (int F = 0; F < Count; F++)
 	{
@@ -245,9 +357,10 @@ void Report(Difficulty Level, int Count, char** Files)
 			for (long long I = std::llround((T - 0.025) * SoundRate); I <= (T + 0.025) * SoundRate; I++) if (I >= 0 && I < (long long)V.size()) Best = std::max(Best, (double)V[I]);
 			return Best;
 		};
-		for (int T = 0; T <= ((int)B.size() - 5) * 2; T++)
+		for (int T = 0; T <= ((int)B.size() - 5) * Parts; T++)
 		{
-			const double From = B[4 + T / 2], Time = T % 2 ? From + (B[5 + T / 2] - From) * S.Beat.Swing : From;
+			const double From = B[4 + T / Parts], Part = double(T % Parts) / Parts, W = S.Beat.Swing;
+			const double Time = Part ? From + (B[5 + T / Parts] - From) * (Part < 0.5 ? 2 * Part * W : W + (2 * Part - 1) * (1 - W)) : From;
 			if (Time > O.Duration - 0.25) break;
 			Point P{ Time, Strength(S.Beat.Heard.Flux, Time), Strength(S.Beat.Heard.Kick, Time), Strength(S.Beat.Heard.Snare, Time), '-', false, "" };
 			for (const Note& N : S.Notes)
@@ -258,11 +371,11 @@ void Report(Difficulty Level, int Count, char** Files)
 				}
 			S.Points.push_back(P);
 		}
-		for (size_t I = 0; I < S.Points.size(); I += 16)
+		for (size_t I = 0; I < S.Points.size(); I += Row)
 		{
 			std::vector<Point*> Part;
 			int Blocks = 0;
-			for (size_t J = I; J < std::min(I + 16, S.Points.size()); J++) { Part.push_back(&S.Points[J]); Blocks += S.Points[J].Mark != '-'; }
+			for (size_t J = I; J < std::min(I + Row, S.Points.size()); J++) { Part.push_back(&S.Points[J]); Blocks += S.Points[J].Mark != '-'; }
 			std::stable_sort(Part.begin(), Part.end(), [](Point* A, Point* C) { return A->Sound > C->Sound; });
 			for (int J = 0; J < Blocks; J++) Part[J]->bByEar = true;
 		}
@@ -275,8 +388,8 @@ void Report(Difficulty Level, int Count, char** Files)
 		std::set<std::string> Rows;
 		std::string Text;
 		for (const Point& P : S.Points) Text += P.Mark;
-		for (size_t I = 0; I + 16 <= Text.size(); I += 16) Rows.insert(Text.substr(I, 16));
-		printf("  %-27s %6.1f BPM  %4d blocks  %2d different two-bar patterns in %d\n", S.Name.c_str(), S.Beat.Bpm, (int)S.Notes.size(), (int)Rows.size(), (int)Text.size() / 16);
+		for (size_t I = 0; I + Row <= Text.size(); I += Row) Rows.insert(Text.substr(I, Row));
+		printf("  %-27s %6.1f BPM  %4d blocks  %2d different two-bar patterns in %d\n", S.Name.c_str(), S.Beat.Bpm, (int)S.Notes.size(), (int)Rows.size(), int(Text.size() / Row));
 	}
 	auto Alike = [&](const char* Label, auto Same)
 	{
@@ -310,10 +423,10 @@ void Report(Difficulty Level, int Count, char** Files)
 			const bool bStrong = P.Sound >= Strong, bBlock = P.Mark != '-';
 			On += bBlock && bStrong; ByEar += P.bByEar && bStrong; EarCount += P.bByEar; Loud += bStrong; Missed += bStrong && !bBlock;
 		}
-		for (size_t I = 0; I + 16 <= S.Points.size(); I += 16)
+		for (size_t I = 0; I + Row <= S.Points.size(); I += Row)
 		{
 			double B = 0, E = 0;
-			for (size_t J = I; J < I + 16; J++) { B += S.Points[J].Mark != '-'; E += S.Points[J].Sound; }
+			for (size_t J = I; J < I + Row; J++) { B += S.Points[J].Mark != '-'; E += S.Points[J].Sound; }
 			Blocks.push_back(B); Energy.push_back(E);
 		}
 		Totals.push_back({ 100.0 * On / Total, 100.0 * Total / S.Points.size(), 100.0 * ByEar / EarCount, 100.0 * Missed / Loud, Correlation(Blocks, Energy) });
@@ -324,7 +437,19 @@ void Report(Difficulty Level, int Count, char** Files)
 	for (const Doubles& T : Totals) for (int I = 0; I < 5; I++) Sum[I] += T[I] / Totals.size();
 	printf("  %-27s %8.0f%% %6.0f%% %8.0f%% %7.0f%% %15.2f\n", "average", Sum[0], Sum[1], Sum[2], Sum[3], Sum[4]);
 
-	printf("\n3. Are they playable?\n  %-27s %10s %12s %12s %10s %5s %6s %12s\n", "song", "per second", "busiest 4 s", "closest", "one saber", "left", "pairs", "longest rest");
+	printf("\n3. How do the cuts go?\n  %-27s", "song");
+	for (const char* Way : { "right", "up-rt", "up", "up-lf", "left", "dn-lf", "down", "dn-rt" }) printf(" %6s", Way);
+	printf("\n");
+	for (const Studied& S : Songs)
+	{
+		int Ways[8] = {};
+		for (const Note& N : S.Notes) if (N.Cut >= 0) Ways[N.Cut]++;
+		printf("  %-27s", S.Name.c_str());
+		for (int W : Ways) printf(" %5.0f%%", 100.0 * W / S.Notes.size());
+		printf("\n");
+	}
+
+	printf("\n4. Are they playable?\n  %-27s %10s %12s %12s %10s %5s %6s %12s\n", "song", "per second", "busiest 4 s", "closest", "one saber", "left", "pairs", "longest rest");
 	for (const Studied& S : Songs)
 	{
 		std::set<double> Times;

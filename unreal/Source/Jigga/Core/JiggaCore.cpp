@@ -484,11 +484,10 @@ double MeasureSwing(const Doubles& Beats, const Floats& Flux)
 const std::vector<const char*>& Phrases(Difficulty Level)
 {
 	static const std::vector<const char*> Rows[] = {
-		{ "L-----R-----L---", "R-----L-----R---", "L---R---L---R---", "L---R---L---R---" },
-		{ "L---R---L---R---", "L-R-L---R-L-R---", "L---R-L-R---L-R-", "L-R-L-R-B---B---",
-		  "L-R-L-R-L-R-L-R-", "L---R-L-R---L-R-", "L-R-L---R-L-R---", "L-R-B---R-L-B---" },
 		{ "L-R-LR--B---L-R-", "L-R-LR--R-L-RL--", "B---L-R-B---R-L-", "L-R-LRLRB---R-L-",
 		  "LR--L-R-RL--R-L-", "B-L-R-B-LR--RL--", "L-R-L-R-B---B---", "LRLRB---RLRLB---" },
+		{ "L-RLR-LRL-R-B---", "R-LRL-RLR-L-B---", "LRLRL-R-LRLRL-R-", "B---LRLR-LRL-R--" },
+		{ "LRLRLRL-B-LRLRL-", "RLRLRLR-B-RLRLR-", "LRLRL-B-LRLRL-B-", "LRLRLRLRLRLRLRL-" },
 	};
 	return Rows[(int)Level];
 }
@@ -498,39 +497,47 @@ constexpr double Paths[8][2] = {
 };
 constexpr double Reach = CubeSize / 2 + 0.03;
 constexpr double MinSwingSpeed = 0.45;
+constexpr double SameWay = 0.42; // Within 65 degrees of the arrow
+constexpr double FullSwing = 60, Remembered = 0.4; // Degrees and seconds before a cut
 
 double Length(const Blade& B) { return std::hypot(B.Tip.X - B.Base.X, B.Tip.Y - B.Base.Y, B.Tip.Z - B.Base.Z); }
 
 // Sweep points along the blade through a moving box. Each point's motion
 // between frames is continuous, so a fast cut can cross the entire cube.
-double CutDelta(const Note& N, const Blade& Before, const Blade& Now, double Start, double Dt)
+struct Contact
+{
+	double Delta = std::numeric_limits<double>::infinity();
+	double Aside = Reach; // How far the cut passes from the centre
+	bool bWrongWay = false;
+};
+Contact FindCut(const Note& N, const Blade& Before, const Blade& Now, double Start, double Dt)
 {
 	const double Target = (N.Time - Start) / Dt;
 	const double Earliest = std::max(0.0, Target - Window / Dt), Latest = std::min(1.0, Target + Window / Dt);
 	const int Steps = std::max(1, (int)std::ceil(std::max(Length(Before), Length(Now)) / 0.06));
-	double Best = std::numeric_limits<double>::infinity();
+	Contact Right, Wrong;
+	Wrong.bWrongWay = true;
+	const Vec Way = Direction(N.Cut);
 	const double* B0 = &Before.Base.X; const double* B1 = &Before.Tip.X;
 	const double* C0 = &Now.Base.X; const double* C1 = &Now.Tip.X;
 	const double* P = &N.Position.X;
 	for (int I = 0; I <= Steps; I++)
 	{
 		const double U = double(I) / Steps;
-		double Enter = Earliest, Exit = Latest, TravelSq = 0;
+		double Enter = Earliest, Exit = Latest, Froms[3], Travels[3];
 		bool bMiss = false;
 		for (int A = 0; A < 3 && !bMiss; A++)
 		{
-			double From = B0[A] + (B1[A] - B0[A]) * U;
-			double Travel = C0[A] + (C1[A] - C0[A]) * U - From;
+			double& From = Froms[A];
+			double& Travel = Travels[A];
+			From = B0[A] + (B1[A] - B0[A]) * U;
+			Travel = C0[A] + (C1[A] - C0[A]) * U - From;
 			if (A == 2)
 			{
-				From -= HitZ + Speed * (Start - N.Time);
-				Travel -= Speed * Dt;
+				From -= HitZ + N.Speed * (Start - N.Time);
+				Travel -= N.Speed * Dt;
 			}
-			else
-			{
-				From -= P[A];
-				TravelSq += Travel * Travel;
-			}
+			else From -= P[A];
 			if (std::abs(Travel) < 1e-8) bMiss = std::abs(From) > Reach;
 			else
 			{
@@ -542,12 +549,28 @@ double CutDelta(const Note& N, const Blade& Before, const Blade& Now, double Sta
 		}
 		// Only lateral swing counts. A cube flying down the blade or a resting
 		// controller's tracking jitter earns nothing.
-		if (bMiss || TravelSq < (MinSwingSpeed * Dt) * (MinSwingSpeed * Dt)) continue;
+		if (bMiss) continue;
+		const double Moved = std::hypot(Travels[0], Travels[1]);
+		if (Moved < MinSwingSpeed * Dt) continue;
+		const bool bRight = N.Cut == AnyWay || (Travels[0] * Way.X + Travels[1] * Way.Y) / Moved >= SameWay;
+		Contact& Best = bRight ? Right : Wrong;
 		const double Delta = (std::max(Enter, std::min(Exit, Target)) - Target) * Dt;
-		if (std::abs(Delta) < std::abs(Best)) Best = Delta;
+		if (std::abs(Delta) < std::abs(Best.Delta)) Best.Delta = Delta;
+		Best.Aside = std::min(Best.Aside, std::abs(Froms[0] * Travels[1] - Froms[1] * Travels[0]) / Moved);
 	}
-	return Best;
+	return std::isfinite(Right.Delta) ? Right : Wrong;
 }
+
+double Dot(const Vec& A, const Vec& B) { return A.X * B.X + A.Y * B.Y + A.Z * B.Z; }
+Vec Mix(const Vec& A, const Vec& B, double U) { return { A.X + (B.X - A.X) * U, A.Y + (B.Y - A.Y) * U, A.Z + (B.Z - A.Z) * U }; }
+Vec Unit(const Vec& V) { const double L = std::max(1e-9, std::sqrt(Dot(V, V))); return { V.X / L, V.Y / L, V.Z / L }; }
+}
+
+Vec Direction(int Cut)
+{
+	constexpr double D = 0.70710678;
+	static const Vec Ways[8] = { { 1, 0 }, { D, D }, { 0, 1 }, { -D, D }, { -1, 0 }, { -D, -D }, { 0, -1 }, { D, -D } };
+	return Cut < 0 ? Vec{} : Ways[Cut % 8];
 }
 
 Tempo AnalyzeTempo(const std::vector<const float*>& Channels, size_t Count, double SampleRate)
@@ -597,26 +620,37 @@ std::vector<double> PlayableBeats(const Options& Setup)
 	return Grid;
 }
 
+Modifiers UsualFor(Difficulty Level)
+{
+	Modifiers M;
+	M.bStrict = M.bQuick = Level != Difficulty::Easy;
+	M.Pace = (int)Level;
+	return M;
+}
+
 std::vector<Note> MakeChart(const Options& Setup)
 {
 	const Doubles Grid = PlayableBeats(Setup);
 	std::vector<Note> Notes;
 	int Steps[2] = {};
-	auto Place = [&](double Time, Hand Side, int Lane, double Width, double Y)
+	const Modifiers Mods = Setup.Mods();
+	const double Speed = Mods.Pace == 0 ? 4 : Mods.Pace == 1 ? 5 : 6.5;
+	auto Place = [&](double Time, Hand Side, int Lane, double Width, double Y, int Cut)
 	{
-		if (Setup.Level == Difficulty::Easy) { Width *= 0.67; Y = (Y - 0.31) / 2; }
-		Notes.push_back({ (int)Notes.size(), Time, Side, { Lane * Width * (Setup.Sabers == 1 ? 0.5 : 1), Y, HitZ - Speed * Lead } });
+		Notes.push_back({ (int)Notes.size(), Time, Side, { Lane * Width * (Setup.Sabers == 1 ? 0.5 : 1), Y, HitZ - Speed * Lead }, Mods.bArrows ? Cut : AnyWay, Speed });
 	};
 	if (!Setup.Beat.Heard.Flux.empty())
 	{
-		for (const Step& S : SongPattern(Setup, Grid)) Place(S.Time, Setup.Sabers == 1 ? Setup.Solo : Hand(S.Side), S.Lane, S.Width, S.Height);
+		for (const Step& S : SongPattern(Setup, Grid)) Place(S.Time, Setup.Sabers == 1 ? Setup.Solo : Hand(S.Side), S.Lane, S.Width, S.Height, S.Cut);
 		return Notes;
 	}
 	// Fixed phrases, for Pulse training and music without a pulse.
-	auto Add = [&](double Time, Hand Side, int Lane)
+	bool bUp[2] = {}, bLastRight = false;
+	auto Add = [&](double Time, Hand Side, int Lane, bool bAny)
 	{
 		const double* Path = Paths[Steps[Side]++ % 8];
-		Place(Time, Side, Lane, Path[0], Path[1]);
+		Place(Time, Side, Lane, Path[0], Path[1], bAny ? AnyWay : bUp[Side] ? 2 : 6);
+		bUp[Side] = !bAny && !bUp[Side];
 	};
 	const auto& Rows = Phrases(Setup.Level);
 	// Leave four beats clear for the count-in.
@@ -628,19 +662,67 @@ std::vector<Note> MakeChart(const Options& Setup)
 		const double Time = Tick % 2 ? From + (Grid[5 + Tick / 2] - From) * Setup.Beat.Swing : From;
 		if (Time > Setup.Duration - 0.25) break;
 		if (Time < 0) continue;
-		if (Setup.Sabers == 1) Add(Time, Setup.Solo, Mark == 'B' ? 0 : Mark == 'L' ? -1 : 1);
+		if (Mark != 'B') bLastRight = Mark == 'R';
+		if (Setup.Sabers == 1) Add(Time, Setup.Solo, Mark == 'B' ? 0 : Mark == 'L' ? -1 : 1, Mark == 'B');
+		else if (Mark == 'B' && !Mods.bDoubles) Add(Time, bLastRight ? Left : Right, bLastRight ? -1 : 1, true);
 		else
 		{
-			if (Mark != 'R') Add(Time, Left, -1);
-			if (Mark != 'L') Add(Time, Right, 1);
+			if (Mark != 'R') Add(Time, Left, -1, Mark == 'B');
+			if (Mark != 'L') Add(Time, Right, 1, Mark == 'B');
 		}
 	}
 	return Notes;
 }
 
-Game::Game(const Options& Setup)
-	: Notes(MakeChart(Setup)), Duration(Setup.Duration), SoloHand(Setup.Sabers == 1 ? Setup.Solo : -1)
+Blade PlayWell(const std::vector<Note>& Notes, Hand Side, double Time)
 {
+	constexpr double Half = 0.1, Turn = 1.2;
+	struct Pose { Vec Base, Along; };
+	int Count = 0;
+	auto Swing = [&](const Note& N, int Turnabout, double U)
+	{
+		const Vec Base{ N.Position.X * 0.6, N.Position.Y * 0.6 - 0.1, -0.12 }, Way = Direction(N.Cut != AnyWay ? N.Cut : Turnabout % 2 ? 2 : 6);
+		const Vec Ahead = Unit({ N.Position.X - Base.X, N.Position.Y - Base.Y, HitZ - Base.Z });
+		const double A = std::clamp(U, -1.0, 1.0) * Turn, C = std::cos(A), S = std::sin(A);
+		return Pose{ Base, Unit({ Ahead.X * C + Way.X * S, Ahead.Y * C + Way.Y * S, Ahead.Z * C }) };
+	};
+	const Note* Before = nullptr;
+	const Note* After = nullptr;
+	for (const Note& N : Notes)
+	{
+		if (N.Side != Side) continue;
+		if (N.Time + Half < Time) { Before = &N; Count++; }
+		else { After = &N; break; }
+	}
+	Pose P{ { Side ? 0.2 : -0.2, -0.3, -0.12 }, { 0, 0, -1 } };
+	if (After) P = Swing(*After, Count, (Time - After->Time) / Half);
+	if (Before)
+	{
+		const Pose From = Swing(*Before, Count - 1, 1);
+		const double End = Before->Time + Half, U = After ? std::clamp((Time - End) / std::max(1e-6, After->Time - Half - End), 0.0, 1.0) : 0;
+		P = U < 1 ? Pose{ Mix(From.Base, P.Base, U), Unit(Mix(From.Along, P.Along, U)) } : P;
+	}
+	return { Side, P.Base, { P.Base.X + P.Along.X * 1.02, P.Base.Y + P.Along.Y * 1.02, P.Base.Z + P.Along.Z * 1.02 } };
+}
+
+Game::Game(const Options& Setup)
+	: Notes(MakeChart(Setup)), Duration(Setup.Duration), Mods(Setup.Mods())
+{
+}
+
+// Degrees the blade turned to arrive here, up to where it last changed course.
+double Game::SwingBefore(const Blade& Now) const
+{
+	const Vec Along = Unit({ Now.Tip.X - Now.Base.X, Now.Tip.Y - Now.Base.Y, Now.Tip.Z - Now.Base.Z });
+	double Most = 0;
+	const auto& Past = Swings[Now.Side];
+	for (auto It = Past.rbegin(); It != Past.rend(); ++It)
+	{
+		const double Angle = std::acos(std::clamp(Dot(Along, It->Along), -1.0, 1.0)) * 57.29578;
+		if (Angle < Most - 5) break;
+		Most = std::max(Most, Angle);
+	}
+	return Most;
 }
 
 std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades)
@@ -653,40 +735,57 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades)
 	std::vector<Note> Remaining;
 	for (Note& N : Visible)
 	{
-		N.Position.Z = HitZ + Speed * (Time - N.Time);
+		N.Position.Z = HitZ + N.Speed * (Time - N.Time);
 		const Blade* Cutter = nullptr;
-		double Delta = std::numeric_limits<double>::infinity();
+		Contact Cut;
 		// Skip interpolation across pauses and gaps in tracking.
 		if (Dt > 0 && Dt <= 0.125 && Time >= N.Time - Window && Last <= N.Time + Window)
 			for (const Blade& B : Blades)
 			{
 				// Each saber cuts only its own color. Solo charts use one color.
 				if (B.Side != N.Side || !bHasPrevious[B.Side]) continue;
-				const double D = CutDelta(N, Previous[B.Side], B, Last, Dt);
-				if (std::abs(D) < std::abs(Delta)) { Cutter = &B; Delta = D; }
+				const Contact Found = FindCut(N, Previous[B.Side], B, Last, Dt);
+				if (!std::isfinite(Found.Delta)) continue;
+				// A strict block lets a wrong swing pass, so that brushing it on the
+				// way back doesn't spoil the real cut.
+				N.bWrongWay |= Found.bWrongWay;
+				if (!Found.bWrongWay || !Mods.bStrict) { Cutter = &B; Cut = Found; }
 			}
 		if (Cutter)
 		{
-			const double Error = std::abs(Delta);
-			const bool bPerfect = Error <= 0.06, bGreat = !bPerfect && Error <= 0.11;
+			const double Early = std::clamp((Window - std::abs(Cut.Delta)) / (Window - 0.03), 0.0, 1.0);
+			const double Swept = std::min(1.0, SwingBefore(*Cutter) / FullSwing), Central = std::clamp(1.25 * (1 - Cut.Aside / Reach), 0.0, 1.0);
+			// A fine swing can't make up for being off the beat.
+			const double Error = std::abs(Cut.Delta);
+			int Value = Mods.bSwings ? int(40 * Early + 40 * Swept + 20 * Central + 0.5) : Error <= 0.06 ? 100 : Error <= 0.11 ? 75 : 50;
+			if (Cut.bWrongWay) Value /= 2;
+			const bool bPerfect = !Cut.bWrongWay && Value >= 85 && Error <= 0.06, bGreat = !Cut.bWrongWay && !bPerfect && Value >= 65 && Error <= 0.11;
 			Hits++;
+			Quality += Value;
 			(bPerfect ? Perfect : bGreat ? Great : Good)++;
 			MaxCombo = std::max(MaxCombo, ++Combo);
-			const int Points = (bPerfect ? 100 : bGreat ? 75 : 50) * Multiplier();
+			const int Points = Value * Multiplier();
 			Score += Points;
-			Events.push_back({ true, N, Cutter->Side, Points, bPerfect ? "perfect" : bGreat ? "great" : "good", Delta });
+			Events.push_back({ true, N, Cutter->Side, Points, Value, Cut.bWrongWay ? "wrong way" : bPerfect ? "perfect" : bGreat ? "great" : "good", Cut.Delta });
 		}
 		else if (Time > N.Time + Window)
 		{
 			Misses++;
 			Combo = 0;
-			Events.push_back({ false, N });
+			Events.push_back({ false, N, N.Side, 0, 0, N.bWrongWay ? "wrong way" : "miss" });
 		}
 		else Remaining.push_back(N);
 	}
 	Visible = std::move(Remaining);
-	ClearBlades();
-	for (const Blade& B : Blades) { Previous[B.Side] = B; bHasPrevious[B.Side] = true; }
+	bHasPrevious[0] = bHasPrevious[1] = false;
+	for (const Blade& B : Blades)
+	{
+		Previous[B.Side] = B;
+		bHasPrevious[B.Side] = true;
+		auto& Past = Swings[B.Side];
+		Past.push_back({ Time, Unit({ B.Tip.X - B.Base.X, B.Tip.Y - B.Base.Y, B.Tip.Z - B.Base.Z }) });
+		Past.erase(Past.begin(), std::find_if(Past.begin(), Past.end(), [&](const Moment& M) { return M.Time >= Time - Remembered; }));
+	}
 	Last = Time;
 	bFinished = Time >= Duration;
 	return Events;

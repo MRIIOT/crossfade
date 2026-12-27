@@ -38,7 +38,7 @@ public:
 
 private:
 	enum class EMode { Menu, Loading, Playing, Paused, Results };
-	struct FCube { UProceduralMeshComponent* Block; UProceduralMeshComponent* Glow; };
+	struct FCube { UProceduralMeshComponent* Block; UProceduralMeshComponent* Glow; UProceduralMeshComponent* Arrow; UProceduralMeshComponent* Dot; };
 	struct FShard { UProceduralMeshComponent* Mesh; FVector Velocity; float Spin; float Size; };
 	struct FBurst { TArray<FShard> Shards; float Age = 1; };
 
@@ -70,6 +70,9 @@ private:
 	void ScrollLibrary(float Dt);
 	void RememberPlayed();
 	void DrawSettings();
+	void DrawModifiers();
+	void Load();
+	jigga::Modifiers Mods() const;
 	void DrawPause();
 	void Record(double X, double Y, double Size, const FString& File, bool bActive, bool bHover);
 	void OrbitButton(double X, double Y, double Size, const FString& Label, const FString& Symbol, TFunction<void()> Action);
@@ -142,7 +145,10 @@ private:
 	int32 ScrollDirection = 0;
 	bool bScrubbing = false;
 	bool bNewBest = false, bCentered = false, bReduced = false;
-	int32 Level = 1, Setup = 2; // Setup: 0 left hand, 1 right hand, 2 both
+	int32 Changes[3] = {}; // For each difficulty: modifiers switched from their usual state, one bit each, then steps of pace
+	FString PendingFile;
+	bool bStartWhenReady = false;
+	int32 Level = 0, Setup = 2; // Setup: 0 left hand, 1 right hand, 2 both
 	float DelayMs = 0;
 	int32 Pointing = 1;
 	FVector2D Pointer = FVector2D(-1);
