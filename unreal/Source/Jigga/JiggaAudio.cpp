@@ -393,6 +393,7 @@ struct FBeatHead
 	double Bpm = 0, Offset = 0, Swing = 0;
 };
 
+FString TapFile(const FString& Id) { return FPaths::ProjectSavedDir() / TEXT("Taps") / FString::Printf(TEXT("%08x.txt"), GetTypeHash(Id)); }
 FString BeatFile(const FString& Id) { return FPaths::ProjectSavedDir() / TEXT("Beats") / FString::Printf(TEXT("%08x.bin"), GetTypeHash(Id)); }
 
 int64 SizeOf(const FString& Path)
@@ -513,7 +514,11 @@ bool FJiggaAudio::IsKnown(const FString& Id)
 	return File && File->Read(reinterpret_cast<uint8*>(&Head), sizeof Head) && Head.Version == BeatVersion && Head.FileSize == SizeOf(MusicFolder() / Id);
 }
 
-void FJiggaAudio::Forget(const FString& Id) { IFileManager::Get().Delete(*BeatFile(Id), false, false, true); }
+void FJiggaAudio::Forget(const FString& Id)
+{
+	IFileManager::Get().Delete(*BeatFile(Id), false, false, true);
+	IFileManager::Get().Delete(*TapFile(Id), false, false, true);
+}
 
 std::shared_ptr<FJiggaTrack> FJiggaAudio::Load(const FString& Path, std::atomic<EStage>& Stage, std::shared_ptr<std::atomic<bool>> Stop)
 {
@@ -577,7 +582,7 @@ std::shared_ptr<FJiggaTrack> FJiggaAudio::Load(const FString& Path, std::atomic<
 	return Track;
 }
 
-FString FJiggaTrack::TapFile() const { return FPaths::ProjectSavedDir() / TEXT("Taps") / FString::Printf(TEXT("%08x.txt"), GetTypeHash(Id)); }
+FString FJiggaTrack::TapFile() const { return ::TapFile(Id); }
 
 jigga::Tapped::EResult FJiggaTrack::Tap(const std::vector<double>& Taps)
 {

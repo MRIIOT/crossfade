@@ -21,6 +21,7 @@ each change. "Tested" means checked on a PC, unless it says headset.
 | Karaoke | Tested | Spleeter takes the singer out |
 | Tap the beat | Tested | 16 taps correct a song's beat, and are remembered |
 | Bleeps | Tested | Both sabers slash each hidden swear word. At least 4 s apart, with nothing else around them |
+| Relearn | Tested | Clears a song's words, clean copy, beat and taps, then learns them again |
 
 ## Still to check on the headset
 

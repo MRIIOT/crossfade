@@ -795,6 +795,7 @@ void AJiggaPawn::Press(const FJiggaCanvas::FButton& Button)
 	if (Is({ TEXT("DIFFICULTY"), TEXT("SABERS"), TEXT("Block speed"), TEXT("Song speed"), TEXT("Start from"), TEXT("-"), TEXT("+"), TEXT("Word model"), TEXT("Voice model"), TEXT("Swear words"), TEXT("Lyrics"), TEXT("Karaoke") })) Sound = TEXT("Dial");
 	else if (Is({ TEXT("Back"), TEXT("Cancel"), TEXT("Songs"), TEXT("Done"), TEXT("Choose a song"), TEXT("Reset"), TEXT("Automatic") })) Sound = TEXT("Back");
 	else if (Is({ TEXT("Settings"), TEXT("Add Music"), TEXT("More"), TEXT("Models"), TEXT("Sound"), TEXT("Tap the beat"), TEXT("Try again"), TEXT("Skip ahead") }) || (Label == TEXT("PLAY") && Before == EMode::Menu)) Sound = TEXT("Open");
+	else if (Label == TEXT("Relearn")) Sound = bDeleting ? TEXT("Open") : TEXT("Ready");
 	else if (Label == TEXT("Delete") && !bDeleting) Sound = TEXT("Delete");
 	else if (Label.Len() == 1 || Is({ TEXT("Space"), TEXT("Erase"), TEXT("Clear") })) Sound = TEXT("Hover");
 	else if (Changes[Level] != Was)
@@ -835,6 +836,10 @@ void AJiggaPawn::PressButtons(float Dt)
 		// A second song, then a restart, after pausing partway through another.
 		{ EMode::Menu, RightTrigger, TEXT("*") }, { EMode::Menu, RightTrigger, TEXT("PLAY") }, { EMode::Loading, RightTrigger, TEXT("PLAY"), 0.1f }, { EMode::Playing, BackButton, nullptr, 6 },
 		{ EMode::Paused, RightTrigger, TEXT("Restart") }, { EMode::Playing, BackButton, nullptr, 6 }, { EMode::Paused, BackButton, nullptr },
+		// Forget the song, then learn it again.
+		{ EMode::Menu, RightTrigger, TEXT("Relearn") }, { EMode::Menu, LeftTrigger, TEXT("Cancel") }, { EMode::Menu, LeftTrigger, TEXT("Relearn") }, { EMode::Menu, BackButton, nullptr },
+		{ EMode::Menu, RightTrigger, TEXT("Relearn") }, { EMode::Menu, RightTrigger, TEXT("Relearn") }, { EMode::Menu, RightTrigger, TEXT("PLAY") },
+		{ EMode::Loading, RightTrigger, TEXT("PLAY") }, { EMode::Playing, BackButton, nullptr, 8 }, { EMode::Paused, BackButton, nullptr },
 		// Put the settings back.
 		{ EMode::Menu, RightTrigger, TEXT("Settings") }, { EMode::Menu, RightTrigger, TEXT("Karaoke") }, { EMode::Menu, RightTrigger, TEXT("Swear words") },
 		{ EMode::Menu, RightTrigger, TEXT("Swear words") }, { EMode::Menu, RightTrigger, TEXT("Voice model") }, { EMode::Menu, RightTrigger, TEXT("Voice model") },
@@ -1177,7 +1182,8 @@ void AJiggaPawn::Tick(float Dt)
 				bSettings = false;
 				if (Songs.Num() > 1) Select(Songs[1]);
 			}
-			if (Shot == 3) bDeleting = Selected != Pinned;
+			if (Shot == 3) bDeleting = Selected != Pinned, bRelearning = false;
+			if (FParse::Param(FCommandLine::Get(), TEXT("JiggaRelearn"))) bDeleting = bRelearning = Shot == 3;
 		}
 		FString MenuQuery;
 		if (Shot == 1 && !bSearching && FParse::Value(FCommandLine::Get(), TEXT("JiggaMenuQuery="), MenuQuery))
@@ -1627,7 +1633,7 @@ void AJiggaPawn::DrawMenu()
 	FString Key = FString::Printf(TEXT("%d|%d|%s|%d|%d|%d|%.0f|%.2f|%s|%d|%d|%d|%d|%d"), int32(Mode), Over, *Selected, FirstSong, Level, Setup, DelayMs,
 		Audio->Volume.load(), *Message, Track ? 1 : 0, Songs.Num(), Phase, int32(Stage), int32(bSettings));
 	Key += FString::Printf(TEXT("|%d|%d|%d|%d|%d|%d"), Changes[Level], bStartWhenReady, Page, PracticeSpeed, PracticeStart, SlowPending.IsValid());
-	Key += FString::Printf(TEXT("|%d|%d|%d|%d|%d|%lld|%lld|%d|%d|%s|%s"), bSearching, bDeleting,
+	Key += FString::Printf(TEXT("|%d|%d|%d|%d|%d|%lld|%lld|%d|%d|%s|%s"), bSearching, int32(bDeleting) + 2 * bRelearning,
 		SearchPageIndex, Choice, Results.Num(), Received, Total, bWaiting, bDownloading, *SearchText, *SearchError);
 	Key += FString::Printf(TEXT("|%d|%d|%d|%d|%d|%d|%s"), bModelPage, Models.Words, Models.Voice, Models.Swears, Models.bLyrics, Models.bKaraoke, bBusy && Track ? *Waiting() : TEXT(""));
 	Key += Words && bBusy ? FString::Printf(TEXT("|%d|%d"), Words->IsLearning(), !Words->Problem().IsEmpty()) : FString();

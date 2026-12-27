@@ -129,6 +129,8 @@ Open **Settings**, then **Voice & words**. Each model unlocks the options beside
 
 **Learning a song.** The first time you play a song with **Lyrics** or **Swear words** on, the game learns its words in the background and shows **LEARNING** beside the track. That play is not filtered and has no lyrics or karaoke. Leave early and it carries on from there next time. Once it shows **LEARNED**, everything you turned on works from the next play, without a wait. Each word model learns for itself. **Fast**, **Spleeter** and **Cut voice** are on by default. Blocks always follow the original song.
 
+**Relearning a song.** Select a song and choose **Relearn**, then confirm. This clears its words, its voice-cut preview and its beat, including a beat you tapped. The game finds the beat again right away and learns the words on the next play. Best scores stay.
+
 ## Sound effects
 
 The sounds in `unreal/Content/Sfx` were made with ElevenLabs. To make one again, delete it or name it, and give the file that holds your API key: `python tools/make-sfx.py path/to/key.txt Bomb`. Keep the key out of Git. `keys/` is ignored.
