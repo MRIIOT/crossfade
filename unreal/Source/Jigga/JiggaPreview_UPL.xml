@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root xmlns:android="http://schemas.android.com/apk/res/android">
+    <gameActivityClassAdditions>
+        <insert><![CDATA[
+    // Only the UI thread owns the preview player. A late prepare callback must
+    // never restart a song after the player switches tiles or enters a level.
+    private android.media.MediaPlayer jiggaPreview;
+    private String jiggaPath = "";
+    private boolean jiggaPaused;
+    private float jiggaVolume;
+
+    private void jiggaRelease() {
+        if (jiggaPreview != null) {
+            jiggaPreview.release();
+            jiggaPreview = null;
+        }
+    }
+
+    private void jiggaOpen() {
+        jiggaRelease();
+        if (jiggaPaused || jiggaPath.isEmpty()) return;
+        android.media.MediaPlayer player = new android.media.MediaPlayer();
+        jiggaPreview = player;
+        try {
+            player.setOnPreparedListener(p -> {
+                if (p != jiggaPreview) return;
+                p.setVolume(jiggaVolume, jiggaVolume);
+                p.start();
+                android.util.Log.i("JiggaPreview", "Preview started");
+            });
+            player.setOnErrorListener((p, what, extra) -> {
+                if (p == jiggaPreview) jiggaRelease();
+                android.util.Log.w("JiggaPreview", "Playback error " + what + "/" + extra);
+                return true;
+            });
+            player.setOnCompletionListener(p -> { if (p == jiggaPreview) jiggaRelease(); });
+            player.setDataSource(jiggaPath);
+            player.prepareAsync();
+        } catch (java.io.IOException | RuntimeException e) {
+            jiggaRelease();
+            android.util.Log.w("JiggaPreview", "Cannot preview this file", e);
+        }
+    }
+
+    public void AndroidThunkJava_JiggaPreview(String path, float volume) {
+        runOnUiThread(() -> {
+            jiggaVolume = volume;
+            if (path == null) {
+                if (jiggaPreview != null) jiggaPreview.setVolume(volume, volume);
+                return;
+            }
+            jiggaPath = path;
+            jiggaOpen();
+        });
+    }
+        ]]></insert>
+    </gameActivityClassAdditions>
+    <gameActivityOnPauseAdditions>
+        <insert>jiggaPaused = true; jiggaRelease();</insert>
+    </gameActivityOnPauseAdditions>
+    <gameActivityOnResumeAdditions>
+        <insert>if (jiggaPaused) { jiggaPaused = false; jiggaOpen(); }</insert>
+    </gameActivityOnResumeAdditions>
+    <proguardAdditions>
+        <insert>-keepclassmembers class com.epicgames.unreal.GameActivity { public void AndroidThunkJava_JiggaPreview(java.lang.String,float); }</insert>
+    </proguardAdditions>
+</root>

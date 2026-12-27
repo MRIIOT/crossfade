@@ -13,6 +13,7 @@ public class Jigga : ModuleRules
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenXR");
 		if (Target.Platform == UnrealTargetPlatform.Android)
 		{
+			AdditionalPropertiesForReceipt.Add("AndroidPlugin", System.IO.Path.Combine(ModuleDirectory, "JiggaPreview_UPL.xml"));
 			PublicSystemLibraries.AddRange(new string[] { "aaudio", "mediandk" });
 		}
 	}

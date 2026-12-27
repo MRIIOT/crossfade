@@ -6,6 +6,7 @@
 #include "Internationalization/Regex.h"
 
 #if PLATFORM_ANDROID
+#include "Android/AndroidJavaEnv.h"
 #include <aaudio/AAudio.h>
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaExtractor.h>
@@ -327,6 +328,20 @@ double FJiggaAudio::HostNow()
 	return Now.tv_sec + Now.tv_nsec * 1e-9;
 #else
 	return FPlatformTime::Seconds();
+#endif
+}
+
+void FJiggaAudio::Preview(const FString& Path, bool bVolumeOnly)
+{
+#if PLATFORM_ANDROID
+	JNIEnv* Env = AndroidJavaEnv::GetJavaEnv();
+	jobject Activity = AndroidJavaEnv::GetGameActivityThis();
+	if (!Env || !Activity) return;
+	FScopedJavaObject<jclass> Class(Env->GetObjectClass(Activity));
+	jmethodID Method = Env->GetMethodID(*Class, "AndroidThunkJava_JiggaPreview", "(Ljava/lang/String;F)V");
+	if (!Method) { Env->ExceptionClear(); return; }
+	auto Name = FJavaHelper::ToJavaString(Env, Path);
+	Env->CallVoidMethod(Activity, Method, bVolumeOnly ? nullptr : *Name, double(Volume.load()));
 #endif
 }
 
