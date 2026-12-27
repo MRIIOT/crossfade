@@ -288,7 +288,8 @@ void AJiggaPawn::BeginPlay()
 		TEXT("Restart"), TEXT("Songs"), TEXT("Wave0"), TEXT("Wave1"), TEXT("Wave2"), TEXT("Pin"), TEXT("Play"), TEXT("Gear"), TEXT("Power"), TEXT("Speaker"), TEXT("Bin"),
 		TEXT("Arrow"), TEXT("Back"), TEXT("Cross"), TEXT("Swing"), TEXT("Quick"),
 		TEXT("Walls"), TEXT("Bomb"), TEXT("Energy"), TEXT("Trail"), TEXT("Drop"), TEXT("Memory"), TEXT("Slow"), TEXT("Start"), TEXT("More"),
-		TEXT("Mic"), TEXT("Lyrics"), TEXT("Swears"), TEXT("Voice"), TEXT("Words"), TEXT("Tap") })
+		TEXT("Mic"), TEXT("Lyrics"), TEXT("Swears"), TEXT("Voice"), TEXT("Words"), TEXT("Tap"),
+		TEXT("World0"), TEXT("World1"), TEXT("World2"), TEXT("World3"), TEXT("World4"), TEXT("World5") })
 	{
 		const FString Path = FPaths::ProjectContentDir() / TEXT("MenuArt/Orbit") / (FString(Name) + TEXT(".png"));
 		UTexture2D* Asset = FImageUtils::ImportFileAsTexture2D(Path);
@@ -427,7 +428,7 @@ void AJiggaPawn::DyeSaber(int32 H)
 }
 
 const TCHAR* AJiggaPawn::DyeName(int32 H) const { return Dyes[Dyed[H]].Name; }
-const TCHAR* AJiggaPawn::WorldName() const { return World ? Worlds[World - 1] : TEXT("Random"); }
+const TCHAR* AJiggaPawn::WorldName(int32 Which) { return Which ? Worlds[Which - 1] : TEXT("Random"); }
 
 void AJiggaPawn::LoadPrefs()
 {
@@ -1006,7 +1007,7 @@ void AJiggaPawn::PressButtons(float Dt)
 	struct FStep { EMode Wanted; EButton Button; const TCHAR* Label; float Wait = 1.2f; };
 	const FStep Steps[] = {
 		// Turn everything on that the models can do.
-		{ EMode::Menu, RightTrigger, TEXT("Settings"), 3 }, { EMode::Menu, RightTrigger, TEXT("Look") }, { EMode::Menu, RightTrigger, TEXT("World") }, { EMode::Menu, LeftTrigger, TEXT("Left saber") },
+		{ EMode::Menu, RightTrigger, TEXT("Settings"), 3 }, { EMode::Menu, RightTrigger, TEXT("Look") }, { EMode::Menu, RightTrigger, TEXT("World 3") }, { EMode::Menu, RightTrigger, TEXT("World 0") }, { EMode::Menu, LeftTrigger, TEXT("Left saber") },
 		{ EMode::Menu, RightTrigger, TEXT("Right saber") }, { EMode::Menu, RightTrigger, TEXT("Sound") },
 		{ EMode::Menu, RightTrigger, TEXT("Models") }, { EMode::Menu, RightTrigger, TEXT("Lyrics") },
 		{ EMode::Menu, LeftTrigger, TEXT("Swear words") }, { EMode::Menu, RightTrigger, TEXT("Karaoke") }, { EMode::Menu, RightTrigger, TEXT("Word model") },
@@ -1274,8 +1275,8 @@ void AJiggaPawn::Tick(float Dt)
 				Each.Misses++;
 				Each.Missed += Time - Each.Last < .45;
 				const FVector Hand = LastHand[Event.Note.Side] - Camera->GetComponentLocation();
-				UE_LOG(LogJigga, Display, TEXT("Missed at %.2f: %s, cut %d, at %.2f %.2f. The blade came within %.2f m, %s; hand at %.2f %.2f %.2f, moving %.1f m/s, blade touched it at %.1f m/s, %.0f degrees off"), Event.Note.Time, Event.Note.Side ? TEXT("right") : TEXT("left"),
-					Event.Note.Cut, Event.Note.Position.X, Event.Note.Position.Y, Event.Note.Id == NearId[Event.Note.Side] ? NearBy[Event.Note.Side] : 9.f, Event.Note.bWrongWay ? TEXT("the wrong way") : Event.Note.Touched > 0 ? TEXT("too gently") : TEXT("no cut"), Hand.Y / 100, Hand.Z / 100, -Hand.X / 100, HandSpeed[Event.Note.Side], Event.Note.Touched, Event.Note.Turned);
+				UE_LOG(LogJigga, Display, TEXT("Missed at %.2f: %s, cut %d, at %.2f %.2f. The blade came within %.2f m, %s; hand at %.2f %.2f %.2f, moving %.1f m/s, blade touched it at %.1f m/s, %.0f degrees off, %.2f s from the beat"), Event.Note.Time, Event.Note.Side ? TEXT("right") : TEXT("left"),
+					Event.Note.Cut, Event.Note.Position.X, Event.Note.Position.Y, Event.Note.Id == NearId[Event.Note.Side] ? NearBy[Event.Note.Side] : 9.f, Event.Note.bWrongWay ? TEXT("the wrong way") : Event.Note.Touched > 0 ? TEXT("too gently") : TEXT("no cut"), Hand.Y / 100, Hand.Z / 100, -Hand.X / 100, HandSpeed[Event.Note.Side], Event.Note.Touched, Event.Note.Turned, Event.Note.WrongAt);
 			}
 			if (Event.Kind == jigga::Event::Trail) UE_LOG(LogJigga, Display, TEXT("Ribbon %s, %.2f m away on average"), Event.bHit ? TEXT("held") : TEXT("let go"), Event.Delta);
 			React(Event, Time);
@@ -1414,7 +1415,7 @@ void AJiggaPawn::Tick(float Dt)
 		if (Shot == 3 && Mode == EMode::Playing && FParse::Param(FCommandLine::Get(), TEXT("JiggaPauseShot"))) Pause();
 		if (FParse::Param(FCommandLine::Get(), TEXT("JiggaOrbit")))
 		{
-			if (Shot == 1) bSettings = true;
+			if (Shot == 1) bSettings = true, bLookPage = FParse::Param(FCommandLine::Get(), TEXT("JiggaLooks"));
 			if (Shot == 2 && bSettings)
 			{
 				bSettings = false;

@@ -120,7 +120,7 @@ private:
 	void PaintSabers();
 	void DyeSaber(int32 H);
 	const TCHAR* DyeName(int32 H) const;
-	const TCHAR* WorldName() const;
+	static const TCHAR* WorldName(int32 Which);
 	/** A round control. Returns whether it is being pointed at. */
 	bool Dial(double X, double Y, const TCHAR* Name, const TCHAR* Label, const TCHAR* Icon, double IconSize, bool bOn, const TCHAR* Value, bool bUsable, TFunction<void()> Run);
 	void DrawTapping();

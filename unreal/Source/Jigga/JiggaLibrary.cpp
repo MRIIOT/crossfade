@@ -750,21 +750,35 @@ void AJiggaPawn::DrawSettingsTab()
 void AJiggaPawn::DrawLooks()
 {
 	auto& C = Menu;
+	C.Box(420, 146, 440, 54, Ink, 27);
 	C.Text(TEXT("WORLD & COLORS"), 640, 173, 42, Snow);
 	const TCHAR* Detail = TEXT("Blocks match the saber that cuts them");
-	if (Dial(640, 400, TEXT("World"), TEXT("WORLD"), World ? TEXT("Pin") : TEXT("More"), 60, true, WorldName(), true, [this] { World = (World + 1) % (WorldCount + 1); if (World) Travel(World - 1); SavePrefs(); }))
-		Detail = World ? TEXT("Every song is played here") : TEXT("A different world for every song");
+	// A picture of each world. The first is all of them.
+	for (int32 I = 0; I <= WorldCount; I++)
+	{
+		constexpr double Wide = 278, Tall = 175;
+		const double X = 190 + 292 * (I % 3), Y = 296 + 190 * (I / 3);
+		const bool bOn = World == I, bHover = C.Hover(X - Wide / 2, Y - Tall / 2, Wide, Tall);
+		const double Rim = bOn ? 6 : bHover ? 4 : 0;
+		if (Rim) C.Box(X - Wide / 2 - Rim, Y - Tall / 2 - Rim, Wide + 2 * Rim, Tall + 2 * Rim, bOn ? Cyan : Snow, 24 + Rim);
+		C.Image(Orbit[*FString::Printf(TEXT("World%d"), I)], X, Y, Wide, Tall, bOn || bHover ? FLinearColor::White : FLinearColor(.62f, .62f, .68f));
+		if (C.Items.Num()) C.Items.Last().Radius = 24;
+		C.Box(X - Wide / 2 + 10, Y + Tall / 2 - 48, Wide - 20, 38, bOn ? Cyan : Ink.CopyWithNewOpacity(.86f), 19);
+		C.Text(WorldName(I), X, Y + Tall / 2 - 29, 25, bOn ? Ink : Snow, Wide - 40);
+		C.Target(FString::Printf(TEXT("World %d"), I), X, Y, Wide, Tall, [this, I] { World = I; if (I) Travel(I - 1); SavePrefs(); });
+		if (bHover) Detail = I ? TEXT("Play every song here") : TEXT("A different world for every song");
+	}
 	for (int32 H = 0; H < 2; H++)
 	{
-		const double X = H ? 950 : 330;
-		if (Dial(X, 400, H ? TEXT("Right saber") : TEXT("Left saber"), H ? TEXT("RIGHT SABER") : TEXT("LEFT SABER"), nullptr, 0, true, DyeName(H), true, [this, H] { DyeSaber(H); SavePrefs(); }))
+		const double X = 1070, Y = H ? 495 : 285;
+		if (Dial(X, Y, H ? TEXT("Right saber") : TEXT("Left saber"), H ? TEXT("RIGHT SABER") : TEXT("LEFT SABER"), nullptr, 0, true, DyeName(H), true, [this, H] { DyeSaber(H); SavePrefs(); }))
 			Detail = TEXT("Pull the trigger for the next color");
-		C.Box(X - 28, 335, 56, 56, Snow, 16);
+		C.Box(X - 28, Y - 65, 56, 56, Snow, 16);
 		const FLinearColor& Color = BladeTint[H];
-		C.Box(X - 24, 339, 48, 48, FLinearColor(FMath::Pow(Color.R, 2.2f), FMath::Pow(Color.G, 2.2f), FMath::Pow(Color.B, 2.2f)), 13);
+		C.Box(X - 24, Y - 61, 48, 48, FLinearColor(FMath::Pow(Color.R, 2.2f), FMath::Pow(Color.G, 2.2f), FMath::Pow(Color.B, 2.2f)), 13);
 	}
-	C.Box(330, 572, 620, 44, Ink, 22);
-	C.Text(Detail, 640, 594, 24, Snow, 590);
+	C.Box(330, 622, 620, 44, Ink, 22);
+	C.Text(Detail, 640, 644, 24, Snow, 590);
 	DrawSettingsTab();
 }
 

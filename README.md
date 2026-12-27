@@ -81,7 +81,7 @@ The modifiers screen can change any of these for the chosen difficulty:
 | Modifier | On | Off |
 |---|---|---|
 | Arrows | Blocks show which way to cut | Every block has a dot, and any direction counts |
-| Strict arrows | A cut against the arrow doesn't count | It earns half points |
+| Strict arrows | A cut against the arrow doesn't count. A wind-up through a block leaves 0.08 s longer for the real cut | It earns half points |
 | Swing scoring | Timing, swing and centring earn points | Timing alone: 100, 75 or 50 points |
 | Fast notes | Sixteenth notes, where there is time for them | Eighth notes only |
 | Doubles | Both sabers on some of the biggest accents | One block at a time |
@@ -97,6 +97,8 @@ The modifiers screen can change any of these for the chosen difficulty:
 **Practice** plays a song at 80% or 60% speed without changing its pitch, or starts a quarter, half or three quarters of the way in. It lasts until you choose another song, and its scores aren't kept.
 
 The game remembers your choices for each difficulty, and keeps a separate best score for each combination. **Reset** restores the usual ones.
+
+Settings, World & colors, shows a picture of each world. Pick one to play every song there, or Random for a different one each time.
 
 The world follows the song: darker and slower in calm parts, brighter and faster in loud ones. It holds back most for the song's biggest moment, which lights up everything once. A streak adds to that.
 

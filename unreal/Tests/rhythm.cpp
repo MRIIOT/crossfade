@@ -791,6 +791,32 @@ void Test()
 			Check(G.Hits == Expected && (Said == "wrong way") == bWrong, "a cut " + std::to_string((int)Turned) + " degrees off, level " + std::to_string((int)Level) + ": " + std::to_string(G.Hits) + " hit, " + Said);
 		}
 	}
+	// A hand that winds up through a block still has time for the real cut. A wrong swing alone cuts nothing,
+	// and neither does a late cut without a wind-up or with one after the beat.
+	for (double Pace : { 4.0, 6.5 })
+		for (int Kind = 0; Kind < 4; Kind++)
+		{
+			Options O = Training;
+			O.Level = Difficulty::Normal;
+			Game G(O);
+			const auto It = std::find_if(G.Notes.begin(), G.Notes.end(), [](const Note& Each) { return Each.Cut != AnyWay; });
+			It->Speed = Pace;
+			It->Hold = 0;
+			const Note N = *It;
+			const Vec D = Direction(N.Cut);
+			// Up through the block against its arrow, then back along it.
+			const double Wind = Kind == 2 ? -9 : Kind == 3 ? 0.05 : -0.08, Real = Kind == 1 ? 9 : 0.20;
+			std::string Said;
+			int Hit = 0;
+			for (double T = -0.3; T < 0.4; T += 1 / 72.0)
+			{
+				const double U = T < (Wind + std::min(Real, 0.3)) / 2 ? 0.6 - 1.2 * std::clamp((T - Wind) * 12 + 0.5, 0.0, 1.0) : -0.6 + 1.2 * std::clamp((T - Real) * 12 + 0.5, 0.0, 1.0);
+				const double V = Kind == 2 && T < 0.1 ? -0.6 : U;
+				for (const Event& E : G.Update(N.Time + T, { { N.Side, { N.Position.X + D.X * V, N.Position.Y + D.Y * V, -0.3 }, { N.Position.X + D.X * V, N.Position.Y + D.Y * V, -1.3 } } }))
+					if (E.Kind == Event::Block && E.Note.Id == N.Id) { Said = E.Rating; Hit = E.bHit; }
+			}
+			Check(Hit == (Kind == 0) && (Kind || Said == "good"), "a wind-up, kind " + std::to_string(Kind) + " at " + std::to_string(Pace) + " m/s: " + std::to_string(Hit) + " hit, " + Said);
+		}
 	// A player who swings against every arrow misses two blocks with each hand, and is then in step
 	// at half points. A saber that rests in the way or drifts through a block cuts nothing.
 	for (int Kind = 0; Kind < 3; Kind++)

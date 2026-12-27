@@ -15,6 +15,8 @@ constexpr double HitZ = -0.85;
 constexpr double SpeedRange = 0.14; // How far the music moves the blocks' speed
 constexpr double Lead = 2;
 constexpr double Window = 0.16;
+// A block brushed against its arrow before the beat, by a hand winding up, waits this much longer for the real cut.
+constexpr double Second = 0.08;
 constexpr double BleepClear = 0.55; // Seconds without anything else around a censored word
 constexpr double BleepEvery = 4;
 
@@ -90,6 +92,8 @@ struct Note { int Id; double Time; Hand Side; Vec Position; int Cut = AnyWay; do
 	double SwayX = 0, SwayY = 0; // How far its path swings to the side and up, and back
 	bool bCall = false, bEcho = false; // A phrase to remember, and its hidden repeat
 	int Bleep = 0;               // Blocks sharing a number are one censored word
+	double Until = Window;       // Seconds after the beat that it can still be cut
+	double WrongAt = 0;          // When a wrong swing touched it, from the beat
 	double Touched = 0, Turned = 0; // The fastest a blade touched it, and how far from the arrow a wrong swing was
 };
 Vec Direction(int Cut);
