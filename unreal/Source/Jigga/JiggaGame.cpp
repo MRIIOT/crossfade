@@ -237,7 +237,8 @@ void AJiggaPawn::BeginPlay()
 	Nightfall = FImageUtils::ImportFileAsTexture2D(FPaths::ProjectContentDir() / TEXT("MenuArt/JiggaLogo.png"));
 	for (const TCHAR* Name : { TEXT("Vinyl"), TEXT("Halo"), TEXT("Sunset"), TEXT("Dial"), TEXT("Danger"),
 		TEXT("Level0"), TEXT("Level1"), TEXT("Level2"), TEXT("Hand0"), TEXT("Hand1"), TEXT("Hand2"),
-		TEXT("Restart"), TEXT("Songs"), TEXT("Wave0"), TEXT("Wave1"), TEXT("Wave2"), TEXT("Pin"), TEXT("Play"), TEXT("Gear"), TEXT("Power"), TEXT("Speaker"), TEXT("Bin") })
+		TEXT("Restart"), TEXT("Songs"), TEXT("Wave0"), TEXT("Wave1"), TEXT("Wave2"), TEXT("Pin"), TEXT("Play"), TEXT("Gear"), TEXT("Power"), TEXT("Speaker"), TEXT("Bin"),
+		TEXT("Arrow"), TEXT("Back"), TEXT("Cross"), TEXT("Swing"), TEXT("Quick") })
 	{
 		const FString Path = FPaths::ProjectContentDir() / TEXT("MenuArt/Orbit") / (FString(Name) + TEXT(".png"));
 		UTexture2D* Asset = FImageUtils::ImportFileAsTexture2D(Path);
@@ -582,6 +583,11 @@ void AJiggaPawn::PressButtons(float Dt)
 		for (const FJiggaCanvas::FButton& Button : Menu.Buttons)
 			if (Step.Label[0] == '*' ? Button.Label != FJiggaAudio::TitleOf(Selected) && Songs.ContainsByPredicate([&](const FString& File) { return FJiggaAudio::TitleOf(File) == Button.Label; })
 				: Button.Label == Step.Label) { Pointer = Button.Area.GetCenter(); Pointing = Step.Button; }
+#if !UE_BUILD_SHIPPING && !PLATFORM_ANDROID
+	// Pictures of each modifier while it is pointed at.
+	if (Mode == EMode::Loading && Step.Wait > 1 && TestAge > 0.9f && TestAge - Dt <= 0.9f && FParse::Param(FCommandLine::Get(), TEXT("JiggaButtonShots")))
+		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("button%d.png"), TestStep), true, false);
+#endif
 	APlayerController* Player = Cast<APlayerController>(GetController());
 	UEnhancedPlayerInput* Input = Player ? Cast<UEnhancedPlayerInput>(Player->PlayerInput) : nullptr;
 	// Exercise both axes after startup, when shader loading cannot skip the input window.

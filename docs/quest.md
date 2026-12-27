@@ -24,7 +24,7 @@ Orbit shows up to six songs at a time. **Add Music** at the top left opens searc
 
 Move either thumbstick right or down for later songs and left or up for earlier ones. Hold the stick farther to scroll faster. For large libraries, point and press anywhere along the bar below the records or drag it with the trigger held. Starting a level moves that song just after **Can I Get A**. Previewing leaves the order alone.
 
-Select **Play** to stop the preview and open the modifiers. The song loads meanwhile, and the spinning ring follows decoding, rhythm analysis and playback preparation. Switch any modifiers, then select **Play** again to start. If the song is still loading, it starts as soon as it is ready. **Back** or B/Y returns to your library.
+Select **Play** to stop the preview and open the modifiers. The song loads meanwhile, and the spinning ring follows decoding, rhythm analysis and playback preparation. Point at a dial to see what it does and pull the trigger to switch it, then select **Play** again to start. If the song is still loading, it starts as soon as it is ready. **Back** or B/Y returns to your library.
 
 On pause, the ring around the record marks your position in the song. **Resume** continues there, **Restart** starts the level over, and **Songs** returns to your library.
 
