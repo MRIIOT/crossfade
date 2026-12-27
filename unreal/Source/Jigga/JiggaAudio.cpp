@@ -503,6 +503,11 @@ void DecodeBehind(std::shared_ptr<FJiggaTrack> Track, int32 UsualRate)
 	if (Track.use_count() == 1) return;
 	if (Error.IsEmpty() && Rate) Advance(Source, true);
 	UE_LOG(LogJiggaAudio, Display, TEXT("Decoded '%s' in the background: %.1f of %.1f s in %.1f s"), *Track->Title, double(Track->Ready) / FJiggaAudio::Rate, Track->Duration, FPlatformTime::Seconds() - Start);
+#if !UE_BUILD_SHIPPING && !PLATFORM_ANDROID
+	// Pretend to be a long song on a slow headset.
+	float Late = 0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("JiggaLateDecode="), Late)) FPlatformProcess::Sleep(Late);
+#endif
 	Track->bWhole = true;
 }
 }

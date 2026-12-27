@@ -531,6 +531,7 @@ void AJiggaPawn::DrawModifiers()
 	const TCHAR* Paces[] = { TEXT("Slow"), TEXT("Medium"), TEXT("Fast") };
 	const TCHAR* Speeds[] = { TEXT("100%"), TEXT("80%"), TEXT("60%") };
 	const TCHAR* Starts[] = { TEXT("Start"), TEXT("25%"), TEXT("50%"), TEXT("75%") };
+	const bool bTapReady = Track && Track->bWhole;
 	const bool bTapFixed = Track && Track->Beat.Beats != Track->Found.Beats;
 	const TCHAR* Gauges[] = { TEXT("Level0"), TEXT("Level1"), TEXT("Level2") };
 	const TArray<FDial> Pages[] = {
@@ -557,7 +558,7 @@ void AJiggaPawn::DrawModifiers()
 		{
 			{ TEXT("Song speed"), TEXT("SONG SPEED"), TEXT("Slow it down to learn it"), TEXT("Slow"), 62, PracticeSpeed > 0, -2, Speeds[PracticeSpeed] },
 			{ TEXT("Start from"), TEXT("START FROM"), TEXT("Skip ahead to a harder part"), TEXT("Start"), 58, PracticeStart > 0, -3, Starts[PracticeStart] },
-			{ TEXT("Tap the beat"), TEXT("TAP THE BEAT"), TEXT("Blocks feel off? Show it the beat"), TEXT("Tap"), 74, bTapFixed, -4, bTapFixed ? TEXT("Tapped") : TEXT("Auto"), Track && Track->bWhole },
+			{ TEXT("Tap the beat"), TEXT("TAP THE BEAT"), bTapReady ? TEXT("Blocks feel off? Show it the beat") : TEXT("Ready once the song has loaded"), TEXT("Tap"), 74, bTapReady, -4, !bTapReady ? TEXT("Loading") : bTapFixed ? TEXT("Tapped") : TEXT("Auto"), bTapReady },
 		} };
 	const TCHAR* Detail = nullptr;
 	const TArray<FDial>& Shown = Pages[Page];
