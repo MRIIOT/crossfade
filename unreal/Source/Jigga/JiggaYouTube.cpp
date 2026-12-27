@@ -7,6 +7,7 @@
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -19,6 +20,22 @@ namespace
 // with a visitor ID sees what a signed-out browser does, with unscrambled streams.
 const TCHAR* Agent = TEXT("Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15");
 const TCHAR* Api = TEXT("https://www.youtube.com/youtubei/v1/");
+// YouTube refuses the streams of some sessions with a 403, picked at random and in spells that
+// last minutes. A new session gets a new chance, so a fetch keeps starting over until one is served.
+constexpr int32 RefusalLimit = 4;
+
+#if !UE_BUILD_SHIPPING
+/** Development only: how many stream addresses to ruin, to watch a fetch start over. -JiggaRefuse=N, or refuse.txt beside the Music folder on a headset. */
+int32 Spoiled()
+{
+	FString Count;
+	FParse::Value(FCommandLine::Get(), TEXT("JiggaRefuse="), Count);
+#if PLATFORM_ANDROID
+	FFileHelper::LoadFileToString(Count, *(FJiggaAudio::MusicFolder() / TEXT("../refuse.txt")));
+#endif
+	return FCString::Atoi(*Count.TrimStartAndEnd());
+}
+#endif
 
 /** Each call names the client it comes from. This one gets audio without a scramble. */
 TSharedRef<FJsonObject> Context()
@@ -199,6 +216,7 @@ struct FJiggaYouTube::FJob
 	// A job either searches or fetches. After is the step that a fresh visitor ID leads back to.
 	EStep After;
 	bool bRetried = false, bCancelled = false;
+	int32 Refusals = 0; // Streams refused so far, each answered with a fresh session
 	FHttpRequestPtr Pending;
 	FString Query, More, Id, Name, Title, Artist;
 	int32 Itag = 0;
@@ -349,7 +367,22 @@ void FJiggaYouTube::Landed(TSharedRef<FJob> Job, FHttpResponsePtr Response, bool
 	FString Error;
 	TSharedPtr<FJsonObject> Reply;
 	const int32 Code = bConnected && Response.IsValid() ? Response->GetResponseCode() : 0;
+	// A refused stream is down to the session, not to the song or the request, so the session is what changes.
+	if (Code == 403 && Job->Step == FJob::EStep::Media && Job->Refusals < RefusalLimit)
+	{
+		++Job->Refusals;
+		UE_LOG(LogJiggaYouTube, Display, TEXT("Stream refused. Starting a fresh session, %d of %d"), Job->Refusals, RefusalLimit);
+		Job->Visitor->Empty();
+		Job->Step = Job->After;
+		return Continue(Job);
+	}
 	if (!Code) Error = TEXT("YouTube didn't answer. Check that this headset is online.");
+	else if (Code == 403 && Job->Step == FJob::EStep::Media)
+	{
+		// Nothing is served to this session, so the next song shouldn't start from it either.
+		Job->Visitor->Empty();
+		Error = FString::Printf(TEXT("That song was refused %d times. Give it a minute, then try again."), Job->Refusals + 1);
+	}
 	else if (Code != 200 && Code != 206)
 		Error = FString::Printf(TEXT("YouTube answered %d. %s"), Code, Code == 429 ? TEXT("Wait a few minutes, then try again.") : Code == 404 ? TEXT("That song is gone.") : TEXT("Try another song."));
 	else if (Job->Step != FJob::EStep::Media)
@@ -427,6 +460,11 @@ void FJiggaYouTube::Landed(TSharedRef<FJob> Job, FHttpResponsePtr Response, bool
 		if (Url.IsEmpty()) return Fail(Job, bScrambled ? FString(TEXT("YouTube now scrambles that song's audio. Jigga needs an update.")) : FString(TEXT("That song has no audio for this headset.")));
 		Job->Name = FileName(Job->Title, Job->Id, Extension);
 		UE_LOG(LogJiggaYouTube, Display, TEXT("'%s' by %s: stream %d, %s, %s, %.1f s"), *Job->Title, *Job->Artist, Job->Itag, *Size(Job->Total), *Extension, Took);
+#if !UE_BUILD_SHIPPING
+		// Development only: ruin the first few addresses, to watch a fetch start over.
+		static int32 Spoil = Spoiled();
+		if (Spoil-- > 0) { Url.ReplaceInline(TEXT("&sig="), TEXT("&xig=")); UE_LOG(LogJiggaYouTube, Display, TEXT("Development only: this stream address is ruined on purpose.")); }
+#endif
 		Job->Step = FJob::EStep::Media;
 		return Get(Job, Url);
 	}
