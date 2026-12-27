@@ -13,13 +13,14 @@ each change. "Tested" means checked on a PC, unless it says headset.
 | Memory | Tested | A two-bar phrase, then the same again without its blocks |
 | Practice | Tested | Slower song, or start partway through |
 | Special effects | Tested | Sparks, rings, saber trails, build-up, drop, bombs and walls. One mesh, rebuilt each frame |
-| Sound effects | Tested | 31 sounds from ElevenLabs for menus and play. Levels still need checking by ear |
+| Sound effects | Tested | 34 sounds from ElevenLabs for menus and play. Levels still need checking by ear |
 | Lyrics | Tested | Whisper finds the words. Fast or accurate model, chosen in settings |
 | Learning | Tested | The first play learns the words in the background, so no play waits for a model |
 | Fast loading | Tested | Saves each song's beat and decodes the rest while playing |
 | Swear filter | Tested | Cuts the voice or mutes. Misses some words |
 | Karaoke | Tested | Spleeter takes the singer out |
 | Tap the beat | Tested | 16 taps correct a song's beat, and are remembered |
+| Bleeps | Tested | Both sabers slash each hidden swear word. At least 4 s apart, with nothing else around them |
 
 ## Still to check on the headset
 

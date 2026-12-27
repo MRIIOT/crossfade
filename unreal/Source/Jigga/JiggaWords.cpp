@@ -149,6 +149,15 @@ void FJiggaWords::Forget(const FString& Id)
 	}
 }
 
+std::vector<double> FJiggaWords::SwearTimes()
+{
+	std::vector<double> Out;
+	std::lock_guard<std::mutex> Guard(Lock);
+	if (bLearning || !Models.Filter()) return Out;
+	for (const jigga::Word& W : Words) if (jigga::IsSwear(W.Text)) Out.push_back(W.Start);
+	return Out;
+}
+
 /** Read what is already known. Returns whether that is the whole song. */
 bool FJiggaWords::LoadWords()
 {

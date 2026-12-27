@@ -205,6 +205,8 @@ private:
 	bool bNewBest = false, bCentered = false, bReduced = false;
 	int32 Changes[3] = {}; // For each difficulty: modifiers switched from their usual state, one bit each, with steps of pace in bits 5 and 6
 	FString PendingFile;
+	double GlitchAt = -100;
+	int32 LastBleep = 0;
 	void Prepare();
 	TFuture<void> Retired;
 	TFuture<std::shared_ptr<FJiggaTrack>> PrepPending;

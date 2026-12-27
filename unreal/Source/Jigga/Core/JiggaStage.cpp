@@ -52,7 +52,7 @@ void AddStage(const Options& Setup, const std::vector<double>& Grid, Chart& Out)
 			for (size_t J : Picked) bFree &= std::abs(Bars[J].Time - From) >= P.Walls * Beat - 0.1;
 			// A trail needs a steady hand, and an echo has to match its call.
 			for (const Note& N : Notes)
-				if (N.Time + N.Hold > From - 0.8 && N.Time < To + 0.5) bFree &= !N.Hold && !N.bCall && !N.bEcho;
+				if (N.Time + N.Hold > From - 0.8 && N.Time < To + 0.5) bFree &= !N.Hold && !N.bCall && !N.bEcho && !N.Bleep;
 			if (bFree) Picked.push_back(I);
 		}
 		std::sort(Picked.begin(), Picked.end());
@@ -87,7 +87,7 @@ void AddStage(const Options& Setup, const std::vector<double>& Grid, Chart& Out)
 			if (At - Last < P.Bombs * Beat - 0.05 || At > Setup.Duration - 1) continue;
 			bool bFree = true;
 			for (const Wall& W : Out.Walls) bFree &= At < W.From - 0.5 || At > W.To + 0.3;
-			for (const Note& N : Notes) if (std::abs(N.Time - At) < 1) bFree &= !N.bCall && !N.bEcho && std::abs(N.Time - At) > 0.09;
+			for (const Note& N : Notes) if (std::abs(N.Time - At) < 1) bFree &= !N.bCall && !N.bEcho && !N.Bleep && std::abs(N.Time - At) > 0.09;
 			if (!bFree) continue;
 			// Where would a good player's sabers be? Take the nearest spot they leave clear.
 			std::vector<Blade> Path;

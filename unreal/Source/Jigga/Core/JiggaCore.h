@@ -13,6 +13,8 @@ constexpr double CubeSize = 0.30;
 constexpr double HitZ = -0.85;
 constexpr double Lead = 2;
 constexpr double Window = 0.16;
+constexpr double BleepClear = 0.55; // Seconds without anything else around a censored word
+constexpr double BleepEvery = 4;
 
 // How suddenly the music, its kicks and its snares get louder in each frame.
 constexpr int SoundRate = 200;
@@ -56,6 +58,7 @@ struct Modifiers
 	bool bTrails = true;    // Follow long sounds after cutting their block
 	bool bDrop = true;      // Thin out the build-up, then use both sabers
 	bool bMemory = false;   // Repeat a phrase without seeing its blocks
+	bool bBleeps = true;    // Slash a censored word with every saber
 };
 Modifiers UsualFor(Difficulty Level);
 
@@ -69,6 +72,7 @@ struct Options
 	std::optional<Modifiers> Chosen; // Otherwise the usual ones
 	double Slow = 1;    // How many times longer everything takes
 	double StartAt = 0; // In slowed time. Leave out what comes before
+	std::vector<double> Swears; // When words that will be hidden begin
 	Modifiers Mods() const { return Chosen ? *Chosen : UsualFor(Level); }
 };
 
@@ -80,6 +84,7 @@ struct Note { int Id; double Time; Hand Side; Vec Position; int Cut = AnyWay; do
 	int Flow = AnyWay;           // Which way a good player goes, arrow or not
 	double Hold = 0; Vec End;    // Seconds to follow its trail, and where that ends
 	bool bCall = false, bEcho = false; // A phrase to remember, and its hidden repeat
+	int Bleep = 0;               // Blocks sharing a number are one censored word
 };
 Vec Direction(int Cut);
 struct Blade { Hand Side; Vec Base, Tip; };
@@ -104,7 +109,7 @@ Blade PlayWell(const std::vector<Note>& Notes, Hand Side, double Time);
 
 struct Event
 {
-	enum EKind { Block, Trail, Bomb, Wall } Kind = Block;
+	enum EKind { Block, Trail, Bomb, Wall, Bleep } Kind = Block;
 	bool bHit = false;
 	jigga::Note Note{}; // A bomb has only its position here
 	Hand BladeSide = Left;
@@ -132,6 +137,7 @@ public:
 	std::vector<Bomb> Bombs;   // Still to come or on the way
 	std::vector<Drop> Drops;
 	double Energy = 0.6;
+	int BleepsHit = 0, BleepsLost = 0;
 	int BombsHit = 0, WallsHit = 0, TrailsHeld = 0, TrailsLost = 0;
 	bool bFailed = false, bInWall = false;
 	int Score = 0, Combo = 0, MaxCombo = 0, Hits = 0, Misses = 0, Perfect = 0, Great = 0, Good = 0;
@@ -142,6 +148,8 @@ private:
 	double SwingBefore(const Blade& Now) const;
 
 	void Spend(double Amount);
+	// How many blocks of each censored word are left to cut. Below zero, it was missed.
+	std::vector<int> BleepsLeft;
 
 	double Duration;
 	Modifiers Mods;

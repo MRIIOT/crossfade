@@ -62,6 +62,8 @@ void CheckPlayable(const std::string& Name, const Options& O)
 	{
 		const Note*& Before = Swung[N.Side];
 		auto Turn = [](int A, int B) { const int D = std::abs(A - B) % 8; return std::min(D, 8 - D); };
+		// Any way will do for a censored word, and what follows leaves time to wind up.
+		if (N.Bleep || (Before && Before->Bleep)) { Before = &N; continue; }
 		if (Before && N.Time - Before->Time < 1.2) 
 		{
 			// A saber may repeat its direction to join a pair, given time.
@@ -91,7 +93,7 @@ void CheckPlayable(const std::string& Name, const Options& O)
 		if (!bBackwards) Check(!G.BombsHit && !G.WallsHit && !G.TrailsLost && !G.bFailed, Where + std::to_string(G.BombsHit) + " bombs and " + std::to_string(G.WallsHit) + " walls hit, " + std::to_string(G.TrailsLost) + " trails lost, energy " + std::to_string(G.Energy));
 		const std::string Got = std::to_string(G.Hits) + " of " + std::to_string(Notes.size()) + " cut, " + std::to_string(G.Perfect) + " perfect, average " + std::to_string(G.AverageCut());
 		if (!bBackwards) Check(G.Misses == 0 && G.Perfect >= 0.9 * G.Hits, Where + "following the arrows: " + Got);
-		else Check(G.Perfect <= 0.1 * Notes.size(), Where + "swinging backwards: " + Got);
+		else Check(G.Perfect <= 0.1 * Notes.size() + std::count_if(Notes.begin(), Notes.end(), [](const Note& N) { return N.Bleep > 0; }), Where + "swinging backwards: " + Got);
 	}
 	for (const Note& N : Notes)
 	{
@@ -175,6 +177,81 @@ const Song Invented[] = {
 };
 
 // Walls, bombs, energy, trails, drops, memory and practice.
+// Censored words call for every saber, with nothing else around them.
+void Bleeps()
+{
+	const std::vector<float> Funk = Render(Invented[8], 40);
+	Options O;
+	O.Duration = 40;
+	O.Beat = AnalyzeTempo({ Funk.data() }, Funk.size(), Rate);
+	const std::vector<double> Times = { 1.0, 6.03, 7.5, 12.2, 15, 21.71, 21.9, 30.33, 39.8 };
+	for (int L = 0; L < 3; L++)
+		for (int Sabers : { 2, 1 })
+			for (double Slow : { 1.0, 1.25 })
+				for (bool bMemory : { false, true })
+				{
+					O.Level = Difficulty(L);
+					O.Sabers = Sabers;
+					O.Slow = Slow;
+					Modifiers M = UsualFor(O.Level);
+					M.bWalls = M.bBombs = M.bTrails = M.bEnergy = true;
+					M.bMemory = bMemory;
+					O.Chosen = M;
+					O.Swears = Times;
+					const std::string Name = "bleeps, level " + std::to_string(L) + (Sabers == 1 ? ", one saber" : "") + (bMemory ? ", memory" : "") + ": ";
+					if (Slow == 1) CheckPlayable(Name, O);
+					const Chart Made = MakeLevel(O);
+					std::vector<double> Found;
+					int Blocks = 0;
+					for (const Note& N : Made.Notes)
+					{
+						if (!N.Bleep) continue;
+						Blocks++;
+						if (Found.empty() || Found.back() != N.Time) Found.push_back(N.Time);
+						Check(N.Cut == AnyWay && !N.Hold && !N.bEcho && !N.bCall, Name + "a censored word isn't an ordinary block");
+						for (const Note& Other : Made.Notes)
+							Check(Other.Bleep == N.Bleep || Other.Time + Other.Hold <= N.Time - (BleepClear - 0.001) * Slow || Other.Time >= N.Time + (BleepClear - 0.001) * Slow, Name + "a block crowds a censored word");
+						for (const Wall& W : Made.Walls) Check(W.To < N.Time - 0.3 || W.From > N.Time + 0.3, Name + "a wall crowds a censored word");
+						for (const Bomb& B : Made.Bombs) Check(std::abs(B.Time - N.Time) > 0.9, Name + "a bomb crowds a censored word");
+					}
+					Check(Found.size() >= 3 && Blocks == Sabers * (int)Found.size(), Name + std::to_string(Found.size()) + " words, " + std::to_string(Blocks) + " blocks");
+					for (size_t I = 0; I < Found.size(); I++)
+					{
+						double Off = 9;
+						for (double T : Times) Off = std::min(Off, std::abs(T * Slow - Found[I]));
+						Check(Off <= 0.121 * Slow && (!I || Found[I] - Found[I - 1] >= BleepEvery * Slow - 0.01), Name + "a word is off by " + std::to_string(Off));
+					}
+					// Every saber cuts, only one does, and none do.
+					for (int Playing : { 2, 1, 0 })
+					{
+						Game G(O);
+						int Hit = 0, Lost = 0;
+						for (double T = 0; !G.bFinished && T < 60; T += 1 / 72.0)
+						{
+							std::vector<Blade> Blades;
+							for (Hand H : { Left, Right })
+								if ((Sabers == 2 ? H < Playing : H == O.Solo && Playing)) Blades.push_back(PlayWell(G.Notes, H, T));
+							G.Energy = 0.9;
+							const Vec Head = DodgeWell(G.Walls, T);
+							for (const Event& E : G.Update(T, Blades, &Head)) if (E.Kind == Event::Bleep) (E.bHit ? Hit : Lost)++;
+						}
+						const bool bAll = Playing == 2 || (Sabers == 1 && Playing);
+						Check(Hit == (bAll ? (int)Found.size() : 0) && Lost == (bAll ? 0 : (int)Found.size()) && G.BleepsHit == Hit && G.BleepsLost == Lost,
+							Name + std::to_string(Playing) + " sabers: " + std::to_string(Hit) + " hit, " + std::to_string(Lost) + " lost of " + std::to_string(Found.size()));
+					}
+					// Without them, nothing changes.
+					O.Chosen->bBleeps = false;
+					const Chart Off = MakeLevel(O);
+					O.Chosen->bBleeps = true;
+					O.Swears.clear();
+					const Chart None = MakeLevel(O);
+					bool bSame = Off.Notes.size() == None.Notes.size();
+					for (size_t I = 0; I < Off.Notes.size() && bSame; I++) bSame = Off.Notes[I].Time == None.Notes[I].Time && !Off.Notes[I].Bleep;
+					Check(bSame, Name + "switching bleeps off isn't the same as having none");
+				}
+	printf("Bleeps: checked at every level, with one and two sabers, slowed and from memory\n");
+}
+
 void Elements()
 {
 	const std::vector<float> Audio = Render(Invented[10], 60);
@@ -517,6 +594,7 @@ void Test()
 				}
 
 	Elements();
+	Bleeps();
 
 	// Pulse training has beats but no recording to follow.
 	Options Training;
