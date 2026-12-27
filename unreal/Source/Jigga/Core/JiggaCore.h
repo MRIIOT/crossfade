@@ -10,7 +10,6 @@ namespace jigga
 {
 constexpr double CubeSize = 0.30;
 constexpr double HitZ = -0.85;
-constexpr double Speed = 4;
 constexpr double Lead = 2;
 constexpr double Window = 0.16;
 
@@ -46,17 +45,23 @@ struct Options
 
 // Metres relative to the player's eyes: x right, y up, z towards the player.
 struct Vec { double X = 0, Y = 0, Z = 0; };
-struct Note { int Id; double Time; Hand Side; Vec Position; };
+// Cuts are eighths of a turn, counterclockwise from right: 2 is up, 6 is down.
+constexpr int AnyWay = -1;
+struct Note { int Id; double Time; Hand Side; Vec Position; int Cut = AnyWay; double Speed = 4; bool bWrongWay = false; };
+Vec Direction(int Cut);
 struct Blade { Hand Side; Vec Base, Tip; };
 
 std::vector<Note> MakeChart(const Options& Setup);
+// Where a player who cuts every block well would hold this saber.
+Blade PlayWell(const std::vector<Note>& Notes, Hand Side, double Time);
 
 struct Event
 {
 	bool bHit;
 	jigga::Note Note;
 	Hand BladeSide = Left;
-	int Points = 0;
+	int Points = 0; // With the multiplier
+	int Quality = 0; // Up to 40 for timing, 40 for the swing and 20 for the centre
 	const char* Rating = "miss";
 	double Delta = 0;
 };
@@ -66,7 +71,8 @@ class Game
 public:
 	explicit Game(const Options& Setup);
 	std::vector<Event> Update(double Time, const std::vector<Blade>& Blades);
-	void ClearBlades() { bHasPrevious[0] = bHasPrevious[1] = false; }
+	void ClearBlades() { for (int H = 0; H < 2; H++) { bHasPrevious[H] = false; Swings[H].clear(); } }
+	int AverageCut() const { return Hits ? int(double(Quality) / Hits + 0.5) : 0; }
 	int Accuracy() const { return Hits + Misses ? int(100.0 * Hits / (Hits + Misses) + 0.5) : 0; }
 	int Multiplier() const { return Combo / 8 >= 3 ? 4 : 1 + Combo / 8; }
 
@@ -75,8 +81,13 @@ public:
 	bool bFinished = false;
 
 private:
+	struct Moment { double Time; Vec Along; };
+	double SwingBefore(const Blade& Now) const;
+
 	double Duration;
-	int SoloHand;
+	bool bStrict;
+	long long Quality = 0;
+	std::vector<Moment> Swings[2];
 	size_t Next = 0;
 	double Last = -1e300;
 	Blade Previous[2];

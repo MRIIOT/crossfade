@@ -208,12 +208,13 @@ void AJiggaPawn::BeginPlay()
 		Lasers[H] = AddMesh(Ray, FlatSkins[H]);
 		Lasers[H]->SetVisibility(false);
 	}
+	const FJiggaMesh Arrow = FJiggaMesh::Arrow(), Dot = FJiggaMesh::Dot();
 	for (int32 I = 0; I < 28; I++)
 	{
-		FCube Cube{ AddMesh(Block, CubeSkins[0]), nullptr };
-		Cube.Glow = AddMesh(Halo, GlowSkins[0]);
-		Cube.Block->SetVisibility(false);
-		Cube.Glow->SetVisibility(false);
+		FCube Cube{ AddMesh(Block, CubeSkins[0]), AddMesh(Halo, GlowSkins[0]), AddMesh(Arrow, FlatSkins[2]), AddMesh(Dot, FlatSkins[2]) };
+		for (UProceduralMeshComponent* Part : { Cube.Block, Cube.Glow, Cube.Arrow, Cube.Dot }) Part->SetVisibility(false);
+		Cube.Arrow->SetTranslucentSortPriority(2);
+		Cube.Dot->SetTranslucentSortPriority(2);
 		Cubes.Add(Cube);
 	}
 	const FJiggaMesh Corner = FJiggaMesh::Brackets();
@@ -263,6 +264,8 @@ void AJiggaPawn::BeginPlay()
 	FFileHelper::LoadFileToString(Query, *(FJiggaAudio::MusicFolder() / TEXT("../search.txt")));
 	FFileHelper::LoadFileToString(Id, *(FJiggaAudio::MusicFolder() / TEXT("../fetch.txt")));
 #endif
+	FParse::Value(FCommandLine::Get(), TEXT("JiggaLevel="), Level);
+	Level = FMath::Clamp(Level, 0, 2);
 	Query.TrimStartAndEndInline();
 	Id.TrimStartAndEndInline();
 	if (!Query.IsEmpty() || !Id.IsEmpty()) FJiggaSource::Probe(Query, Id);
@@ -282,7 +285,8 @@ void AJiggaPawn::EndPlay(const EEndPlayReason::Type Reason)
 void AJiggaPawn::LoadPrefs()
 {
 	auto Int = [](const TCHAR* Key, int32& Value) { GConfig->GetInt(Prefs, Key, Value, GGameUserSettingsIni); };
-	Int(TEXT("Level"), Level);
+	// "Level" held the old difficulties, whose Hard is now Easy.
+	Int(TEXT("Difficulty"), Level);
 	Int(TEXT("Setup"), Setup);
 	Level = FMath::Clamp(Level, 0, 2);
 	Setup = FMath::Clamp(Setup, 0, 2);
@@ -294,7 +298,7 @@ void AJiggaPawn::LoadPrefs()
 
 void AJiggaPawn::SavePrefs()
 {
-	GConfig->SetInt(Prefs, TEXT("Level"), Level, GGameUserSettingsIni);
+	GConfig->SetInt(Prefs, TEXT("Difficulty"), Level, GGameUserSettingsIni);
 	GConfig->SetInt(Prefs, TEXT("Setup"), Setup, GGameUserSettingsIni);
 	GConfig->SetFloat(Prefs, TEXT("DelayMs"), DelayMs, GGameUserSettingsIni);
 	GConfig->SetFloat(Prefs, TEXT("Volume"), Audio->Volume, GGameUserSettingsIni);
@@ -303,7 +307,8 @@ void AJiggaPawn::SavePrefs()
 
 FString AJiggaPawn::BestKey() const
 {
-	return FString::Printf(TEXT("Best_%08x_%d_%d"), GetTypeHash(Selected), Level, Setup);
+	// Swing scoring began a second set of best scores.
+	return FString::Printf(TEXT("Best2_%08x_%d_%d"), GetTypeHash(Selected), Level, Setup);
 }
 
 void AJiggaPawn::Select(const FString& File)
@@ -376,7 +381,7 @@ void AJiggaPawn::Finish()
 	Best = FMath::Max(Previous, Game->Score);
 	GConfig->SetInt(Prefs, *BestKey(), Best, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
-	UE_LOG(LogJigga, Display, TEXT("Finished: score %d, %d hits, %d misses, %d perfect"), Game->Score, Game->Hits, Game->Misses, Game->Perfect);
+	UE_LOG(LogJigga, Display, TEXT("Finished: score %d, %d hits, %d misses, %d perfect, average cut %d"), Game->Score, Game->Hits, Game->Misses, Game->Perfect, Game->AverageCut());
 }
 
 void AJiggaPawn::Home()
@@ -581,13 +586,7 @@ void AJiggaPawn::Demo(double Time)
 	if (!Game) return;
 	for (int32 H = 0; H < 2; H++)
 	{
-		double X = H ? 0.3 : -0.3, Y = -0.3;
-		for (const jigga::Note& N : Game->Notes)
-		{
-			const double U = (Time - N.Time) / 0.09;
-			if (N.Side == H && FMath::Abs(U) < 1) { X = N.Position.X + U * 0.35; Y = N.Position.Y - U * 0.12; }
-		}
-		Blades[H] = { jigga::Hand(H), { X * 0.6, Y - 0.12, -0.32 }, { X, Y, -1.25 } };
+		Blades[H] = jigga::PlayWell(Game->Notes, jigga::Hand(H), Time);
 		bTracked[H] = true;
 	}
 }
@@ -657,7 +656,8 @@ void AJiggaPawn::Tick(float Dt)
 		for (int32 H = 0; H < 2; H++) if (bTracked[H]) Swings.push_back(Blades[H]);
 		for (const jigga::Event& Event : Game->Update(Time, Swings))
 		{
-			Feedback = Event.bHit ? FString::Printf(TEXT("%s  +%d"), *FString(Event.Rating).ToUpper(), Event.Points) : TEXT("MISS");
+			Feedback = FString(Event.Rating).ToUpper();
+			if (Event.bHit) Feedback += FString::Printf(TEXT("  +%d"), Event.Points);
 			FeedbackUntil = Time + 0.42;
 			if (!Event.bHit) continue;
 			const int32 H = Event.BladeSide;
@@ -707,7 +707,7 @@ void AJiggaPawn::Tick(float Dt)
 		if (StatsAt > 0) UE_LOG(LogJigga, Display, TEXT("Stats: mode %d, %.1f fps, worst frame %.1f ms, song %.3f, output latency %.1f ms, display lead %.1f ms, tracked %d %d%s"),
 			int32(Mode), Frames / (Now - StatsAt), WorstFrame * 1000, Time, Audio->LatencyMs(),
 			bPlaying ? (SongTime() + DelayMs * 0.001 - Audio->SongTimeAt(FJiggaAudio::HostNow())) * 1000 : 0, bTracked[0], bTracked[1],
-			Game ? *FString::Printf(TEXT(", hits %d, misses %d, perfect %d"), Game->Hits, Game->Misses, Game->Perfect) : TEXT(""));
+			Game ? *FString::Printf(TEXT(", hits %d, misses %d, perfect %d, average cut %d"), Game->Hits, Game->Misses, Game->Perfect, Game->AverageCut()) : TEXT(""));
 		StatsAt = Now;
 		Frames = 0;
 		WorstFrame = 0;
@@ -761,12 +761,19 @@ void AJiggaPawn::ShowCubes(double Time)
 			Cube.Glow->SetWorldScale3D(Scale);
 			Cube.Glow->SetMaterial(0, GlowSkins[N.Side]);
 			Cube.Glow->SetVisibility(true);
+			const bool bAny = N.Cut == jigga::AnyWay;
+			UProceduralMeshComponent* Mark = bAny ? Cube.Dot : Cube.Arrow;
+			Mark->SetWorldLocationAndRotation(At, Cube.Block->GetComponentQuat() * FQuat(FVector::ForwardVector, FMath::Max(0, N.Cut) * UE_PI / 4));
+			Mark->SetWorldScale3D(Scale);
+			Mark->SetVisibility(true);
+			(bAny ? Cube.Arrow : Cube.Dot)->SetVisibility(false);
 			if (Eta > 0.54 || Eta < -0.09 || J == Targets.Num()) continue;
 			TargetSkins[J]->SetVectorParameterValue(TEXT("Tint"), Hex(N.Side ? 0x84faff : 0xffb58a) * FMath::Min(1.0, (0.54 - Eta) * 6));
 			Targets[J]->SetWorldLocation(::ToWorld(N.Position.X, N.Position.Y, jigga::HitZ));
 			Targets[J++]->SetVisibility(true);
 		}
-	for (; I < Cubes.Num(); I++) { Cubes[I].Block->SetVisibility(false); Cubes[I].Glow->SetVisibility(false); }
+	for (; I < Cubes.Num(); I++) 
+		for (UProceduralMeshComponent* Part : { Cubes[I].Block, Cubes[I].Glow, Cubes[I].Arrow, Cubes[I].Dot }) Part->SetVisibility(false);
 	for (; J < Targets.Num(); J++) Targets[J]->SetVisibility(false);
 }
 
@@ -775,7 +782,7 @@ void AJiggaPawn::Burst(const jigga::Note& Note, double Angle)
 	FBurst& Each = Bursts[NextBurst++ % UE_ARRAY_COUNT(Bursts)];
 	Each.Age = 0;
 	const FVector At = ::ToWorld(Note.Position.X, Note.Position.Y, FMath::Min(-0.64, Note.Position.Z));
-	const FQuat Slice(FVector::ForwardVector, -Angle);
+	const FQuat Slice(FVector::ForwardVector, Angle);
 	for (int32 I = 0; I < Each.Shards.Num(); I++)
 	{
 		FShard& Shard = Each.Shards[I];
@@ -817,7 +824,7 @@ void AJiggaPawn::DrawHud(double Time)
 	if (!Note.IsEmpty())
 	{
 		C.Box(230, 162, 500, 66, FLinearColor(0.003f, 0.004f, 0.018f, 0.9f));
-		C.Text(Note, 480, 195, 40, Note == TEXT("MISS") || !AreSabersTracked() ? Warm : Ice, 470);
+		C.Text(Note, 480, 195, 40, Note == TEXT("MISS") || Note.StartsWith(TEXT("WRONG WAY")) || !AreSabersTracked() ? Warm : Ice, 470);
 	}
 	HudPanel->Show(C);
 }
@@ -930,7 +937,7 @@ void AJiggaPawn::DrawMenu()
 			C.Text(Values[I], 250 + I * 390, 350, 76, I ? White : Ice, 360);
 			C.Text(Labels[I], 250 + I * 390, 420, 30, Muted);
 		}
-		C.Text(FString::Printf(TEXT("%d perfect   %d great   %d good   %d missed"), Game->Perfect, Game->Great, Game->Good, Game->Misses), W / 2, 492, 32, White);
+		C.Text(FString::Printf(TEXT("%d perfect   %d great   %d good   %d missed   /   average cut %d"), Game->Perfect, Game->Great, Game->Good, Game->Misses, Game->AverageCut()), W / 2, 492, 32, White);
 		C.Text(bNewBest ? FString(TEXT("New best score!")) : TEXT("Best score  ") + Grouped(Best), W / 2, 542, 32, bNewBest ? Warm : Muted);
 		C.Button(90, 610, 380, 100, TEXT("Play again"), 42, true, [this] { Start(); });
 		C.Button(490, 610, 460, 100, TEXT("Choose a song"), 40, false, [this] { Home(); });

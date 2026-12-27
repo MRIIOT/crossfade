@@ -16,17 +16,31 @@ A fixed list of two-bar patterns and positions repeated in the same order in eve
 
 `unreal/Source/Jigga/Core/JiggaPattern.cpp`:
 
-1. Measures the overall attack, kick and snare at every eighth note.
+1. Measures the overall attack, kick and snare at every eighth note on Easy, and every sixteenth on Normal and Hard.
 2. Estimates the first beat of the bar from the kicks and snares, and splits the song into two-bar rows from there.
 3. Groups rows that sound alike at a similar level. They share one rhythm, with the sabers swapped on each repeat.
 4. Puts blocks on the strongest steps in each row. Busy rows get more, quiet rows fewer. Silence gets none.
-5. Puts kicks low, snares high and other sounds in between. On Normal and Hard, the biggest accents use both sabers where there is room.
+5. Puts kicks low, snares high and other sounds in between. The biggest accents use both sabers where there is room.
+6. Gives each block a cut. A saber swings back the way it came, so down follows up. Kicks go straight, snares lean inward and other sounds vary with their place in the bar. In quick runs the angle turns at most 45 degrees at a time. After a rest, a kick starts downward and a snare upward.
 
 Limits on spacing, on cuts by one saber and on the balance between sabers keep it playable. Pulse training, and audio without a pulse, still use the fixed patterns.
 
 ## Measurements
 
-Six songs from `og_sounds`, two sabers. Before is the fixed patterns.
+Six songs from `og_sounds`, two sabers:
+
+| | Easy | Normal | Hard |
+|---|---|---|---|
+| Same block, saber or rest at the same step, between two songs | 38% | 60% | 47% |
+| Blocks on the song's strongest sounds | 82% | 81% | 83% |
+| Expected from random placement | 58% | 39% | 55% |
+| Link between block density and how busy the music is (1 is perfect) | 0.95 | 0.93 | 0.92 |
+
+Normal and Hard count sixteenth steps, and many of those are rests in every song.
+
+### The first version
+
+These older levels were easier: their Hard is now Easy. Before is the fixed patterns.
 
 | | Easy, before → now | Normal | Hard |
 |---|---|---|---|

@@ -28,7 +28,7 @@ Select **Play** to stop the preview and prepare the level. The spinning ring fol
 
 On pause, the ring around the record marks your position in the song. **Resume** continues there, **Restart** starts the level over, and **Songs** returns to your library.
 
-Tap the dial left of **Play** to cycle through **Easy**, **Normal** and **Hard**. The right dial cycles through **Left**, **Right** and **Both** for the sabers. The gear at the top right opens **Settings**. Adjust volume and beat delay with the minus and plus buttons. Select **Done** or press B/Y to return. If the cubes arrive early, increase the delay.
+Tap the dial left of **Play** to cycle through **Easy**, **Normal** and **Hard**. Easy is as busy as Hard was before blocks had arrows, and best scores start again with the new scoring. The right dial cycles through **Left**, **Right** and **Both** for the sabers. The gear at the top right opens **Settings**. Adjust volume and beat delay with the minus and plus buttons. Select **Done** or press B/Y to return. If the cubes arrive early, increase the delay.
 
 | Control | Action |
 |---|---|

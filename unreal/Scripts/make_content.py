@@ -162,21 +162,16 @@ col += smoothstep(.82, .88, rv.y) * .14 + exp(-abs(rv.y - .68) * 32.) * .23;
 float2 uv = n.z > .85 ? p.xy : (abs(n.x) > abs(n.y) ? p.zy : p.xz);
 float d = t.box(uv, float2(.431, .431), .125);
 float aa = min(.024, max(.001, fwidth(d)));
-float2 g = uv;
-g.x = g.x * (1. - 2. * tint.r) - .47 * g.y;
-float slash = t.box(float2(abs(g.x) - .093, g.y), float2(.061, .199), .014);
-float fade = min(.034, max(.002, fwidth(slash)));
 if (n.z > .85) {
   float3 fill = lerp(dark, tint, .6 + .34 * up - .16 * p.x);
   fill += float3(.19, .14, .11) * smoothstep(.22, .24, p.y + p.x * .35) * up;
   fill += float3(.10, .045, .04) * up;
   fill += tint * (.55 * exp(-abs(d) * 13.) + .25 * exp(-length(uv) * 6.));
+  fill *= 1. - .4 * exp(-dot(uv, uv) * 9.); // Sets off the arrow
   col = lerp(col, fill, 1. - smoothstep(-aa, aa, d));
   col *= 1. - .42 * exp(-abs(d - .017) * 90.);
   col += (.48 + .5 * up) * float3(.96, .92, .88) * exp(-abs(d) * 100.);
   col += tint * exp(-abs(d + .022) * 120.);
-  col += (.5 * tint + .27) * exp(-max(0., slash) * 23.);
-  col = lerp(float3(1., 1., 1.), col, smoothstep(-fade, fade, slash));
 } else if (abs(n.x) > .96 || abs(n.y) > .96) {
   float front = .5 - p.z;
   col *= .54 + .46 * smoothstep(.025, .043, abs(front - .188));

@@ -38,7 +38,7 @@ public:
 
 private:
 	enum class EMode { Menu, Loading, Playing, Paused, Results };
-	struct FCube { UProceduralMeshComponent* Block; UProceduralMeshComponent* Glow; };
+	struct FCube { UProceduralMeshComponent* Block; UProceduralMeshComponent* Glow; UProceduralMeshComponent* Arrow; UProceduralMeshComponent* Dot; };
 	struct FShard { UProceduralMeshComponent* Mesh; FVector Velocity; float Spin; float Size; };
 	struct FBurst { TArray<FShard> Shards; float Age = 1; };
 
@@ -141,7 +141,7 @@ private:
 	int32 ScrollDirection = 0;
 	bool bScrubbing = false;
 	bool bNewBest = false, bCentered = false, bReduced = false;
-	int32 Level = 1, Setup = 2; // Setup: 0 left hand, 1 right hand, 2 both
+	int32 Level = 0, Setup = 2; // Setup: 0 left hand, 1 right hand, 2 both
 	float DelayMs = 0;
 	int32 Pointing = 1;
 	FVector2D Pointer = FVector2D(-1);
