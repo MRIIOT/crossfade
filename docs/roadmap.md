@@ -19,6 +19,7 @@ each change. "Tested" means checked on a PC, unless it says headset.
 | Fast loading | Tested | Saves each song's beat and decodes the rest while playing |
 | Swear filter | Tested | Cuts the voice or mutes. Misses some words |
 | Karaoke | Tested | Spleeter takes the singer out |
+| Tuning desk | Tested on PC | B opens six knobs over a running song. Each song keeps its own |
 | Tap the beat | Tested | 16 taps correct a song's beat, and are remembered |
 | Bleeps | Tested | Both sabers slash each hidden swear word. At least 4 s apart, with nothing else around them |
 | Relearn | Tested | Clears a song's words, clean copy, beat and taps, then learns them again |

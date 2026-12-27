@@ -39,7 +39,8 @@ Tap the dial left of **Play** to cycle through **Easy**, **Normal** and **Hard**
 | Trigger | Select |
 | A or X | Select in menus, and pause or resume |
 | Left Menu button | Pause and resume |
-| B or Y | Pause a song, or return to songs from the pause or results screen |
+| B or Y | Open or close the tuning desk during a song, or return to songs from the pause or results screen |
+| Hold the trigger and slide | Turn a knob on the tuning desk |
 
 **Quit** on the song list, pause and results screens closes the game.
 

@@ -35,7 +35,7 @@ const FLinearColor White(FColor(245, 250, 255)), Ice(FColor(82, 244, 255)), Warm
 const FLinearColor Paint[2] = { Hex(0xff531c), Hex(0x00dfff) };
 const FLinearColor Tint[2] = { FLinearColor(1, 0.23f, 0.035f), FLinearColor(0.01f, 0.77f, 1) };
 constexpr double SaberLength = 1.02, SaberRadius = 0.012;
-const FVector2D MenuPixels(1280, 800), HudPixels(960, 260), LyricPixels(960, 116);
+const FVector2D MenuPixels(1280, 800), HudPixels(960, 260), LyricPixels(960, 116), ConsolePixels(1280, 560);
 constexpr double MenuWidth = 3.12, MenuDistance = 2.35, MenuHeight = -0.05;
 const TCHAR* Prefs = TEXT("Jigga");
 const TCHAR* Levels[] = { TEXT("Easy"), TEXT("Normal"), TEXT("Hard") };
@@ -274,6 +274,10 @@ void AJiggaPawn::BeginPlay()
 	// Below the score, and above where any block flies.
 	LyricCard = AddPanel(LyricPanel, LyricPixels, 2.42, 0.31, 2.70);
 	LyricCard->SetVisibility(false);
+	// Low and tilted up like a mixing desk, under the path of the blocks.
+	ConsoleCard = AddPanel(ConsolePanel, ConsolePixels, 1.5, -.82, 1.35);
+	ConsoleCard->SetWorldRotation(FRotationMatrix::MakeFromXZ(FVector(-1.35, 0, .82), FVector::UpVector).ToQuat());
+	ConsoleCard->SetVisibility(false);
 
 	Music = FJiggaSource::Open();
 	Home();
@@ -381,6 +385,7 @@ FString AJiggaPawn::BestKey() const
 	// Walls, trails and the rest began a third set of best scores.
 	FString Key = FString::Printf(TEXT("Best3_%08x_%d_%d"), GetTypeHash(Selected), Level, Setup);
 	// Each choice of modifiers has its own best score.
+	if (Tune.Amount != 1 || Tune.Offbeats > 0 || Tune.bHalf || Tune.bSteady) Key += FString::Printf(TEXT("_t%d_%d_%d%d"), FMath::RoundToInt32(Tune.Amount * 100), FMath::RoundToInt32(Tune.Offbeats * 100), Tune.bHalf, Tune.bSteady);
 	if (Changes[Level]) Key += FString::Printf(TEXT("_%d"), Changes[Level]);
 	// Bleeps pay a bonus, so a play with any of them has its own too.
 	if (Game && Game->Notes.size() && std::any_of(Game->Notes.begin(), Game->Notes.end(), [](const jigga::Note& N) { return N.Bleep > 0; })) Key += TEXT("_bleeps");
@@ -546,6 +551,22 @@ jigga::Modifiers AJiggaPawn::Mods() const
 	return M;
 }
 
+jigga::Options AJiggaPawn::LevelSetup() const
+{
+	jigga::Options Options;
+	Options.Duration = Track->Duration;
+	Options.Beat = Track->Beat;
+	Options.Level = jigga::Difficulty(Level);
+	Options.Chosen = Mods();
+	Options.Slow = Slowness();
+	Options.StartAt = Track->Duration * Slowness() * PracticeStart / 4;
+	if (Words) Options.Swears = Words->SwearTimes();
+	Options.Sabers = Setup == 2 ? 2 : 1;
+	Options.Solo = Setup == 0 ? jigga::Left : jigga::Right;
+	Options.Tune = Tune;
+	return Options;
+}
+
 void AJiggaPawn::Start()
 {
 	if (!Track) return;
@@ -563,24 +584,18 @@ void AJiggaPawn::Start()
 		return;
 	}
 	RememberPlayed();
-	jigga::Options Options;
-	Options.Duration = Track->Duration;
-	Options.Beat = Track->Beat;
-	Options.Level = jigga::Difficulty(Level);
-	Options.Chosen = Mods();
-	Options.Slow = Slowness();
-	Options.StartAt = Track->Duration * Slowness() * PracticeStart / 4;
-	if (Words) Options.Swears = Words->SwearTimes();
-	Options.Sabers = Setup == 2 ? 2 : 1;
-	Options.Solo = Setup == 0 ? jigga::Left : jigga::Right;
+	LoadTune();
+	const jigga::Options Options = LevelSetup();
 	Game = MakeUnique<jigga::Game>(Options);
 	{
 		int32 Bleeps = 0;
 		for (const jigga::Note& N : Game->Notes) Bleeps = FMath::Max(Bleeps, N.Bleep);
 		UE_LOG(LogJigga, Display, TEXT("Bleeps: %d, from %d known swears"), Bleeps, int32(Options.Swears.size()));
 	}
-	Feedback.Empty();
-	FeedbackUntil = 0;
+	PlayCount++;
+	bTuning = bTuneDirty = bTuneChanged = false;
+	Feedback = TEXT("B / Y  TO TUNE");
+	FeedbackUntil = Options.StartAt + 5;
 	SpectrumFrame = INDEX_NONE;
 	HudKey.Empty();
 	FMemory::Memzero(Spectrum);
@@ -599,6 +614,7 @@ void AJiggaPawn::Pause()
 {
 	if (Mode != EMode::Playing) return;
 	PausedAt = FMath::Max(0.0, Audio->SongTimeAt(FJiggaAudio::HostNow()));
+	CloseConsole();
 	Audio->Stop();
 	Game->ClearBlades();
 	Audio->Hum(0);
@@ -771,6 +787,34 @@ void AJiggaPawn::PointAtMenu()
 	MenuPanel->SetTips(Tips[0], Tips[1]);
 }
 
+/** Where each controller points on the desk, even past its edges while a knob is held. */
+void AJiggaPawn::PointAtConsole()
+{
+	ConsoleTips[0] = ConsoleTips[1] = FVector2D(-1);
+	if (Mode != EMode::Playing || !bTuning) return;
+	FVector2D Shown[2] = { FVector2D(-1), FVector2D(-1) };
+	for (int32 H = 0; H < 2 && !bDemo; H++)
+	{
+		if (!bTracked[H]) continue;
+		const FTransform Desk = ConsoleCard->GetComponentTransform();
+		const FVector From = Aims[H]->GetComponentLocation(), Along = Aims[H]->GetForwardVector(), Face = Desk.GetUnitAxis(EAxis::X);
+		const double Toward = -(Along | Face);
+		if (Toward < .05) continue;
+		const double Reach = ((From - Desk.GetLocation()) | Face) / Toward;
+		if (Reach <= 0) continue;
+		const FVector Local = Desk.InverseTransformPosition(From + Along * Reach);
+		const FVector2D At(ConsolePixels.X / 2 - Local.Y, ConsolePixels.Y / 2 - Local.Z);
+		const bool bInside = FBox2D(FVector2D(0), ConsolePixels).IsInside(At), bHolding = Grabbed >= 0 && GrabHand == H;
+		if (!bInside && !bHolding) continue;
+		ConsoleTips[H] = At;
+		if (bInside) Shown[H] = At;
+		Lasers[H]->SetVisibility(true);
+		Lasers[H]->SetWorldLocationAndRotation(From, Along.ToOrientationQuat());
+		Lasers[H]->SetWorldScale3D(FVector(Reach / 100, 1, 1));
+	}
+	ConsolePanel->SetTips(Shown[0], Shown[1]);
+}
+
 void AJiggaPawn::Quit()
 {
 	UE_LOG(LogJigga, Display, TEXT("Quitting"));
@@ -829,17 +873,21 @@ void AJiggaPawn::PressButtons(float Dt)
 		{ EMode::Tapping, LeftTrigger, TEXT("OFF"), 25 }, { EMode::Tapping, RightTrigger, TEXT("Skip ahead") }, { EMode::Tapping, RightTrigger, TEXT("Automatic") },
 		{ EMode::Tapping, RightTrigger, TEXT("Done") }, { EMode::Loading, RightTrigger, TEXT("Tap the beat") }, { EMode::Tapping, BackButton, nullptr },
 		{ EMode::Loading, RightTrigger, TEXT("Song speed") }, { EMode::Loading, RightTrigger, TEXT("Start from") }, { EMode::Loading, RightTrigger, TEXT("PLAY") },
-		{ EMode::Playing, BackButton, nullptr, 4 }, { EMode::Paused, BackButton, nullptr }, { EMode::Menu, RightTrigger, TEXT("PLAY") },
+		{ EMode::Playing, PauseButton, nullptr, 4 }, { EMode::Paused, BackButton, nullptr }, { EMode::Menu, RightTrigger, TEXT("PLAY") },
 		{ EMode::Loading, RightTrigger, TEXT("PLAY") },
-		{ EMode::Playing, PauseButton, nullptr }, { EMode::Paused, PauseButton, nullptr }, { EMode::Playing, BackButton, nullptr },
+		{ EMode::Playing, PauseButton, nullptr }, { EMode::Paused, PauseButton, nullptr },
+		// Open the desk over the running song, slide every knob, then put them back.
+		{ EMode::Playing, BackButton, nullptr }, { EMode::Playing, RightTrigger, TEXT(">Timing") }, { EMode::Playing, LeftTrigger, TEXT("<Blocks") }, { EMode::Playing, RightTrigger, TEXT(">Offbeats") },
+		{ EMode::Playing, RightTrigger, TEXT(">Count") }, { EMode::Playing, RightTrigger, TEXT(">Follow") }, { EMode::Playing, RightTrigger, TEXT(">Ticks") }, { EMode::Playing, BackButton, nullptr },
+		{ EMode::Playing, BackButton, nullptr }, { EMode::Playing, RightTrigger, TEXT("!Reset") }, { EMode::Playing, BackButton, nullptr }, { EMode::Playing, PauseButton, nullptr },
 		{ EMode::Paused, LeftTrigger, TEXT("Resume") }, { EMode::Playing, MenuButton, nullptr }, { EMode::Paused, BackButton, nullptr },
 		// A second song, then a restart, after pausing partway through another.
-		{ EMode::Menu, RightTrigger, TEXT("*") }, { EMode::Menu, RightTrigger, TEXT("PLAY") }, { EMode::Loading, RightTrigger, TEXT("PLAY"), 0.1f }, { EMode::Playing, BackButton, nullptr, 6 },
-		{ EMode::Paused, RightTrigger, TEXT("Restart") }, { EMode::Playing, BackButton, nullptr, 6 }, { EMode::Paused, BackButton, nullptr },
+		{ EMode::Menu, RightTrigger, TEXT("*") }, { EMode::Menu, RightTrigger, TEXT("PLAY") }, { EMode::Loading, RightTrigger, TEXT("PLAY"), 0.1f }, { EMode::Playing, PauseButton, nullptr, 6 },
+		{ EMode::Paused, RightTrigger, TEXT("Restart") }, { EMode::Playing, PauseButton, nullptr, 6 }, { EMode::Paused, BackButton, nullptr },
 		// Forget the song, then learn it again.
 		{ EMode::Menu, RightTrigger, TEXT("Relearn") }, { EMode::Menu, LeftTrigger, TEXT("Cancel") }, { EMode::Menu, LeftTrigger, TEXT("Relearn") }, { EMode::Menu, BackButton, nullptr },
 		{ EMode::Menu, RightTrigger, TEXT("Relearn") }, { EMode::Menu, RightTrigger, TEXT("Relearn") }, { EMode::Menu, RightTrigger, TEXT("PLAY") },
-		{ EMode::Loading, RightTrigger, TEXT("PLAY") }, { EMode::Playing, BackButton, nullptr, 8 }, { EMode::Paused, BackButton, nullptr },
+		{ EMode::Loading, RightTrigger, TEXT("PLAY") }, { EMode::Playing, PauseButton, nullptr, 8 }, { EMode::Paused, BackButton, nullptr },
 		// Put the settings back.
 		{ EMode::Menu, RightTrigger, TEXT("Settings") }, { EMode::Menu, RightTrigger, TEXT("Karaoke") }, { EMode::Menu, RightTrigger, TEXT("Swear words") },
 		{ EMode::Menu, RightTrigger, TEXT("Swear words") }, { EMode::Menu, RightTrigger, TEXT("Voice model") }, { EMode::Menu, RightTrigger, TEXT("Voice model") },
@@ -850,8 +898,20 @@ void AJiggaPawn::PressButtons(float Dt)
 	if (TestAge == 0 && Mode != Step.Wanted) return;
 	TestAge += Dt;
 	const bool bTaps = Step.Label && Step.Wait == 25;
-	bool bFound = !Step.Label || bTaps;
-	if (Step.Label)
+	const TCHAR Way = Step.Label ? Step.Label[0] : 0;
+	const bool bSlide = Way == '<' || Way == '>', bDesk = bSlide || Way == '!';
+	bool bFound = !Step.Label || bTaps || bDesk;
+	if (bDesk)
+	{
+		// Hold the trigger on a knob and move across it, as a hand would.
+		for (const FJiggaCanvas::FButton& Button : Console.Buttons)
+			if (Button.Label == Step.Label + 1)
+			{
+				Pointing = Step.Button;
+				ConsoleTips[Step.Button] = Button.Area.GetCenter() + FVector2D(bSlide ? (Way == '>' ? 1 : -1) * 130 * FMath::Clamp((TestAge - .5) / .8, 0., 1.) : 0, 0);
+			}
+	}
+	else if (Step.Label)
 		for (const FJiggaCanvas::FButton& Button : Menu.Buttons)
 			if (Step.Label[0] == '*' ? Button.Label != FJiggaAudio::TitleOf(Selected) && Songs.ContainsByPredicate([&](const FString& File) { return FJiggaAudio::TitleOf(File) == Button.Label; })
 				: Button.Label == Step.Label) { Pointer = Button.Area.GetCenter(); Pointing = Step.Button; bFound = true; }
@@ -859,7 +919,7 @@ void AJiggaPawn::PressButtons(float Dt)
 	if (!bFound && TestAge < Step.Wait) TestAge = FMath::Min(TestAge, 0.5f);
 #if !UE_BUILD_SHIPPING && !PLATFORM_ANDROID
 	// Pictures of each modifier while it is pointed at.
-	if ((Mode == EMode::Loading || Mode == EMode::Tapping || bSettings) && Step.Wait > 1 && TestAge > 0.9f && TestAge - Dt <= 0.9f && FParse::Param(FCommandLine::Get(), TEXT("JiggaButtonShots")))
+	if ((Mode == EMode::Loading || Mode == EMode::Tapping || bTuning || bSettings) && Step.Wait > 1 && TestAge > 0.9f && TestAge - Dt <= 0.9f && FParse::Param(FCommandLine::Get(), TEXT("JiggaButtonShots")))
 		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("button%d.png"), TestStep), true, false);
 #endif
 	APlayerController* Player = Cast<APlayerController>(GetController());
@@ -893,7 +953,8 @@ void AJiggaPawn::PressButtons(float Dt)
 		UE_LOG(LogJigga, Display, TEXT("Tapping test %s: %s, %.1f BPM"), Step.Label, *TapNews, Track->Beat.Bpm);
 		TestAge = Step.Wait + 0.3f;
 	}
-	if (Input && !bTaps && TestAge > Step.Wait && TestAge < Step.Wait + 0.2f) Input->InjectInputForAction(Actions[Step.Button], FInputActionValue(true));
+	if (Input && bSlide && TestAge > .4f && TestAge < 1.4f) Input->InjectInputForAction(Actions[Step.Button], FInputActionValue(true));
+	if (Input && !bTaps && !bSlide && TestAge > Step.Wait && TestAge < Step.Wait + 0.2f) Input->InjectInputForAction(Actions[Step.Button], FInputActionValue(true));
 	if (Mode == EMode::Playing && TestAge > Step.Wait - 0.1f && TestAge - Dt <= Step.Wait - 0.1f)
 	{
 		double Next = 1e9;
@@ -993,7 +1054,7 @@ void AJiggaPawn::Tick(float Dt)
 	Prepare();
 	if (Words)
 	{
-		Words->SetPlayhead(Mode == EMode::Playing || Mode == EMode::Tapping ? FMath::Max(0., Audio->SongTimeAt(FJiggaAudio::HostNow()) / (Mode == EMode::Playing ? Slowness() : 1)) : -1);
+		Words->SetPlayhead(Mode == EMode::Playing || Mode == EMode::Tapping ? FMath::Max(0., Audio->SongTimeAt(FJiggaAudio::HostNow()) / (Mode == EMode::Tapping ? 1 : Slowness())) : -1);
 		if (Models.HasLyrics() && Words->GetWords(Lyrics, LyricVersion)) LyricRows = jigga::LyricLines(Lyrics);
 	}
 
@@ -1001,13 +1062,16 @@ void AJiggaPawn::Tick(float Dt)
 	if (bDemo) Demo(Time);
 	PoseSabers();
 	PointAtMenu();
+	PointAtConsole();
 	if (bButtonTest) PressButtons(Dt);
 	ScrollLibrary(Dt);
 
 	if (Mode == EMode::Playing)
 	{
 		Lost = AreSabersTracked() ? 0 : Lost + Dt;
-		if (bPauseButton || bBackButton || Lost > 0.75f) Pause();
+		SlideKnobs();
+		if (bPauseButton || Lost > 0.75f) Pause();
+		else if (bBackButton) { if (bTuning) CloseConsole(); else OpenConsole(); }
 	}
 	else
 	{
@@ -1092,6 +1156,12 @@ void AJiggaPawn::Tick(float Dt)
 	LyricCard->SetVisibility(bPlaying && (bLearning || LyricRows.size()));
 	if (bLearning) DrawLearning();
 	else if (bPlaying && LyricRows.size()) DrawLyrics(Time);
+	ConsoleCard->SetVisibility(bPlaying && bTuning);
+#if !UE_BUILD_SHIPPING
+	// Look down at the desk in test pictures, as a player would.
+	if (bButtonTest && bDemo) Camera->SetRelativeRotation(FRotator(bPlaying && bTuning ? -24 : 0, 0, 0));
+#endif
+	if (bPlaying && bTuning) DrawConsole(Time);
 	if (bPlaying) DrawHud(Time);
 	else DrawMenu();
 
@@ -1102,8 +1172,8 @@ void AJiggaPawn::Tick(float Dt)
 		if (StatsAt > 0) UE_LOG(LogJigga, Display, TEXT("Stats: mode %d, %.1f fps, worst frame %.1f ms, song %.3f, output latency %.1f ms, display lead %.1f ms, tracked %d %d%s"),
 			int32(Mode), Frames / (Now - StatsAt), WorstFrame * 1000, Time, Audio->LatencyMs(),
 			bPlaying ? (SongTime() + DelayMs * 0.001 - Audio->SongTimeAt(FJiggaAudio::HostNow())) * 1000 : 0, bTracked[0], bTracked[1],
-			Game ? *FString::Printf(TEXT(", hits %d, misses %d, perfect %d, average cut %d, bombs %d, walls %d, trails %d of %d, energy %.2f, lights %d"), Game->Hits, Game->Misses, Game->Perfect, Game->AverageCut(),
-				Game->BombsHit, Game->WallsHit, Game->TrailsHeld, Game->TrailsHeld + Game->TrailsLost, Game->Energy, MostLights) : TEXT(""));
+			Game ? *FString::Printf(TEXT(", hits %d, misses %d, perfect %d, average cut %d, bombs %d, walls %d, trails %d of %d, energy %.2f, lights %d, cuts %+.0f ms, skips %d"), Game->Hits, Game->Misses, Game->Perfect, Game->AverageCut(),
+				Game->BombsHit, Game->WallsHit, Game->TrailsHeld, Game->TrailsHeld + Game->TrailsLost, Game->Energy, MostLights, Game->AverageDelta() * 1000, Audio->Skips.load()) : TEXT(""));
 		StatsAt = Now;
 		Frames = 0;
 		WorstFrame = 0;
