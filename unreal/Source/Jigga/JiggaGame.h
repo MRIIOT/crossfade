@@ -118,6 +118,7 @@ private:
 	FString MenuKey, HudKey;
 	UPROPERTY() TObjectPtr<UTexture2D> Nightfall;
 	UPROPERTY() TObjectPtr<UTexture2D> Portrait;
+	UPROPERTY() TObjectPtr<UTexture2D> NodSheet;
 	bool bSettings = false;
 	std::atomic<FJiggaAudio::EStage> LoadStage{ FJiggaAudio::EStage::Decode };
 

@@ -237,6 +237,7 @@ void AJiggaPawn::BeginPlay()
 
 	Nightfall = FImageUtils::ImportFileAsTexture2D(FPaths::ProjectContentDir() / TEXT("MenuArt/JiggaLogo.png"));
 	Portrait = FImageUtils::ImportFileAsTexture2D(FPaths::ProjectContentDir() / TEXT("MenuArt/JiggaPortrait.png"));
+	NodSheet = FImageUtils::ImportFileAsTexture2D(FPaths::ProjectContentDir() / TEXT("MenuArt/JiggaNod.png"));
 	for (const TCHAR* Name : { TEXT("Vinyl"), TEXT("Halo"), TEXT("Sunset"), TEXT("Dial"), TEXT("Danger"),
 		TEXT("Level0"), TEXT("Level1"), TEXT("Level2"), TEXT("Hand0"), TEXT("Hand1"), TEXT("Hand2"),
 		TEXT("Restart"), TEXT("Songs"), TEXT("Wave0"), TEXT("Wave1"), TEXT("Wave2"), TEXT("Pin"), TEXT("Play"), TEXT("Gear"), TEXT("Power"), TEXT("Speaker"), TEXT("Bin"),
@@ -752,7 +753,7 @@ void AJiggaPawn::Tick(float Dt)
 
 	const bool bPlaying = Mode == EMode::Playing;
 	MenuCard->SetVisibility(!bPlaying);
-	MenuPanel->SetNod(Mode == EMode::Menu && !bSearching && !bSettings && Portrait ? Audio->PreviewNod() : 0.f);
+	MenuPanel->SetNod(Mode == EMode::Menu && !bSearching && !bSettings && NodSheet ? Audio->PreviewNod() : 0.f);
 	HudCard->SetVisibility(bPlaying);
 	if (bPlaying) DrawHud(Time);
 	else DrawMenu();

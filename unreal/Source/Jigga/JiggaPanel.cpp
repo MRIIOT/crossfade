@@ -69,8 +69,9 @@ void FJiggaCanvas::Button(double X, double Y, double W, double H, const FString&
 
 void SJiggaPanel::SetNod(float Value)
 {
-	if (Nod == Value) return;
-	Nod = Value;
+	const int32 Frame = FMath::Clamp(FMath::RoundToInt(Value * 5.f), 0, 5);
+	if (NodFrame == Frame) return;
+	NodFrame = Frame;
 	Invalidate(EInvalidateWidgetReason::Paint);
 }
 
@@ -97,7 +98,16 @@ int32 SJiggaPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, co
 		{
 			FSlateBrush Cover;
 			Cover.SetResourceObject(Art);
-			if (Item.UV.bIsValid) Cover.SetUVRegion(Item.UV);
+			if (Item.bPortrait)
+			{
+				// Register each drawing at the collar instead of shifting the whole bust.
+				static constexpr float CollarX[] = {267, 257, 247, 265, 253, 241};
+				const FVector2f Cell(NodFrame % 3, NodFrame / 3);
+				const FVector2f Span(1.f / 3.f, .5f);
+				const FVector2f Origin = Cell * Span + FVector2f((CollarX[NodFrame] - 256.f) / 1536.f, 0);
+				Cover.SetUVRegion(FBox2f(Origin, Origin + Span));
+			}
+			else if (Item.UV.bIsValid) Cover.SetUVRegion(Item.UV);
 			else if (const auto* Texture = Cast<UTexture2D>(Art); Texture && Item.Size.X == Item.Size.Y && Texture->GetSizeX() != Texture->GetSizeY())
 			{
 				const FVector2f Pixels(Texture->GetSizeX(), Texture->GetSizeY());
@@ -106,13 +116,7 @@ int32 SJiggaPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, co
 				Cover.SetUVRegion(FBox2f(Margin, FVector2f(1.f) - Margin));
 			}
 			const auto Bounds = Geometry.ToPaintGeometry(FVector2f(Item.Size), FSlateLayoutTransform(FVector2f(Item.At)));
-			if (Item.bPortrait && Nod > 0)
-			{
-				// Hinge at the luminous stroke where the two texture slices meet.
-				FSlateDrawElement::MakeRotatedBox(Out, Layer, Bounds, &Cover, ESlateDrawEffect::None,
-					Nod * .076f, FVector2f(0, Item.Size.Y * .92f), FSlateDrawElement::RelativeToElement, Item.Color);
-			}
-			else if (Item.bSpin)
+			if (Item.bSpin)
 			{
 				const float Angle = float(FMath::Fmod(FPlatformTime::Seconds(), 9.0) * UE_TWO_PI / 9.0);
 				FSlateDrawElement::MakeRotatedBox(Out, Layer, Bounds, &Cover, ESlateDrawEffect::None,
