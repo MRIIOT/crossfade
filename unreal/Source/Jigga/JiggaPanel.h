@@ -6,12 +6,14 @@
 /** A list of boxes and text, in panel pixels, with the areas that can be selected. */
 struct FJiggaCanvas
 {
-	struct FItem { bool bText; FVector2D At, Size; FString Text; float Height; FLinearColor Color; int32 Align; float Radius = 0; TWeakObjectPtr<UObject> Art = nullptr; };
+	struct FItem { bool bText; FVector2D At, Size; FString Text; float Height; FLinearColor Color; int32 Align; float Radius = 0; TWeakObjectPtr<UObject> Art = nullptr; bool bSpin = false; };
 	struct FButton { FString Label; FBox2D Area; TFunction<void()> Action; };
 	TArray<FItem> Items;
 	TArray<FButton> Buttons;
-	struct FBadge { FVector2f Center; int32 Value; bool bSabers, bHover; };
-	TArray<FBadge> Badges;
+	struct FStroke { TArray<FVector2f> Points; FLinearColor Color; float Width; };
+	TArray<FStroke> Strokes;
+	void Image(UObject* Art, double X, double Y, double W, double H, FLinearColor Tint = FLinearColor::White, bool bSpin = false);
+	void Target(const FString& Label, double X, double Y, double W, double H, TFunction<void()> Action);
 	FVector2D Pointer = FVector2D(-1);
 
 	UObject* Logo = nullptr;
@@ -30,7 +32,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& Args) { Size = Args._Size; }
-	void Show(const FJiggaCanvas& Canvas) { LogoBrush.SetResourceObject(Canvas.Logo); Items = Canvas.Items; Badges = Canvas.Badges; Invalidate(EInvalidateWidgetReason::Paint); }
+	void Show(const FJiggaCanvas& Canvas) { LogoBrush.SetResourceObject(Canvas.Logo); Items = Canvas.Items; Strokes = Canvas.Strokes; Invalidate(EInvalidateWidgetReason::Paint); }
 	void SetTips(FVector2D Left, FVector2D Right);
 	virtual FVector2D ComputeDesiredSize(float) const override { return Size; }
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Culling, FSlateWindowElementList& Out,
@@ -40,6 +42,6 @@ private:
 	FSlateBrush LogoBrush;
 	FVector2D Size;
 	TArray<FJiggaCanvas::FItem> Items;
-	TArray<FJiggaCanvas::FBadge> Badges;
+	TArray<FJiggaCanvas::FStroke> Strokes;
 	FVector2D Tips[2] = { FVector2D(-1), FVector2D(-1) };
 };

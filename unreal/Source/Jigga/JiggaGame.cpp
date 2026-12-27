@@ -174,21 +174,34 @@ void AJiggaPawn::BeginPlay()
 		Sabers[H]->SetupAttachment(Grips[H]);
 		Sabers[H]->RegisterComponent();
 		FJiggaMesh Hilt;
-		const FLinearColor Dark = Hex(0x100d23), Metal = Hex(0x544b74);
-		Hilt.AddCylinder(-21, 0, 1.9, Dark);
-		Hilt.AddCylinder(-7.5, -0.5, 2.4, Metal);
-		Hilt.AddCylinder(-5.6, -1.8, 2.6, Dark);
-		Hilt.AddCylinder(-2.55, -1.85, 2.7, Paint[H]);
-		Hilt.AddCylinder(-1.25, -0.75, 2.7, FLinearColor::White);
-		for (int32 I = 0; I < 5; I++) Hilt.AddCylinder(-8.65 - I * 2.6, -8.15 - I * 2.6, 2.05, Metal);
+		const FLinearColor Dark = Hex(0x14132a), Steel = Hex(0x85849e), Silver = Hex(0xe0ecff);
+		Hilt.AddCylinder(-23, -.1, 2, Dark);
+		Hilt.AddCylinder(-23.5, -21.5, 2.45, Steel);
+		Hilt.AddCylinder(-23.2, -22.5, 2.55, Paint[H]);
+		for (int32 I = 0; I < 7; I++)
+		{
+			const double X = -20.8 + I * 1.88;
+			Hilt.AddCylinder(X, X + 1.28, 2.18, Hex(0x353047));
+			Hilt.AddCylinder(X, X + .16, 2.22, Steel);
+		}
+		Hilt.AddCylinder(-8, -6.8, 2.58, Silver);
+		Hilt.AddCylinder(-6.8, -2, 2.66, Dark);
+		Hilt.AddCylinder(-6.4, -5.6, 2.72, Paint[H]);
+		Hilt.AddCylinder(-4.8, -4.45, 2.73, Silver);
+		Hilt.AddCylinder(-3.8, -2.2, 2.87, Steel);
+		Hilt.AddCylinder(-2.2, -1, 3.25, Dark);
+		Hilt.AddCylinder(-1.99, -1.39, 3.32, Paint[H]);
+		Hilt.AddCylinder(-1, -.5, 2.9, Silver);
+		Hilt.AddCylinder(-.5, 0, 2.5, Paint[H]);
 		AddMesh(Hilt, Vertex, Sabers[H]);
 		// A strip that turns to face the player, with room for its glow.
-		const double Pad = 13 * SaberRadius * 100, Long = SaberLength * 100;
+		// Stretch the beam across its width only. The tip and collision segment stay fixed.
+		const double Pad = 13 * SaberRadius * 100, Width = Pad * 1.54, Long = SaberLength * 100;
 		FJiggaMesh Strip;
-		Strip.Points = { FVector(-Pad, -Pad, 0), FVector(-Pad, Pad, 0), FVector(Long + Pad, Pad, 0), FVector(Long + Pad, -Pad, 0) };
+		Strip.Points = { FVector(-Pad, -Width, 0), FVector(-Pad, Width, 0), FVector(Long + Pad, Width, 0), FVector(Long + Pad, -Width, 0) };
 		Strip.UVs = { FVector2D(0, 0), FVector2D(1, 0), FVector2D(1, 1), FVector2D(0, 1) };
 		Strip.Triangles = { 0, 1, 2, 0, 2, 3 };
-		Beams[H] = AddMesh(Strip, Tinted(TEXT("M_Beam"), Tint[H]), Sabers[H]);
+		Beams[H] = AddMesh(Strip, Tinted(TEXT("M_Beam"), Tint[H] * 1.16f), Sabers[H]);
 		Beams[H]->SetTranslucentSortPriority(4);
 
 		FJiggaMesh Ray;
@@ -222,6 +235,15 @@ void AJiggaPawn::BeginPlay()
 		}
 
 	Nightfall = FImageUtils::ImportFileAsTexture2D(FPaths::ProjectContentDir() / TEXT("MenuArt/JiggaLogo.png"));
+	for (const TCHAR* Name : { TEXT("Vinyl"), TEXT("Halo"), TEXT("Sunset"), TEXT("Dial"), TEXT("Danger"),
+		TEXT("Level0"), TEXT("Level1"), TEXT("Level2"), TEXT("Hand0"), TEXT("Hand1"), TEXT("Hand2"),
+		TEXT("Wave0"), TEXT("Wave1"), TEXT("Wave2"), TEXT("Pin"), TEXT("Play"), TEXT("Gear"), TEXT("Power"), TEXT("Speaker"), TEXT("Bin") })
+	{
+		const FString Path = FPaths::ProjectContentDir() / TEXT("MenuArt/Orbit") / (FString(Name) + TEXT(".png"));
+		UTexture2D* Asset = FImageUtils::ImportFileAsTexture2D(Path);
+		if (!Asset) UE_LOG(LogJigga, Warning, TEXT("Missing Orbit texture %s"), Name);
+		Orbit.Add(Name, Asset);
+	}
 	if (!Nightfall) UE_LOG(LogJigga, Warning, TEXT("Nightfall logo unavailable"));
 	MenuCard = AddPanel(MenuPanel, MenuPixels, MenuWidth, MenuHeight, MenuDistance);
 	HudCard = AddPanel(HudPanel, HudPixels, 1.76, 0.64, 2.70);
@@ -483,8 +505,8 @@ void AJiggaPawn::PointAtMenu()
 #if !UE_BUILD_SHIPPING && !PLATFORM_ANDROID
 	if (bDemo && FParse::Param(FCommandLine::Get(), TEXT("JiggaTips")))
 	{
-		Tips[0] = FVector2D(124, 321);
-		Tips[1] = Pointer = FVector2D(593, 195);
+		Tips[0] = bSettings ? FVector2D(-1) : FVector2D(94, 310);
+		Tips[1] = Pointer = bSettings ? FVector2D(1114, 578) : FVector2D(563, 332);
 	}
 #endif
 	MenuPanel->SetTips(Tips[0], Tips[1]);
@@ -538,7 +560,7 @@ void AJiggaPawn::PressButtons(float Dt)
 
 void AJiggaPawn::Demo(double Time)
 {
-	if (Mode == EMode::Menu && Message.IsEmpty() && DemoAge > 4 && !bButtonTest && !bSearching) PrepareLevel();
+	if (Mode == EMode::Menu && Message.IsEmpty() && DemoAge > 4 && !bButtonTest && !bSearching && !bSettings && !FParse::Param(FCommandLine::Get(), TEXT("JiggaOrbit"))) PrepareLevel();
 	if (!Game) return;
 	for (int32 H = 0; H < 2; H++)
 	{
@@ -677,6 +699,16 @@ void AJiggaPawn::Tick(float Dt)
 	{
 		static int32 Shot = 0;
 		const double At[] = { 3.5, 9, 11.3, 14.2 };
+		if (FParse::Param(FCommandLine::Get(), TEXT("JiggaOrbit")))
+		{
+			if (Shot == 1) bSettings = true;
+			if (Shot == 2 && bSettings)
+			{
+				bSettings = false;
+				if (Songs.Num() > 1) Select(Songs[1]);
+			}
+			if (Shot == 3) bDeleting = Selected != Pinned;
+		}
 		FString MenuQuery;
 		if (Shot == 1 && !bSearching && FParse::Value(FCommandLine::Get(), TEXT("JiggaMenuQuery="), MenuQuery))
 		{
@@ -693,31 +725,6 @@ void AJiggaPawn::ShowCubes(double Time)
 {
 	const FVector Eye = Camera->GetComponentLocation();
 	int32 I = 0, J = 0;
-	// Flank the floating menu with four of the same blocks used in gameplay.
-	// These never enter the scoring simulation. Reuse the pool on Play.
-	if (Mode == EMode::Menu || Mode == EMode::Loading)
-	{
-		const double Age = GetWorld()->GetTimeSeconds();
-		for (; I < 4; ++I)
-		{
-			const FCube& Cube = Cubes[I];
-			const int32 Side = (I == 1 || I == 2) ? 1 : 0;
-			const double Sign = (I % 2) ? 1.0 : -1.0;
-			const double Phase = Age * 0.65 + I * 2.4;
-			const bool bSmall = I >= 2;
-			const FVector At = ::ToWorld(Sign * (bSmall ? 1.98 : 1.64),
-				(bSmall ? -0.53 : 0.14) + 0.06 * FMath::Sin(Phase), bSmall ? -3.35 : -2.65);
-			const FVector Scale(bSmall ? 0.18 : 0.25);
-			Cube.Block->SetWorldLocationAndRotation(At, FRotator(14, Sign * 15, Sign * (18 + 8 * FMath::Cos(Phase))));
-			Cube.Glow->SetWorldLocationAndRotation(At, (At - Eye).ToOrientationQuat());
-			Cube.Block->SetWorldScale3D(Scale);
-			Cube.Glow->SetWorldScale3D(Scale);
-			Cube.Block->SetMaterial(0, CubeSkins[Side]);
-			Cube.Glow->SetMaterial(0, GlowSkins[Side]);
-			Cube.Block->SetVisibility(true);
-			Cube.Glow->SetVisibility(true);
-		}
-	}
 	if (Mode == EMode::Playing)
 		for (const jigga::Note& N : Game->Visible)
 		{
@@ -814,7 +821,7 @@ void AJiggaPawn::DrawMenu()
 	FJiggaCanvas& C = Menu;
 	C.Items.Reset();
 	C.Buttons.Reset();
-	C.Badges.Reset();
+	C.Strokes.Reset();
 	const double W = MenuPixels.X, H = MenuPixels.Y;
 	C.Logo = bBrowse && !bSearching ? Nightfall.Get() : nullptr;
 	if (!C.Logo) C.Box(0, 0, W, H, FLinearColor(0.004f, 0.007f, 0.028f, 0.96f));
@@ -860,54 +867,17 @@ void AJiggaPawn::DrawMenu()
 		MenuPanel->Show(C);
 		return;
 	}
-	auto Frame = [&](double X, double Y, double Width, double Height)
-	{
-		C.Box(X - 3, Y - 3, Width + 6, Height + 6, FLinearColor(0.01f, 0.45f, 0.75f, 0.35f), 23);
-		C.Box(X, Y, Width, Height, Ice, 20);
-		C.Box(X + 2, Y + 2, Width - 4, Height - 4, FLinearColor(FColor(16, 17, 46)), 18);
-	};
 	if (!bBusy)
 	{
 		if (!Nightfall) C.Text(TEXT("JIGGA"), W / 2, 77, 92, Ice);
-		C.Button(1120, 45, 150, 70, bSettings ? TEXT("Done") : TEXT("Settings"), 27, bSettings,
-			[this] { bDeleting = false; bSettings = !bSettings; });
-		C.Button(10, 45, 150, 70, TEXT("Quit"), 27, false, [this] { Quit(); });
-
-		auto Label = [&](const TCHAR* Title, double Y)
-		{
-			C.Box(690, Y, 74, 3, Ice);
-			C.Box(1066, Y, 74, 3, Ice);
-			C.Text(Title, 915, Y, 34, White, 285);
-		};
-		if (bSettings)
-		{
-			Frame(652, 228, 526, 390);
-			Frame(102, 228, 526, 390);
-			C.Text(TEXT("PREVIEW"), 365, 282, 32, Ice);
-			C.Text(FJiggaAudio::TitleOf(Selected).Left(36), 365, 405, 38, White, 460);
-			auto Stepper = [&](double Y, const FString& Value, TFunction<void()> Less, TFunction<void()> More)
-			{
-				C.Button(682, Y, 100, 78, TEXT("-"), 44, false, MoveTemp(Less));
-				C.Text(Value, 915, Y + 39, 36, White);
-				C.Button(1048, Y, 100, 78, TEXT("+"), 44, false, MoveTemp(More));
-			};
-			Label(TEXT("VOLUME"), 282);
-			Stepper(327, FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Audio->Volume * 100)),
-				[this] { Audio->Volume = FMath::Max(0.f, Audio->Volume - 0.1f); Audio->Preview({}, true); SavePrefs(); },
-				[this] { Audio->Volume = FMath::Min(1.f, Audio->Volume + 0.1f); Audio->Preview({}, true); SavePrefs(); });
-			Label(TEXT("BEAT DELAY"), 451);
-			Stepper(488, FString::Printf(TEXT("%.0f ms"), DelayMs),
-				[this] { DelayMs = FMath::Max(-250.f, DelayMs - 5); SavePrefs(); },
-				[this] { DelayMs = FMath::Min(250.f, DelayMs + 5); SavePrefs(); });
-			C.Text(TEXT("Raise if cubes are early"), 915, 590, 23, Muted);
-		}
+		if (bSettings) DrawSettings();
 		else DrawLibrary();
 	}
-	Frame(244, 642, 792, 112);
-	if (bBusy)
+	else
 	{
-		C.Box(196, 294, 888, 152, FLinearColor(FColor(16,17,46)), 18);
-		C.Text(FJiggaAudio::TitleOf(Selected).Left(45), 640, 370, 44, White, 836);
+		C.Box(180, 626, 920, 130, FLinearColor(FColor(10, 7, 32)), 65);
+		Record(640, 350, 295, Selected, true, false);
+		C.Text(FJiggaAudio::TitleOf(Selected).Left(45), 640, 554, 40, White, 836);
 		// The spinner animates independently. Only worker milestones change the label.
 		for (int32 J = 0; J < 20; J++)
 		{
@@ -920,23 +890,5 @@ void AJiggaPawn::DrawMenu()
 			: Stage == FJiggaAudio::EStage::Analyze ? TEXT("Analyzing rhythm...") : TEXT("Preparing playback...");
 		C.Text(Status, 441, 698, 44, White, 565, 0);
 	}
-	else if (bDeleting)
-	{
-		C.Text(TEXT("Delete from Quest?"), 429, 698, 28, White, 320);
-		C.Button(610, 656, 185, 84, TEXT("Cancel"), 29, false, [this] { bDeleting = false; });
-		C.Button(810, 656, 198, 84, TEXT("Delete"), 29, true, [this] { DeleteSong(); });
-	}
-	else if (!Selected.IsEmpty())
-	{
-		const FString Title = FJiggaAudio::TitleOf(Selected);
-		const bool bRemovable = Selected != Pinned;
-		const int32 Center = bRemovable ? 395 : 451;
-		C.Text(Title.Len() > 26 ? Title.Left(23) + TEXT("...") : Title, Center, 698, 30, White, bRemovable ? 270 : 370);
-		if (bRemovable) C.Button(540, 656, 173, 84, TEXT("Delete"), 29, false, [this] { bDeleting = true; bSettings = false; });
-		const int32 X = bRemovable ? 727 : 660;
-		C.Button(X, 656, 1020 - X, 84, TEXT("PLAY"), 43, true, [this] { PrepareLevel(); });
-		if (!Message.IsEmpty()) C.Text(Message, 640, 777, 24, Warm, 980);
-	}
-	else C.Text(Message, 640, 698, 32, Warm, 744);
 	MenuPanel->Show(C);
 }

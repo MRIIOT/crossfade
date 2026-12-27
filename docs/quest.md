@@ -16,13 +16,15 @@ pwsh tools/build-native.ps1 -Install
 
 Open **Jigga** from the app library under **Unknown Sources**. Add `-Content` after editing the shaders in `unreal/Scripts/make_content.py`, and `-Configuration Shipping` for a build without logging.
 
-## Nightfall menu
+## Orbit menu
 
-The Nightfall menu opens with a 4 × 3 grid. **+ Add Music** opens search. **Can I Get A** is pinned beside it and previews automatically. Point at another cover and pull either trigger to hear that track. Use the arrows for more songs.
+[Library](menu/orbit/library.jpg) · [Settings](menu/orbit/settings.jpg) · [Saved song](menu/orbit/selected.jpg) · [Delete confirmation](menu/orbit/delete.jpg)
+
+Orbit shows up to four records at a time. **+ Add Music** opens search. **Can I Get A** is pinned beside it and previews automatically. Aim the white center of either laser ring at another record and pull the trigger to preview it. The orange ring follows your left hand and cyan follows your right. Use the arrows below the records for more songs.
 
 Select **Play** to stop the preview and prepare the level. The spinning ring follows decoding, rhythm analysis and playback preparation. The level starts automatically from the beginning.
 
-Tap the left control to cycle through **Easy**, **Normal** and **Hard**. The right control cycles through **Left**, **Right** and **Both** for the sabers. Open **Settings** for volume and beat delay. Select **Done** or press B/Y to return to the difficulty controls. If the cubes arrive early, increase the delay.
+Tap the left dial to cycle through **Easy**, **Normal** and **Hard**. The right dial cycles through **Left**, **Right** and **Both** for the sabers. The gear at the top left opens **Settings**. Adjust volume and beat delay with the minus and plus buttons. Select **Done** or press B/Y to return. If the cubes arrive early, increase the delay.
 
 | Control | Action |
 |---|---|
@@ -49,3 +51,5 @@ To remove a saved song, select its cover, choose **Delete**, then confirm. The p
 ## Change the rhythm
 
 The beat detection and block patterns are in `unreal/Source/Jigga/Core`. Check changes with `pwsh tools/test-rhythm.ps1`. [How blocks follow the song](rhythm-analysis.md) explains them.
+
+The Orbit PNGs ship in `unreal/Content/MenuArt/Orbit`. To regenerate them from the project root, run `blender -b --factory-startup --python-exit-code 1 -P unreal/Scripts/orbit.py` with Blender 5.3. For desktop screenshots use `-JiggaDemo -JiggaShots -JiggaOrbit -JiggaTips` with a starter WAV and three test WAVs in `unreal/Saved/Music`. The last shot displays the deletion prompt and leaves the files intact.

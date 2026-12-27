@@ -1,9 +1,20 @@
 #include "JiggaPanel.h"
+#include "Engine/Texture2D.h"
 #include "Fonts/FontMeasure.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
+
+void FJiggaCanvas::Image(UObject* Texture, double X, double Y, double W, double H, FLinearColor Tint, bool bSpin)
+{
+	if (Texture) Items.Add({ false, FVector2D(X - W/2, Y - H/2), FVector2D(W, H), {}, 0, Tint, 0, 0, Texture, bSpin });
+}
+
+void FJiggaCanvas::Target(const FString& Label, double X, double Y, double W, double H, TFunction<void()> Action)
+{
+	if (Action) Buttons.Add({ Label, FBox2D(FVector2D(X - W/2, Y - H/2), FVector2D(X + W/2, Y + H/2)), MoveTemp(Action) });
+}
 
 void FJiggaCanvas::Box(double X, double Y, double W, double H, const FLinearColor& Color, float Radius)
 {
@@ -50,7 +61,21 @@ int32 SJiggaPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, co
 		{
 			FSlateBrush Cover;
 			Cover.SetResourceObject(Art);
-			FSlateDrawElement::MakeBox(Out, Layer, Geometry.ToPaintGeometry(FVector2f(Item.Size), FSlateLayoutTransform(FVector2f(Item.At))), &Cover);
+			if (const auto* Texture = Cast<UTexture2D>(Art); Texture && Item.Size.X == Item.Size.Y && Texture->GetSizeX() != Texture->GetSizeY())
+			{
+				const FVector2f Pixels(Texture->GetSizeX(), Texture->GetSizeY());
+				const FVector2f Span(FMath::Min(Pixels.X, Pixels.Y));
+				const FVector2f Margin = (Pixels - Span) / (Pixels * 2.f);
+				Cover.SetUVRegion(FBox2f(Margin, FVector2f(1.f) - Margin));
+			}
+			const auto Bounds = Geometry.ToPaintGeometry(FVector2f(Item.Size), FSlateLayoutTransform(FVector2f(Item.At)));
+			if (Item.bSpin)
+			{
+				const float Angle = float(FMath::Fmod(FPlatformTime::Seconds(), 9.0) * UE_TWO_PI / 9.0);
+				FSlateDrawElement::MakeRotatedBox(Out, Layer, Bounds, &Cover, ESlateDrawEffect::None,
+					Angle, TOptional<FVector2f>(), FSlateDrawElement::RelativeToElement, Item.Color);
+			}
+			else FSlateDrawElement::MakeBox(Out, Layer, Bounds, &Cover, ESlateDrawEffect::None, Item.Color);
 			continue;
 		}
 		if (!Item.bText)
@@ -75,39 +100,9 @@ int32 SJiggaPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, co
 	}
 	const FLinearColor Hand[] = { FLinearColor(FColor(255, 118, 34)), FLinearColor(FColor(35, 235, 255)) };
 	const FLinearColor Dark(FColor(6, 9, 28));
-	for (const auto& Badge : Badges)
-	{
-		auto Line = [&](FVector2f A, FVector2f B, float Width, FLinearColor Color)
-		{
-			const float Zoom = Badge.bHover ? 1.12f : 1.f;
-			FSlateDrawElement::MakeLines(Out, ++Layer, Geometry.ToPaintGeometry(),
-				TArray<FVector2f>{ Badge.Center + A * Zoom, Badge.Center + B * Zoom }, ESlateDrawEffect::None, Color, true, Width);
-		};
-		if (Badge.bSabers)
-		{
-			for (int32 H = 0; H < 2; H++)
-			{
-				if (Badge.Value != 2 && Badge.Value != H) continue;
-				const float Side = H == 0 ? 1.f : -1.f;
-				const FVector2f A(-17 * Side, 17), B(30 * Side, -30);
-				Line(A, B, 16, Hand[H].CopyWithNewOpacity(.18f));
-				Line(A, B, 8, Hand[H]);
-				Line(A, B, 3, FLinearColor::White);
-				Line({ -31 * Side, 31 }, A, 9, FLinearColor(FColor(159, 163, 201)));
-				Line({ -24 * Side, 10 }, { -10 * Side, 24 }, 5, Hand[H]);
-			}
-		}
-		else
-		{
-			for (int32 I = 0; I < 3; I++)
-			{
-				const float X = (I - 1) * 25.f;
-				const FVector2f A(X - 7, 24), B(X + 4 * I, 1 - 16 * I);
-				if (I <= Badge.Value) Line(A, B, 24, Hand[0].CopyWithNewOpacity(.2f));
-				Line(A, B, 16, I <= Badge.Value ? Hand[0] : FLinearColor(FColor(76, 75, 111)));
-			}
-		}
-	}
+	for (const auto& Stroke : Strokes)
+		FSlateDrawElement::MakeLines(Out, ++Layer, Geometry.ToPaintGeometry(), Stroke.Points,
+			ESlateDrawEffect::None, Stroke.Color, true, Stroke.Width);
 	for (int32 H = 0; H < 2; H++)
 	{
 		if (Tips[H].X < 0) continue;

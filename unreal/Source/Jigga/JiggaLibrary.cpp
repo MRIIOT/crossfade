@@ -15,7 +15,7 @@
 
 namespace
 {
-constexpr int32 LibrarySize = 12, ResultSize = 4;
+constexpr int32 LibrarySize = 4, ResultSize = 4;
 const FLinearColor Cyan(FColor(82, 244, 255)), Snow(FColor(246, 250, 255)), Lilac(FColor(190, 196, 241));
 const FLinearColor Ink(FColor(16, 17, 46)), Violet(FColor(126, 95, 241));
 
@@ -259,49 +259,198 @@ void AJiggaPawn::Tile(double X, double Y, double W, double H, const FString& Tit
 	if (Action) Menu.Buttons.Add({ Title, FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), MoveTemp(Action) });
 }
 
+void AJiggaPawn::OrbitButton(double X, double Y, double Size, const FString& Label, const FString& Symbol, TFunction<void()> Action)
+{
+	const bool bHover = Action && Menu.Hover(X-Size/2, Y-Size/2, Size, Size);
+	const double D = Size * (bHover ? 1.24 : 1.12);
+	const auto Color = Action ? Snow : FLinearColor(FColor(101, 98, 125));
+	Menu.Image(Orbit[TEXT("Dial")], X, Y, D, D, Color);
+	if (Orbit.Contains(Symbol)) Menu.Image(Orbit[Symbol], X, Y, D*.55, D*.55, Color);
+	else Menu.Text(Symbol, X, Y-2, Size*.57, Color);
+	Menu.Target(Label, X, Y, Size, Size, MoveTemp(Action));
+}
+
+void AJiggaPawn::Record(double X, double Y, double Size, const FString& File, bool bActive, bool bHover)
+{
+	const double D = Size * (bHover ? 1.055 : 1.);
+	const bool bAdd = File.IsEmpty();
+	// A square crop sits under the transparent opening in the vinyl.
+	UTexture2D* Art = bAdd || File == Pinned ? nullptr : Cover({}, File);
+	Menu.Box(X-D*.29, Y-D*.29, D*.58, D*.58, Ink, D*.29);
+	if (!bAdd)
+	{
+		if (!Art)
+		{
+			const FString Label = File == Pinned ? TEXT("Sunset") :
+				FString::Printf(TEXT("Wave%u"), GetTypeHash(File) % 3);
+			Art = Orbit[Label];
+		}
+		Menu.Image(Art, X, Y, D*.55, D*.55);
+		Menu.Box(X-6, Y-6, 12, 12, Ink, 6);
+	}
+	Menu.Image(Orbit[TEXT("Vinyl")], X, Y, D, D, Snow, bActive);
+	if (bActive || bHover) Menu.Image(Orbit[TEXT("Halo")], X, Y, D*1.2, D*1.2, bHover ? Snow : Cyan);
+	if (bAdd) Menu.Text(TEXT("+"), X, Y-4, D*.46, Snow);
+	else if (File == Pinned)
+	{
+		Menu.Box(X-18, Y-D*.49-18, 36, 36, Ink, 18);
+		Menu.Image(Orbit[TEXT("Pin")], X, Y-D*.49, 35, 35, Cyan);
+	}
+}
+
 void AJiggaPawn::DrawLibrary()
 {
 	auto& C = Menu;
+	OrbitButton(78, 76, 88, TEXT("Settings"), TEXT("Gear"), [this] { bDeleting = false; bSettings = true; });
+	OrbitButton(1202, 76, 88, TEXT("Quit"), TEXT("Power"), [this] { Quit(); });
 	const TCHAR* Difficulties[] = { TEXT("Easy"), TEXT("Normal"), TEXT("Hard") };
 	const TCHAR* Hands[] = { TEXT("Left"), TEXT("Right"), TEXT("Both") };
-	auto Cycle = [&](int32 X, const FString& Label, const FString& Value, TFunction<void()> Advance)
+	for (int32 I = 0; I < 2; I++)
 	{
-		const bool bHover = C.Hover(X, 290, 150, 186);
-		const bool bSabers = Label == TEXT("SABERS");
-		C.Box(X, 290, 150, 186, bHover ? Snow : bSabers ? Cyan : FLinearColor(FColor(255, 146, 52)), 72);
-		C.Box(X + 3, 293, 144, 180, bHover ? FLinearColor(FColor(50, 40, 104)) : Ink, 69);
-		C.Badges.Add({ FVector2f(X + 75, 351), bSabers ? Setup : Level, bSabers, bHover });
-		C.Text(Value, X + 75, 408, 31, Snow, 134);
-		C.Text(Label, X + 75, 438, 18, Lilac, 110);
-		C.Buttons.Add({ Label, FBox2D(FVector2D(X, 290), FVector2D(X + 150, 476)), MoveTemp(Advance) });
-	};
-	Cycle(10, TEXT("DIFFICULTY"), Difficulties[Level], [this] { Level = (Level + 1) % 3; SavePrefs(); });
-	Cycle(1120, TEXT("SABERS"), Hands[Setup], [this] { Setup = (Setup + 1) % 3; SavePrefs(); });
+		const int32 X = I ? 1148 : 132;
+		const bool bHover = C.Hover(X-122, 223, 244, 244);
+		const double D = bHover ? 301 : 278;
+		C.Image(Orbit[TEXT("Dial")], X, 345, D, D);
+		const FString Symbol = FString::Printf(TEXT("%s%d"), I ? TEXT("Hand") : TEXT("Level"), I ? Setup : Level);
+		const double Span = (I ? 150 : 220) * (bHover ? 1.07 : 1.);
+		C.Image(Orbit[Symbol], X, I ? 311 : 345, Span, Span);
+		const FString Label = I ? TEXT("SABERS") : TEXT("DIFFICULTY");
+		C.Text(Label, X, 381, 21, Lilac);
+		C.Text(I ? Hands[Setup] : Difficulties[Level], X, 421, 37, Snow);
+		C.Target(Label, X, 345, 244, 244, [this, I]
+		{
+			int32& Value = I ? Setup : Level;
+			Value = (Value + 1) % 3;
+			SavePrefs();
+		});
+	}
 
 	const int32 Pages = FMath::DivideAndRoundUp(Songs.Num() + 1, LibrarySize);
-	for (int32 I = 0; I < LibrarySize; I++)
+	const int32 Count = FMath::Min(LibrarySize, Songs.Num() + 1 - Page * LibrarySize);
+	for (int32 I = 0; I < Count; I++)
 	{
-		// The first grid slot opens search and never refers to a song.
 		const int32 Index = Page * LibrarySize + I - 1;
-		const int32 X = 172 + I % 4 * 236, Y = 155 + I / 4 * 162;
-		constexpr int32 Width = 228, Height = 153;
-		if (Index < 0)
+		const FString File = Index < 0 ? FString() : Songs[Index];
+		const FString Title = Index < 0 ? TEXT("Add Music") : FJiggaAudio::TitleOf(File);
+		const bool bActive = Index >= 0 && File == Selected;
+		const int32 X = 640 + (2 * I + 1 - Count) * 94;
+		const bool bHover = C.Hover(X-93, 227, 186, 235);
+		Record(X, 326, 176, File, bActive, bHover);
+		C.Box(X-92, 420, 184, 44, FLinearColor(.005f,.003f,.026f,.85f), 22);
+		C.Text(ShortLabel(Title, 18), X, 442, 26, bActive || bHover ? Cyan : Snow, 171);
+		C.Target(Title, X, 345, 186, 236, [this, File]
 		{
-			C.Button(X, Y, Width, Height, TEXT("+ Add Music"), 28, true, [this] { ToggleSearch(); });
-			continue;
-		}
-		if (!Songs.IsValidIndex(Index)) break;
-		const FString File = Songs[Index];
-		const bool bActive = File == Selected;
-		Tile(X, Y, Width, Height, FJiggaAudio::TitleOf(File), File == Pinned ? TEXT("PINNED") : TEXT("ON QUEST"),
-			Cover({}, File), bActive, [this, File] { bDeleting = false; Select(File); });
+			bDeleting = false;
+			if (File.IsEmpty()) ToggleSearch();
+			else Select(File);
+		});
 	}
 	if (Pages > 1)
 	{
-		C.Text(FString::Printf(TEXT("%d / %d"), Page + 1, Pages), 85, 590, 26, Snow);
-		if (Page > 0) C.Button(10, 657, 150, 82, TEXT("<"), 40, false, [this] { Page--; ClearCovers(); bDeleting = false; });
-		if (Page + 1 < Pages) C.Button(1120, 657, 150, 82, TEXT(">"), 40, false, [this] { Page++; ClearCovers(); bDeleting = false; });
+		C.Box(565, 494, 150, 58, Ink, 29);
+		C.Text(FString::Printf(TEXT("%d / %d"), Page + 1, Pages), 640, 523, 34, Snow);
+		auto Turn = [&](int32 Step)
+		{
+			const FString Label = Step < 0 ? TEXT("<") : TEXT(">");
+			TFunction<void()> Action;
+			if (Page + Step >= 0 && Page + Step < Pages)
+				Action = [this, Step] { Page += Step; ClearCovers(); bDeleting = false; };
+			OrbitButton(640 + Step * 122, 523, 78, Label, Label, MoveTemp(Action));
+		};
+		Turn(-1);
+		Turn(1);
 	}
+	if (Selected.IsEmpty()) { C.Text(Message, 640, 650, 32, Snow, 860); return; }
+	const FString Name = FJiggaAudio::TitleOf(Selected);
+	if (bDeleting)
+	{
+		C.Box(226, 573, 828, 210, Ink, 66);
+		C.Text(TEXT("Delete ") + ShortLabel(Name, 36) + TEXT(" from Quest?"), 640, 623, 31, Snow, 754);
+		C.Button(344, 669, 267, 83, TEXT("Cancel"), 30, true, [this] { bDeleting = false; });
+		C.Button(667, 669, 267, 83, TEXT("Delete"), 30, false, [this] { DeleteSong(); });
+		return;
+	}
+	const bool bRemovable = Selected != Pinned;
+	const double X = bRemovable ? 533 : 640;
+	const double D = C.Hover(X-119, 590, 218, 166) ? 252 : 234;
+	C.Image(Orbit[TEXT("Play")], X, 671, D*1.19, D);
+	C.Text(TEXT("PLAY"), X-25, 671, 39, Snow);
+	C.Target(TEXT("PLAY"), X-10, 673, 218, 166, [this] { PrepareLevel(); });
+	if (bRemovable)
+	{
+		const double Size = C.Hover(706, 598, 148, 148) ? 186 : 166;
+		C.Image(Orbit[TEXT("Danger")], 780, 672, Size, Size);
+		C.Image(Orbit[TEXT("Bin")], 780, 652, 73, 73);
+		C.Text(TEXT("Delete"), 780, 704, 26, Snow);
+		C.Target(TEXT("Delete"), 780, 672, 148, 148, [this] { bDeleting = true; });
+	}
+	if (!Message.IsEmpty()) C.Text(Message, 640, 777, 24, Snow, 980);
+	else if (Name.Len() > 18 || (Songs.Find(Selected)+1)/LibrarySize != Page)
+		C.Text(ShortLabel(Name, 62), 640, 778, 26, Snow, 990);
+}
+
+void AJiggaPawn::DrawSettings()
+{
+	auto& C = Menu;
+	C.Text(TEXT("SETTINGS"), 640, 173, 46, Snow);
+	if (!Selected.IsEmpty()) Record(230, 370, 312, Selected, true, false);
+	C.Box(52, 531, 356, 93, Ink, 46);
+	C.Text(TEXT("PREVIEW"), 230, 556, 23, Cyan);
+	C.Text(Selected.IsEmpty() ? TEXT("No song") : ShortLabel(FJiggaAudio::TitleOf(Selected), 26), 230, 595, 32, Snow, 344);
+
+	for (int32 I = 0; I < 2; I++)
+	{
+		const int32 X = I ? 1030 : 640;
+		C.Image(Orbit[TEXT("Dial")], X, 370, 370, 370);
+		const int32 Percent = FMath::RoundToInt(Audio->Volume * 100);
+		const FString Value = I ? FString::Printf(TEXT("%.0f ms"), DelayMs) : FString::Printf(TEXT("%d%%"), Percent);
+		C.Text(Value, X, 405, 48, Snow);
+		C.Text(I ? TEXT("BEAT DELAY") : TEXT("VOLUME"), X, 459, 26, Lilac);
+		auto Radial = [X](float T, float Radius)
+		{
+			const float Angle = UE_PI * (1 + T);
+			return FVector2f(X + Radius*FMath::Cos(Angle), 365 + Radius*FMath::Sin(Angle));
+		};
+		if (I)
+		{
+			for (int32 J = 0; J <= 30; J++)
+				C.Strokes.Add({ { Radial(J/30.f, J%5 ? 124 : 112), Radial(J/30.f, 138) },
+					J < 15 ? Cyan : FLinearColor(FColor(255, 66, 176)), 4 });
+			C.Strokes.Add({ { Radial(0, 0), Radial(.5f + DelayMs/500.f, 119) }, Snow, 6 });
+			C.Box(X-10, 355, 20, 20, Snow, 10);
+		}
+		else
+		{
+			C.Image(Orbit[TEXT("Speaker")], X, 335, 64, 64);
+			for (int32 J = 0; J < 10; J++)
+			{
+				TArray<FVector2f> Arc;
+				for (int32 K = 0; K <= 8; K++) Arc.Add(Radial((J+.06f+.11f*K)/10, 120));
+				C.Strokes.Add({ MoveTemp(Arc), J*10 < Percent ? Cyan : FLinearColor(FColor(70,67,104)), 32 });
+			}
+		}
+		for (int32 Sign : {-1, 1})
+		{
+			const FString Symbol = Sign < 0 ? TEXT("-") : TEXT("+");
+			OrbitButton(X+Sign*59, 586, 93, Symbol, Symbol, [this, I, Sign]
+			{
+				if (I) DelayMs = FMath::Clamp(DelayMs + Sign*5.f, -250.f, 250.f);
+				else
+				{
+					Audio->Volume = FMath::Clamp(Audio->Volume.load() + Sign*.1f, 0.f, 1.f);
+					Audio->Preview({}, true);
+				}
+				SavePrefs();
+			});
+		}
+	}
+	C.Box(866, 640, 328, 44, Ink, 22);
+	C.Text(TEXT("Raise if cubes are early"), 1030, 662, 23, Snow);
+	const bool bHover = C.Hover(465, 680, 350, 92);
+	C.Box(465, 680, 350, 92, bHover ? Snow : Cyan, 46);
+	C.Box(468, 683, 344, 86, bHover ? Violet : Ink, 43);
+	C.Text(TEXT("DONE"), 640, 726, 37, Snow);
+	C.Target(TEXT("Done"), 640, 726, 350, 92, [this] { bSettings = false; });
 }
 
 void AJiggaPawn::DrawSearch()
