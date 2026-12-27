@@ -607,6 +607,124 @@ Tempo AnalyzeTempo(const std::vector<const float*>& Channels, size_t Count, doub
 	return Out;
 }
 
+Tapped TapBeats(const Tempo& Found, const std::vector<double>& Taps, double Duration)
+{
+	Tapped Out;
+	Out.Beat = Found;
+	if (Taps.size() < 8) return Out;
+	Doubles Gaps;
+	for (size_t I = 1; I < Taps.size(); I++) Gaps.push_back(Taps[I] - Taps[I - 1]);
+	auto Middle = [](Doubles V) { std::nth_element(V.begin(), V.begin() + V.size() / 2, V.end()); return V[V.size() / 2]; };
+	const double Usual = Middle(Gaps);
+	if (Usual < 0.15 || Usual > 2) return Out;
+
+	// Fit a steady beat through the taps, allowing for ones that were skipped.
+	Doubles Index{ 0 };
+	for (double Gap : Gaps) Index.push_back(Index.back() + std::max(1.0, std::round(Gap / Usual)));
+	const double MeanI = Average(Index), MeanT = Average(Taps);
+	double Top = 0, Bottom = 0;
+	for (size_t I = 0; I < Taps.size(); I++) { Top += (Index[I] - MeanI) * (Taps[I] - MeanT); Bottom += (Index[I] - MeanI) * (Index[I] - MeanI); }
+	double Period = Top / Bottom, Error = 0;
+	const double First = MeanT - MeanI * Period;
+	for (size_t I = 0; I < Taps.size(); I++) Error += std::pow(Taps[I] - First - Index[I] * Period, 2);
+	if (std::sqrt(Error / Taps.size()) > 0.14 * Period) return Out;
+
+	const Floats& Flux = Found.Heard.Flux;
+	// Where, as a fraction of a beat, sounds gather closest to the taps.
+	auto Gather = [&](double Each, double Phase)
+	{
+		if (Flux.empty()) return Phase;
+		const Doubles Bins = Fold(Flux, Each * RATE);
+		const int N = (int)Bins.size(), Span = std::max(1, int(0.14 * N)), At = (int)Round(Phase * N);
+		double Best = -1, Out = Phase;
+		for (int J = -Span; J <= Span; J++)
+		{
+			const double Value = Bins[((At + J) % N + N) % N] * (1 - 0.4 * std::abs(J) / Span);
+			if (Value > Best) { Best = Value; Out = double(At + J) / N; }
+		}
+		return Out;
+	};
+	auto Part = [](double X) { return X - std::floor(X); };
+
+	// Has the game already found this beat?
+	Doubles Nearby, Late;
+	for (size_t I = 1; I < Found.Beats.size(); I++)
+		if (Found.Beats[I] > Taps[0] - 2 && Found.Beats[I - 1] < Taps.back() + 2) Nearby.push_back(Found.Beats[I] - Found.Beats[I - 1]);
+	const double Had = Nearby.empty() ? 0 : Middle(Nearby), Ratio = Had ? Period / Had : 0;
+	if (std::abs(Ratio - 1) < 0.035 || std::abs(Ratio - 2) < 0.07 || std::abs(Ratio - 0.5) < 0.018)
+	{
+		double Re = 0, Im = 0;
+		for (double T : Taps)
+		{
+			const auto Next = std::upper_bound(Found.Beats.begin(), Found.Beats.end(), T);
+			if (Next == Found.Beats.begin() || Next == Found.Beats.end()) continue;
+			const double P = (T - *(Next - 1)) / (*Next - *(Next - 1));
+			Re += std::cos(PI2 * P);
+			Im += std::sin(PI2 * P);
+		}
+		const double Off = Part(std::atan2(Im, Re) / PI2);
+		// Tapping twice as fast lands on every beat and every offbeat.
+		if (std::abs(Ratio - 0.5) < 0.018 || Off < 0.16 || Off > 0.84) { Out.Result = Tapped::Same; return Out; }
+		const double Move = std::abs(Off - 0.5) < 0.16 ? 0.5 : std::abs(Off - 0.25) < 0.09 ? 0.25 : std::abs(Off - 0.75) < 0.09 ? 0.75 : Off;
+		Doubles& Beats = Out.Beat.Beats;
+		for (size_t I = 0; I < Beats.size(); I++)
+		{
+			const double Gap = I + 1 < Found.Beats.size() ? Found.Beats[I + 1] - Found.Beats[I] : Found.Beats[I] - Found.Beats[I - 1];
+			Beats[I] = Found.Beats[I] + Move * Gap;
+		}
+		if (const double Early = Beats[0] - (Found.Beats[1] - Found.Beats[0]); Early >= 0) Beats.insert(Beats.begin(), Early);
+		Out.Result = Tapped::Moved;
+	}
+	else
+	{
+		while (Period * RATE > LONGEST) Period /= 2;
+		while (Period * RATE < SHORTEST) Period *= 2;
+		double Phase = Part(First / Period);
+		if (!Flux.empty())
+		{
+			// Taps give the tempo to about half a percent. The song gives the rest.
+			double Best = 0, Exact = Period;
+			for (double Change : { -0.01, 0.0, 0.01 })
+			{
+				const double Each = Refine(Flux, Period * (1 + Change) * RATE).Period;
+				const double Clear = Sharpest(Fold(Flux, Each)).Contrast;
+				if (Clear > Best) { Best = Clear; Exact = Each / RATE; }
+			}
+			// Turn about the middle of the taps, where their timing is surest.
+			const double Beat = MeanI * (Top / Bottom) / Period;
+			const double Anchor = First + std::round(Beat) * Period;
+			Period = Exact;
+			Phase = Part(Gather(Period, Part(Anchor / Period)));
+		}
+		Doubles Steady;
+		for (double T = Phase * Period; T < Duration; T += Period) Steady.push_back(T);
+		Doubles Followed = Flux.empty() ? Doubles{} : TrackBeats(Flux, Period * RATE, Phase * Period * RATE);
+		if (Followed.size() > 8)
+		{
+			// Follow a changing tempo only if that keeps to the taps.
+			double Worst = 0;
+			for (double T : Taps)
+			{
+				double Close = 9;
+				for (double B : Followed) Close = std::min(Close, std::abs(B - T));
+				Worst += Close / Taps.size();
+			}
+			if (Worst < 0.13 * Period) Steady = std::move(Followed);
+		}
+		Out.Beat.Beats = std::move(Steady);
+		Out.Beat.Bpm = 60 / Period;
+		Out.Result = Tapped::Retimed;
+	}
+	while (Out.Beat.Beats.size() > 1 && Out.Beat.Beats.back() >= Duration) Out.Beat.Beats.pop_back();
+	if (Out.Beat.Beats.size() >= 8 && !Flux.empty())
+	{
+		FollowPulse(Out.Beat.Beats, Flux);
+		Out.Beat.Swing = MeasureSwing(Out.Beat.Beats, Flux);
+	}
+	Out.Beat.Offset = Out.Beat.Beats[0];
+	return Out;
+}
+
 std::vector<double> PlayableBeats(const Options& Setup)
 {
 	// Keep the pulse playable when a detector reports double time or a slow

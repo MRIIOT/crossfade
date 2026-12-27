@@ -1,4 +1,5 @@
 #include "JiggaAudio.h"
+#include <algorithm>
 #include "Async/Async.h"
 #include "Core/PreviewPulse.h"
 #include "Core/JiggaStage.h"
@@ -13,11 +14,13 @@
 #include <aaudio/AAudio.h>
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaExtractor.h>
+#include <media/NdkMediaMuxer.h>
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/resource.h>
 extern FString GExternalFilePath;
 #endif
 
@@ -28,45 +31,64 @@ namespace
 constexpr double Pi = 3.14159265358979323846;
 
 /** Windowed-sinc resampling, to keep high frequencies clean at 44.1 → 48 kHz. */
-void Resample(std::vector<int16>& Samples, int32 From, int32 To)
+class FResampler
 {
-	if (From == To || Samples.empty()) return;
-	constexpr int32 Taps = 24, Phases = 512;
-	const double Cutoff = FMath::Min(1.0, double(To) / From) * 0.96;
-	std::vector<float> Table((Phases + 1) * Taps);
-	for (int32 P = 0; P <= Phases; P++)
+public:
+	FResampler(int32 InFrom, int32 InTo) : From(InFrom), To(InTo)
 	{
-		double Sum = 0;
-		for (int32 T = 0; T < Taps; T++)
+		if (From == To) return;
+		const double Cutoff = FMath::Min(1.0, double(To) / From) * 0.96;
+		Table.resize((Phases + 1) * Taps);
+		for (int32 P = 0; P <= Phases; P++)
 		{
-			const double X = T - Taps / 2 + 1 - double(P) / Phases;
-			const double Sinc = FMath::Abs(X) < 1e-9 ? Cutoff : FMath::Sin(Pi * X * Cutoff) / (Pi * X);
-			const double Shape = 0.5 + 0.5 * FMath::Cos(Pi * FMath::Clamp(X / (Taps / 2), -1.0, 1.0));
-			Table[P * Taps + T] = float(Sinc * Shape);
-			Sum += Sinc * Shape;
+			double Sum = 0;
+			for (int32 T = 0; T < Taps; T++)
+			{
+				const double X = T - Taps / 2 + 1 - double(P) / Phases;
+				const double Sinc = FMath::Abs(X) < 1e-9 ? Cutoff : FMath::Sin(Pi * X * Cutoff) / (Pi * X);
+				const double Shape = 0.5 + 0.5 * FMath::Cos(Pi * FMath::Clamp(X / (Taps / 2), -1.0, 1.0));
+				Table[P * Taps + T] = float(Sinc * Shape);
+				Sum += Sinc * Shape;
+			}
+			for (int32 T = 0; T < Taps; T++) Table[P * Taps + T] /= float(Sum);
 		}
-		for (int32 T = 0; T < Taps; T++) Table[P * Taps + T] /= float(Sum);
 	}
-	const int64 Count = Samples.size() / 2, OutCount = Count * To / From;
-	std::vector<int16> Out(OutCount * 2);
-	for (int64 I = 0; I < OutCount; I++)
+	/** How long the result is. If more sound is still coming, only what won't change. */
+	int64 Length(int64 Count, bool bAll) const
 	{
-		const double At = double(I) * From / To;
-		const int64 Base = int64(At);
-		const float* Kernel = &Table[FMath::RoundToInt((At - Base) * Phases) * Taps];
-		float L = 0, R = 0;
-		for (int32 T = 0; T < Taps; T++)
-		{
-			const int64 S = Base + T - Taps / 2 + 1;
-			if (S < 0 || S >= Count) continue;
-			L += Samples[S * 2] * Kernel[T];
-			R += Samples[S * 2 + 1] * Kernel[T];
-		}
-		Out[I * 2] = int16(FMath::Clamp(L, -32768.f, 32767.f));
-		Out[I * 2 + 1] = int16(FMath::Clamp(R, -32768.f, 32767.f));
+		if (From == To) return Count;
+		return bAll ? Count * To / From : FMath::Max<int64>(0, (Count - Taps) * To / From);
 	}
-	Samples = MoveTemp(Out);
-}
+	void Run(const std::vector<int16>& In, std::vector<int16>& Out, int64 First, int64 Last) const
+	{
+		if (From == To) { std::copy(In.begin() + First * 2, In.begin() + Last * 2, Out.begin() + First * 2); return; }
+		const int64 Count = In.size() / 2;
+		for (int64 I = First; I < Last; I++)
+		{
+			const double At = double(I) * From / To;
+			const int64 Base = int64(At);
+			const float* Kernel = &Table[FMath::RoundToInt((At - Base) * Phases) * Taps];
+			float L = 0, R = 0;
+			for (int32 T = 0; T < Taps; T++)
+			{
+				const int64 S = Base + T - Taps / 2 + 1;
+				if (S < 0 || S >= Count) continue;
+				L += In[S * 2] * Kernel[T];
+				R += In[S * 2 + 1] * Kernel[T];
+			}
+			Out[I * 2] = int16(FMath::Clamp(L, -32768.f, 32767.f));
+			Out[I * 2 + 1] = int16(FMath::Clamp(R, -32768.f, 32767.f));
+		}
+	}
+
+private:
+	static constexpr int32 Taps = 24, Phases = 512;
+	const int32 From, To;
+	std::vector<float> Table;
+};
+
+/** Sees the sound so far as it is decoded, and returns whether to go on. */
+using FSink = std::function<bool(const std::vector<int16>&, int32)>;
 
 void AppendFrame(std::vector<int16>& Out, const int16* In, int32 Channels)
 {
@@ -76,7 +98,7 @@ void AppendFrame(std::vector<int16>& Out, const int16* In, int32 Channels)
 
 #if PLATFORM_ANDROID
 FString Decode(const FString& Path, std::vector<int16>& Out, int32& SampleRate,
-	double* WindowStart = nullptr, std::weak_ptr<void> Owner = {})
+	double* WindowStart = nullptr, std::weak_ptr<void> Owner = {}, const FSink& Sink = {})
 {
 	const int File = open(TCHAR_TO_UTF8(*Path), O_RDONLY);
 	if (File < 0) return TEXT("Couldn't open that song.");
@@ -159,6 +181,7 @@ FString Decode(const FString& Path, std::vector<int16>& Out, int32& SampleRate,
 				}
 				bDone = (Chunk.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0;
 				AMediaCodec_releaseOutputBuffer(Codec, Index, false);
+				if (Sink && !Sink(Out, SampleRate)) break;
 			}
 			else if (Index == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED)
 			{
@@ -180,7 +203,8 @@ FString Decode(const FString& Path, std::vector<int16>& Out, int32& SampleRate,
 }
 #else
 // Desktop builds are for development. They read 16-bit PCM WAV files only.
-FString Decode(const FString& Path, std::vector<int16>& Out, int32& SampleRate)
+FString Decode(const FString& Path, std::vector<int16>& Out, int32& SampleRate,
+	double* = nullptr, std::weak_ptr<void> = {}, const FSink& Sink = {})
 {
 	TArray<uint8> File;
 	if (!FFileHelper::LoadFileToArray(File, *Path) || File.Num() < 44) return TEXT("Couldn't open that song.");
@@ -189,7 +213,16 @@ FString Decode(const FString& Path, std::vector<int16>& Out, int32& SampleRate)
 	int32 At = 12;
 	while (At + 8 < File.Num() && FMemory::Memcmp(&File[At], "data", 4)) At += 8 + *reinterpret_cast<const uint32*>(&File[At + 4]);
 	const int16* In = reinterpret_cast<const int16*>(&File[At + 8]);
-	for (int32 I = 0; I + Channels <= (File.Num() - At - 8) / 2; I += Channels) AppendFrame(Out, In + I, Channels);
+	for (int32 I = 0; I + Channels <= (File.Num() - At - 8) / 2; I += Channels)
+	{
+		AppendFrame(Out, In + I, Channels);
+		// Take about as long as the headset does.
+		if (Sink && Out.size() % size_t(SampleRate) == 0)
+		{
+			FPlatformProcess::Sleep(0.011f);
+			if (!Sink(Out, SampleRate)) break;
+		}
+	}
 	return FString();
 }
 #endif
@@ -220,6 +253,79 @@ FString FJiggaAudio::MusicFolder()
 	return GExternalFilePath / TEXT("Music");
 #else
 	return FPaths::ProjectSavedDir() / TEXT("Music");
+#endif
+}
+
+bool FJiggaAudio::Save(const FString& Path, const std::vector<int16>& Stereo, const std::atomic<bool>& bStop)
+{
+#if PLATFORM_ANDROID
+	// Write beside the real name, so that half a file is never played.
+	const std::string Final = TCHAR_TO_UTF8(*Path), Part = Final + ".part";
+	mkdir(TCHAR_TO_UTF8(*FPaths::GetPath(Path)), 0775);
+	const int File = open(Part.c_str(), O_CREAT | O_TRUNC | O_RDWR, 0664);
+	if (File < 0) return false;
+	AMediaFormat* Format = AMediaFormat_new();
+	AMediaFormat_setString(Format, AMEDIAFORMAT_KEY_MIME, "audio/mp4a-latm");
+	AMediaFormat_setInt32(Format, AMEDIAFORMAT_KEY_SAMPLE_RATE, Rate);
+	AMediaFormat_setInt32(Format, AMEDIAFORMAT_KEY_CHANNEL_COUNT, 2);
+	AMediaFormat_setInt32(Format, AMEDIAFORMAT_KEY_BIT_RATE, 160000);
+	AMediaFormat_setInt32(Format, AMEDIAFORMAT_KEY_AAC_PROFILE, 2);
+	AMediaCodec* Codec = AMediaCodec_createEncoderByType("audio/mp4a-latm");
+	AMediaMuxer* Muxer = AMediaMuxer_new(File, AMEDIAMUXER_OUTPUT_FORMAT_MPEG_4);
+	bool bGood = Codec && Muxer && AMediaCodec_configure(Codec, Format, nullptr, nullptr, AMEDIACODEC_CONFIGURE_FLAG_ENCODE) == AMEDIA_OK && AMediaCodec_start(Codec) == AMEDIA_OK;
+	AMediaFormat_delete(Format);
+	bool bSent = false, bDone = false, bMuxing = false;
+	size_t At = 0;
+	ssize_t Track = -1;
+	const double Limit = FPlatformTime::Seconds() + 120;
+	while (bGood && !bDone)
+	{
+		if (bStop || FPlatformTime::Seconds() > Limit) { bGood = false; break; }
+		if (!bSent)
+			if (const ssize_t Index = AMediaCodec_dequeueInputBuffer(Codec, 2000); Index >= 0)
+			{
+				size_t Capacity = 0;
+				uint8_t* Buffer = AMediaCodec_getInputBuffer(Codec, Index, &Capacity);
+				const size_t Count = FMath::Min(Capacity / 4 * 2, Stereo.size() - At);
+				FMemory::Memcpy(Buffer, Stereo.data() + At, Count * 2);
+				const uint64_t Time = At / 2 * 1000000ull / Rate;
+				At += Count;
+				bSent = At >= Stereo.size();
+				AMediaCodec_queueInputBuffer(Codec, Index, 0, Count * 2, Time, bSent ? AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM : 0);
+			}
+		AMediaCodecBufferInfo Chunk;
+		const ssize_t Index = AMediaCodec_dequeueOutputBuffer(Codec, &Chunk, 2000);
+		if (Index == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED)
+		{
+			AMediaFormat* Made = AMediaCodec_getOutputFormat(Codec);
+			Track = AMediaMuxer_addTrack(Muxer, Made);
+			AMediaFormat_delete(Made);
+			bGood = bMuxing = Track >= 0 && AMediaMuxer_start(Muxer) == AMEDIA_OK;
+		}
+		else if (Index >= 0)
+		{
+			size_t Capacity = 0;
+			const uint8_t* Data = AMediaCodec_getOutputBuffer(Codec, Index, &Capacity);
+			if (bMuxing && Chunk.size > 0 && !(Chunk.flags & AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG))
+				bGood = AMediaMuxer_writeSampleData(Muxer, Track, Data, &Chunk) == AMEDIA_OK;
+			bDone = (Chunk.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0;
+			AMediaCodec_releaseOutputBuffer(Codec, Index, false);
+		}
+	}
+	if (bMuxing) bGood &= AMediaMuxer_stop(Muxer) == AMEDIA_OK;
+	else bGood = false;
+	if (Muxer) AMediaMuxer_delete(Muxer);
+	if (Codec) { AMediaCodec_stop(Codec); AMediaCodec_delete(Codec); }
+	close(File);
+	if (bGood) bGood = rename(Part.c_str(), Final.c_str()) == 0;
+	else unlink(Part.c_str());
+	return bGood;
+#else
+	TArray<uint8> File;
+	const uint32 Bytes = uint32(Stereo.size() * 2), Head[] = { 0x46464952, 36 + Bytes, 0x45564157, 0x20746d66, 16, 0x00020001, uint32(Rate), uint32(Rate * 4), 0x00100004, 0x61746164, Bytes };
+	File.Append(reinterpret_cast<const uint8*>(Head), sizeof Head);
+	File.Append(reinterpret_cast<const uint8*>(Stereo.data()), Bytes);
+	return !bStop && FFileHelper::SaveArrayToFile(File, *Path);
 #endif
 }
 
@@ -273,17 +379,177 @@ static jigga::Tempo AnalyzeStereo(const std::vector<int16>& PCM, int32 SampleRat
 	return jigga::AnalyzeTempo({ Left.data(), Right.data() }, Count, SampleRate);
 }
 
-std::shared_ptr<FJiggaTrack> FJiggaAudio::Load(const FString& Path, std::atomic<EStage>& Stage)
+namespace
+{
+// Change this whenever beat detection does, so that songs are heard again.
+constexpr uint32 BeatVersion = 0x4a420001;
+
+struct FBeatHead
+{
+	uint32 Version = BeatVersion;
+	int32 SampleRate = 0;
+	int64 FileSize = 0, Frames = 0;
+	double Bpm = 0, Offset = 0, Swing = 0;
+};
+
+FString BeatFile(const FString& Id) { return FPaths::ProjectSavedDir() / TEXT("Beats") / FString::Printf(TEXT("%08x.bin"), GetTypeHash(Id)); }
+
+int64 SizeOf(const FString& Path)
+{
+#if PLATFORM_ANDROID
+	struct stat Info;
+	return stat(TCHAR_TO_UTF8(*Path), &Info) == 0 ? int64(Info.st_size) : -1;
+#else
+	return IFileManager::Get().FileSize(*Path);
+#endif
+}
+
+template<typename T> void Put(TArray<uint8>& Out, const std::vector<T>& List)
+{
+	const int64 Count = List.size();
+	Out.Append(reinterpret_cast<const uint8*>(&Count), sizeof Count);
+	Out.Append(reinterpret_cast<const uint8*>(List.data()), Count * sizeof(T));
+}
+
+template<typename T> bool Take(const TArray<uint8>& In, int64& At, std::vector<T>& List)
+{
+	int64 Count = 0;
+	if (At + int64(sizeof Count) > In.Num()) return false;
+	FMemory::Memcpy(&Count, &In[At], sizeof Count);
+	At += sizeof Count;
+	if (Count < 0 || Count > (In.Num() - At) / int64(sizeof(T))) return false;
+	List.resize(Count);
+	if (Count) FMemory::Memcpy(List.data(), &In[At], Count * sizeof(T));
+	At += Count * sizeof(T);
+	return true;
+}
+
+void SaveBeat(const FJiggaTrack& Track, int32 SampleRate)
+{
+	FBeatHead Head;
+	Head.SampleRate = SampleRate;
+	Head.FileSize = SizeOf(Track.Path);
+	Head.Frames = Track.Samples.size() / 2;
+	Head.Bpm = Track.Found.Bpm;
+	Head.Offset = Track.Found.Offset;
+	Head.Swing = Track.Found.Swing;
+	TArray<uint8> Out;
+	Out.Append(reinterpret_cast<const uint8*>(&Head), sizeof Head);
+	Put(Out, Track.Found.Beats);
+	Put(Out, Track.Found.Heard.Flux);
+	Put(Out, Track.Found.Heard.Kick);
+	Put(Out, Track.Found.Heard.Snare);
+	Put(Out, Track.Found.Heard.Level);
+	// Swap the finished file in, so that half of one is never read.
+	const FString File = BeatFile(Track.Id), Part = File + TEXT(".part");
+	if (FFileHelper::SaveArrayToFile(Out, *Part)) IFileManager::Get().Move(*File, *Part);
+}
+
+bool LoadBeat(FJiggaTrack& Track, FBeatHead& Head)
+{
+	TArray<uint8> In;
+	if (!FFileHelper::LoadFileToArray(In, *BeatFile(Track.Id), FILEREAD_Silent) || In.Num() < int32(sizeof Head)) return false;
+	FMemory::Memcpy(&Head, In.GetData(), sizeof Head);
+	if (Head.Version != BeatVersion || Head.FileSize != SizeOf(Track.Path) || Head.Frames <= 0 || Head.SampleRate <= 0) return false;
+	jigga::Tempo& Beat = Track.Found;
+	Beat.Bpm = Head.Bpm;
+	Beat.Offset = Head.Offset;
+	Beat.Swing = Head.Swing;
+	int64 At = sizeof Head;
+	return Take(In, At, Beat.Beats) && Take(In, At, Beat.Heard.Flux) && Take(In, At, Beat.Heard.Kick) && Take(In, At, Beat.Heard.Snare) && Take(In, At, Beat.Heard.Level);
+}
+
+/** Use the beats the player has tapped for this song, if any. */
+void UseTaps(FJiggaTrack& Track)
+{
+	Track.Beat = Track.Found;
+	TArray<FString> Lines;
+	std::vector<double> Taps;
+	if (FFileHelper::LoadFileToStringArray(Lines, *Track.TapFile()))
+		for (const FString& Line : Lines) if (Line.IsNumeric()) Taps.push_back(FCString::Atod(*Line));
+	if (Taps.size()) Track.Beat = jigga::TapBeats(Track.Found, Taps, Track.Duration).Beat;
+}
+
+/** Decode a song whose length is known, letting it play as soon as its start is ready. */
+void DecodeBehind(std::shared_ptr<FJiggaTrack> Track, int32 UsualRate)
+{
+#if PLATFORM_ANDROID
+	setpriority(PRIO_PROCESS, 0, 2);
+#endif
+	const double Start = FPlatformTime::Seconds();
+	const int64 Frames = Track->Samples.size() / 2;
+	std::vector<int16> Source;
+	Source.reserve(size_t(double(Frames) * UsualRate / FJiggaAudio::Rate + UsualRate) * 2);
+	std::unique_ptr<FResampler> Resampler;
+	int32 Rate = 0;
+	size_t Seen = 0;
+	auto Advance = [&](const std::vector<int16>& Sound, bool bAll)
+	{
+		if (!Resampler) Resampler = std::make_unique<FResampler>(Rate, FJiggaAudio::Rate);
+		const int64 First = Track->Ready, Last = FMath::Min(Frames, Resampler->Length(Sound.size() / 2, bAll));
+		if (Last > First) { Resampler->Run(Sound, Track->Samples, First, Last); Track->Ready = Last; }
+		Seen = Sound.size();
+	};
+	const FString Error = Decode(Track->Path, Source, Rate, nullptr, {}, [&](const std::vector<int16>& Sound, int32 Now)
+	{
+		Rate = Now;
+		// Once nothing else holds the song, nobody is waiting for the rest.
+		if (Track.use_count() == 1 || IsEngineExitRequested()) return false;
+		if (Sound.size() - Seen >= size_t(Now) / 2) Advance(Sound, false);
+		return true;
+	});
+	if (Track.use_count() == 1) return;
+	if (Error.IsEmpty() && Rate) Advance(Source, true);
+	UE_LOG(LogJiggaAudio, Display, TEXT("Decoded '%s' in the background: %.1f of %.1f s in %.1f s"), *Track->Title, double(Track->Ready) / FJiggaAudio::Rate, Track->Duration, FPlatformTime::Seconds() - Start);
+	Track->bWhole = true;
+}
+}
+
+bool FJiggaAudio::IsKnown(const FString& Id)
+{
+	FBeatHead Head;
+	TUniquePtr<IFileHandle> File(FPlatformFileManager::Get().GetPlatformFile().OpenRead(*BeatFile(Id)));
+	return File && File->Read(reinterpret_cast<uint8*>(&Head), sizeof Head) && Head.Version == BeatVersion && Head.FileSize == SizeOf(MusicFolder() / Id);
+}
+
+void FJiggaAudio::Forget(const FString& Id) { IFileManager::Get().Delete(*BeatFile(Id), false, false, true); }
+
+std::shared_ptr<FJiggaTrack> FJiggaAudio::Load(const FString& Path, std::atomic<EStage>& Stage, std::shared_ptr<std::atomic<bool>> Stop)
 {
 	auto Track = std::make_shared<FJiggaTrack>();
 	Track->Path = Path;
 	Track->Id = FPaths::GetCleanFilename(Path);
 	Track->Title = TitleOf(Track->Id);
+	Track->SampleRate = Rate;
 	const double Start = FPlatformTime::Seconds();
+	FBeatHead Head;
+	if (LoadBeat(*Track, Head))
+	{
+		Stage.store(EStage::Prepare);
+		Track->Duration = double(Head.Frames) / Rate;
+		Track->Samples.resize(Head.Frames * 2);
+		UseTaps(*Track);
+		Async(EAsyncExecution::Thread, [Track, Usual = Head.SampleRate] { DecodeBehind(Track, Usual); });
+		while (!Track->bWhole && Track->Ready < Rate) FPlatformProcess::Sleep(0.005f);
+		if (Track->Ready > 0)
+		{
+			UE_LOG(LogJiggaAudio, Display, TEXT("Loaded '%s' again in %.2f s: %.1f s, %.2f BPM, %d beats"), *Track->Title, FPlatformTime::Seconds() - Start, Track->Duration, Track->Beat.Bpm, int32(Track->Beat.Beats.size()));
+			return Track;
+		}
+		// Something is wrong with it, so start over and say what.
+		auto Again = std::make_shared<FJiggaTrack>();
+		Again->Path = Track->Path;
+		Again->Id = Track->Id;
+		Again->Title = Track->Title;
+		Track = Again;
+		Stage.store(EStage::Decode);
+	}
 	int32 SampleRate = 44100;
-	Track->Error = Decode(Path, Track->Samples, SampleRate);
+	std::vector<int16> Source;
+	Track->Error = Decode(Path, Source, SampleRate, nullptr, {}, [&](const std::vector<int16>&, int32) { return !Stop || !*Stop; });
+	if (Stop && *Stop) Track->Error = TEXT("Stopped.");
 	if (!Track->Error.IsEmpty()) return Track;
-	const size_t Count = Track->Samples.size() / 2;
+	const int64 Count = Source.size() / 2;
 	Track->Duration = double(Count) / SampleRate;
 	if (Track->Duration < 5)
 	{
@@ -292,15 +558,43 @@ std::shared_ptr<FJiggaTrack> FJiggaAudio::Load(const FString& Path, std::atomic<
 	}
 	Stage.store(EStage::Analyze);
 	const double Decoded = FPlatformTime::Seconds();
-	Track->Beat = AnalyzeStereo(Track->Samples, SampleRate);
+	// Convert the sound while finding the beat.
+	TFuture<void> Converted = Async(EAsyncExecution::Thread, [&]
+	{
+		const FResampler Resampler(SampleRate, Rate);
+		Track->Samples.resize(Resampler.Length(Count, true) * 2);
+		Resampler.Run(Source, Track->Samples, 0, Track->Samples.size() / 2);
+	});
+	Track->Found = AnalyzeStereo(Source, SampleRate);
 	Stage.store(EStage::Prepare);
-	const double Analyzed = FPlatformTime::Seconds();
-	Resample(Track->Samples, SampleRate, Rate);
-	Track->SampleRate = Rate;
-	UE_LOG(LogJiggaAudio, Display, TEXT("Loaded '%s': %.1f s, %d Hz, %.2f BPM, swing %.2f, %d beats (decode %.1f s, beats %.1f s, resample %.1f s)"),
-		*Track->Title, Track->Duration, SampleRate, Track->Beat.Bpm, Track->Beat.Swing, int32(Track->Beat.Beats.size()),
-		Decoded - Start, Analyzed - Decoded, FPlatformTime::Seconds() - Analyzed);
+	Converted.Wait();
+	Track->SetWhole();
+	UseTaps(*Track);
+	SaveBeat(*Track, SampleRate);
+	UE_LOG(LogJiggaAudio, Display, TEXT("Loaded '%s': %.1f s, %d Hz, %.2f BPM, swing %.2f, %d beats (decode %.1f s, beats %.1f s)"),
+		*Track->Title, Track->Duration, SampleRate, Track->Beat.Bpm, Track->Beat.Swing, int32(Track->Beat.Beats.size()), Decoded - Start, FPlatformTime::Seconds() - Decoded);
 	return Track;
+}
+
+FString FJiggaTrack::TapFile() const { return FPaths::ProjectSavedDir() / TEXT("Taps") / FString::Printf(TEXT("%08x.txt"), GetTypeHash(Id)); }
+
+jigga::Tapped::EResult FJiggaTrack::Tap(const std::vector<double>& Taps)
+{
+	if (Taps.empty())
+	{
+		Beat = Found;
+		IFileManager::Get().Delete(*TapFile(), false, false, true);
+		return jigga::Tapped::Same;
+	}
+	const jigga::Tapped Made = jigga::TapBeats(Found, Taps, Duration);
+	if (Made.Result == jigga::Tapped::Unclear) return Made.Result;
+	const double Was = Beat.Bpm;
+	Beat = Made.Beat;
+	FString Text;
+	for (double Time : Taps) Text += FString::Printf(TEXT("%.3f\n"), Time);
+	FFileHelper::SaveStringToFile(Text, *TapFile());
+	UE_LOG(LogJiggaAudio, Display, TEXT("Tapped the beat of '%s': result %d, %.2f BPM, was %.2f"), *Title, int32(Made.Result), Beat.Bpm, Was);
+	return Made.Result;
 }
 
 std::shared_ptr<FJiggaTrack> FJiggaAudio::Training()
@@ -323,6 +617,7 @@ std::shared_ptr<FJiggaTrack> FJiggaAudio::Training()
 			Track->Samples[At] = Track->Samples[At + 1] = int16(V * 32767);
 		}
 	}
+	Track->SetWhole();
 	return Track;
 }
 
@@ -346,25 +641,42 @@ struct FJiggaAudio::FPreview
 	bool Pending = false;
 };
 
-float FJiggaAudio::PreviewNod()
+double FJiggaAudio::PreviewTime()
 {
-	if (!PreviewState || Volume.load() <= 0) return 0;
-	auto& State = *PreviewState;
+	if (!PreviewState) return -1;
 #if PLATFORM_ANDROID
 	JNIEnv* Env = AndroidJavaEnv::GetJavaEnv();
 	jobject Activity = AndroidJavaEnv::GetGameActivityThis();
-	if (!Env || !Activity) return 0;
+	if (!Env || !Activity) return -1;
 	static jmethodID Clock = [Env, Activity]() {
 		FScopedJavaObject<jclass> Class(Env->GetObjectClass(Activity));
 		auto Method = Env->GetMethodID(*Class, "AndroidThunkJava_JiggaPreviewMs", "()J");
 		if (!Method) Env->ExceptionClear();
 		return Method;
 	}();
-	if (!Clock) return 0;
-	const double Time = Env->CallLongMethod(Activity, Clock) * .001;
+	if (!Clock) return -1;
+	return Env->CallLongMethod(Activity, Clock) * .001;
 #else
-	const double Time = HostNow() - State.Started;
+	return HostNow() - PreviewState->Started;
 #endif
+}
+
+void FJiggaAudio::HushPreview(const std::vector<jigga::Span>& Times)
+{
+	const double Time = Times.empty() ? -1 : PreviewTime();
+	bool bHush = false;
+	// The preview's clock is only read a few times a second, so allow for that.
+	if (Time >= 0) for (const jigga::Span& Each : Times) bHush |= Time > Each.Start - 0.12 && Time < Each.End + 0.12;
+	if (bHush == bHushed) return;
+	bHushed = bHush;
+	Preview({}, true);
+}
+
+float FJiggaAudio::PreviewNod()
+{
+	if (!PreviewState || Volume.load() <= 0) return 0;
+	auto& State = *PreviewState;
+	const double Time = PreviewTime();
 	if (Time < 0) return 0;
 	if (Time + .5 < State.Last)
 	{
@@ -414,6 +726,7 @@ float FJiggaAudio::PreviewNod()
 
 void FJiggaAudio::Preview(const FString& Path, bool bVolumeOnly)
 {
+	if (!bVolumeOnly) bHushed = false;
 	if (!bVolumeOnly)
 		PreviewState = Path.IsEmpty() ? nullptr : std::make_shared<FPreview>(Path);
 #if PLATFORM_ANDROID
@@ -424,7 +737,7 @@ void FJiggaAudio::Preview(const FString& Path, bool bVolumeOnly)
 	jmethodID Method = Env->GetMethodID(*Class, "AndroidThunkJava_JiggaPreview", "(Ljava/lang/String;F)V");
 	if (!Method) { Env->ExceptionClear(); return; }
 	auto Name = FJavaHelper::ToJavaString(Env, Path);
-	Env->CallVoidMethod(Activity, Method, bVolumeOnly ? nullptr : *Name, double(Volume.load()));
+	Env->CallVoidMethod(Activity, Method, bVolumeOnly ? nullptr : *Name, bHushed ? 0. : double(Volume.load()));
 #endif
 }
 
@@ -436,6 +749,12 @@ void FJiggaAudio::Play(std::shared_ptr<FJiggaTrack> Track, double Position)
 	NextFrame = int64((Position - 0.085) * Rate);
 	Resting = Position - 0.085;
 	bAnchored = false;
+}
+
+void FJiggaAudio::SetClicks(std::vector<double> Times)
+{
+	std::lock_guard<std::mutex> Guard(Lock);
+	Clicks = MoveTemp(Times);
 }
 
 void FJiggaAudio::Stop()
@@ -459,10 +778,25 @@ void FJiggaAudio::Render(int16* Out, int32 Frames, int64 FirstFrame)
 			SongOrigin = FirstFrame - NextFrame;
 			bAnchored = true;
 		}
-		const int64 Count = Song->Samples.size() / 2;
+		const int64 Count = Song->Ready;
+		if (Clicks.size())
+		{
+			constexpr int64 Length = Rate / 25;
+			auto Each = std::lower_bound(Clicks.begin(), Clicks.end(), double(NextFrame - Length) / Rate);
+			for (; Each != Clicks.end() && *Each * Rate < NextFrame + Frames; ++Each)
+			{
+				const int64 First = int64(*Each * Rate);
+				for (int64 I = FMath::Max<int64>(0, First - NextFrame); I < Frames && NextFrame + I < First + Length; I++)
+				{
+					const float T = float(NextFrame + I - First) / Rate;
+					const int16 V = int16(9000 * SongGain * FMath::Exp(-T * 110) * FMath::Sin(2 * Pi * 1900 * T));
+					Out[I * 2] = Out[I * 2 + 1] = V;
+				}
+			}
+		}
 		for (int32 I = 0; I < Frames; I++, NextFrame++)
 			if (NextFrame >= 0 && NextFrame < Count)
-				for (int32 C = 0; C < 2; C++) Out[I * 2 + C] = int16(Song->Samples[NextFrame * 2 + C] * SongGain);
+				for (int32 C = 0; C < 2; C++) Out[I * 2 + C] = int16(FMath::Clamp(Out[I * 2 + C] + Song->Samples[NextFrame * 2 + C] * SongGain, -32768.f, 32767.f));
 	}
 	auto Add = [&](int32 I, float V) { for (int32 C = 0; C < 2; C++) Out[I * 2 + C] = int16(FMath::Clamp(Out[I * 2 + C] + V, -32768.f, 32767.f)); };
 	for (FVoice& Voice : Voices)
@@ -500,6 +834,7 @@ std::shared_ptr<FJiggaTrack> FJiggaTrack::Slowed(double Factor) const
 	for (const double Time : Beat.Beats) Out->Beat.Beats.push_back(Time * Factor);
 	const double Start = FPlatformTime::Seconds();
 	Out->Samples = jigga::Stretch(Samples, Factor);
+	Out->SetWhole();
 	UE_LOG(LogJiggaAudio, Display, TEXT("Slowed '%s' %.2f times in %.1f s"), *Title, Factor, FPlatformTime::Seconds() - Start);
 	return Out;
 }

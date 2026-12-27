@@ -1,3 +1,4 @@
+using System.IO;
 using UnrealBuildTool;
 
 public class Jigga : ModuleRules
@@ -10,10 +11,28 @@ public class Jigga : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput" });
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"Slate", "SlateCore", "UMG", "HeadMountedDisplay", "XRBase", "OpenXRHMD", "ProceduralMeshComponent", "HTTP", "Json" });
+		// The speech and voice models are optional. tools/get-models.ps1 fetches them.
+		string Libraries = Path.GetFullPath(Path.Combine(ModuleDirectory, "../../ThirdParty"));
+		bool bAndroid = Target.Platform == UnrealTargetPlatform.Android;
+		string Whisper = Path.Combine(Libraries, "Whisper", bAndroid ? "Android" : "Win64");
+		string[] Parts = bAndroid ? new string[] { "libwhisper.a", "libggml.a", "libggml-cpu.a", "libggml-base.a" }
+			: new string[] { "whisper.lib", "ggml.lib", "ggml-cpu.lib", "ggml-base.lib" };
+		bool bWhisper = System.Array.TrueForAll(Parts, Part => File.Exists(Path.Combine(Whisper, Part)));
+		if (bWhisper)
+		{
+			PrivateIncludePaths.Add(Path.Combine(Libraries, "Whisper", "include"));
+			foreach (string Part in Parts) PublicAdditionalLibraries.Add(Path.Combine(Whisper, Part));
+		}
+		PrivateDefinitions.Add("JIGGA_WHISPER=" + (bWhisper ? 1 : 0));
+		bool bSpleeter = File.Exists(Path.Combine(Libraries, "Onnx/arm64-v8a/libonnxruntime.so"));
+		if (bSpleeter) PrivateIncludePaths.Add(Path.Combine(Libraries, "Onnx", "include"));
+		PrivateDefinitions.Add("JIGGA_SPLEETER=" + (bSpleeter ? 1 : 0));
+
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenXR");
 		if (Target.Platform == UnrealTargetPlatform.Android)
 		{
-			AdditionalPropertiesForReceipt.Add("AndroidPlugin", System.IO.Path.Combine(ModuleDirectory, "JiggaPreview_UPL.xml"));
+			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "JiggaPreview_UPL.xml"));
+			if (bSpleeter) AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "JiggaModels_UPL.xml"));
 			PublicSystemLibraries.AddRange(new string[] { "aaudio", "mediandk" });
 		}
 	}

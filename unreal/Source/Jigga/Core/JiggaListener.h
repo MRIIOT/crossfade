@@ -1,0 +1,26 @@
+#pragma once
+// A thin layer over whisper.cpp that turns audio into timed words.
+#include "JiggaClean.h"
+#include <atomic>
+#include <functional>
+#include <memory>
+
+namespace jigga
+{
+class Listener
+{
+public:
+	/** Read gives the next bytes of a model file. Accurate says which of the two models it is. */
+	static std::unique_ptr<Listener> Open(std::function<size_t(void*, size_t)> Read, bool bAccurate);
+	static bool IsAvailable();
+	~Listener();
+	/** Words in up to 30 seconds of 16 kHz mono, timed from its start. False if stopped or failed. */
+	bool Listen(const std::vector<float>& Samples, int Threads, const std::atomic<bool>& Stop, std::vector<Word>& Out);
+private:
+	Listener() = default;
+	void* Context = nullptr;
+};
+
+/** Listen in overlapping pieces, so that no word is cut in half. */
+constexpr double PieceLength = 29, PieceStep = 26, PieceEdge = 1.5;
+}

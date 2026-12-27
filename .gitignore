@@ -5,3 +5,6 @@ artifacts/
 og_sounds/
 android/build/
 keys/
+unreal/ThirdParty/
+unreal/Content/Whisper/
+unreal/Content/Spleeter/

@@ -24,6 +24,8 @@ With Unreal Engine 5.9, its Android support, the Android SDK and NDK 27 installe
 pwsh tools/build-native.ps1 -Install
 ```
 
+For lyrics, the swear filter and karaoke, run `pwsh tools/get-models.ps1` once before building. It downloads about 170 MB. Without it, those options show **Missing** and everything else works.
+
 [Build, install and add songs](docs/quest.md) covers headset setup and copying music.
 
 If **Can I Get A** is missing after a fresh install, copy the starter track from this checkout. Skip this step if the song already appears in the library.
@@ -107,7 +109,24 @@ With swing scoring, each cut earns up to 100 points: 40 for timing, 40 for the s
 
 Songs must be at least five seconds long. The headset can load MP3, M4A, MP4, AAC, WAV, FLAC, OGG, Opus and WebM files, depending on its codecs. **Pulse training** is a one-minute practice track that needs no music.
 
-The game finds the beat when a song loads. It targets 80–160 beats per minute, may use half or double time, and follows swing and small tempo changes. Quiet or rhythmically ambiguous music can give imperfect results. The game corrects for the headset's own audio delay. With Bluetooth headphones, raise **Beat delay** if blocks arrive before the sound.
+The game finds the beat of new songs while the menu is open, or when you first load one, and saves it. After that a song only needs its first few seconds decoded before it can start. It targets 80–160 beats per minute, may use half or double time, and follows swing and small tempo changes. Quiet or rhythmically ambiguous music can give imperfect results. The game corrects for the headset's own audio delay. With Bluetooth headphones, raise **Beat delay** if blocks arrive before the sound.
+
+If one song's blocks feel off, play it, turn to **Practice** on the modifiers screen and select **Tap the beat**. Pull the trigger on 16 beats. The game moves the blocks onto your beat or corrects the tempo, then ticks along so you can hear whether it is right. It remembers this for the song. **Automatic** goes back to the beat it found.
+
+## Lyrics, swear filter and karaoke
+
+Open **Settings**, then **Voice & words**. Each model unlocks the options beside it, and everything runs on the headset.
+
+| Model | Choices | Unlocks |
+|---|---|---|
+| Word model | Off, Fast (Whisper tiny) or Accurate (Whisper base) | **Lyrics** and **Swear words** |
+| Voice model | Off or Spleeter | **Karaoke**, and cutting only the voice from swear words |
+
+- **Lyrics** shows the words as you play, with the current one lit up. It mishears some, especially in rap.
+- **Swear words** can **Cut voice**, which keeps the music going, or **Mute** everything for a moment. Some get through: in tests on three songs, 9 of 29 could still be made out after cutting the voice and 4 after muting. Don't rely on it to make a song safe for children. Once a song is learned, its preview has the voice cut from those words too.
+- **Karaoke** takes the singer out of the whole song.
+
+**Learning a song.** The first time you play a song with **Lyrics** or **Swear words** on, the game learns its words in the background and shows **LEARNING** beside the track. That play is not filtered and has no lyrics or karaoke. Leave early and it carries on from there next time. Once it shows **LEARNED**, everything you turned on works from the next play, without a wait. Each word model learns for itself. **Fast**, **Spleeter** and **Cut voice** are on by default. Blocks always follow the original song.
 
 ## Sound effects
 

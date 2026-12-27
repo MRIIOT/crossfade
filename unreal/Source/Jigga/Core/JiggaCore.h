@@ -33,6 +33,11 @@ std::vector<double> PlayableBeats(const Options& Setup);
 // Channels point at Count samples each, in the range -1 to 1.
 Tempo AnalyzeTempo(const std::vector<const float*>& Channels, size_t Count, double SampleRate);
 
+// The beat a player tapped, lined up with the nearest sounds in the song.
+struct Tapped { enum EResult { Unclear, Same, Moved, Retimed } Result = Unclear; Tempo Beat; };
+constexpr int TapsWanted = 16;
+Tapped TapBeats(const Tempo& Found, const std::vector<double>& Taps, double Duration);
+
 enum class Difficulty { Easy, Normal, Hard };
 enum Hand { Left = 0, Right = 1 };
 

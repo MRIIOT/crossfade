@@ -6,6 +6,7 @@
 #include "JiggaPattern.h"
 #include "PreviewPulse.h"
 #include "JiggaStage.h"
+#include "JiggaClean.h"
 
 #include <algorithm>
 #include <cmath>
@@ -337,8 +338,85 @@ void Elements()
 	}
 }
 
+// Taps put a wrong beat right, and leave a right one alone.
+void Tapping()
+{
+	std::mt19937 Random(7);
+	std::normal_distribution<double> Human(-0.015, 0.02);
+	for (const Song& S : Invented)
+	{
+		const double Duration = 60, Beat = 60 / S.Bpm;
+		const std::vector<float> Audio = Render(S, Duration);
+		const Tempo Right = AnalyzeTempo({ Audio.data() }, Audio.size(), Rate);
+		// Tap along to every beat, or every second one if that is too fast.
+		const int Every = S.Bpm > 165 ? 2 : 1;
+		auto TapFrom = [&](double From) { Doubles T; for (int I = (int)std::ceil((From - Offset) / Beat); (int)T.size() < TapsWanted; I += Every) T.push_back(Offset + I * Beat + Human(Random)); return T; };
+		auto Good = [&](const Tempo& T)
+		{
+			// Every real beat, or every second one, has a beat of the grid on it.
+			int Near = 0, Count = 0;
+			for (double B : T.Beats)
+			{
+				if (B < 4 || B > 56) continue;
+				const double At = (B - Offset) / Beat;
+				Count++;
+				Near += std::abs(At - std::round(At)) * Beat < 0.045;
+			}
+			return Count > 20 && Near >= 0.95 * Count;
+		};
+		const Doubles Taps = TapFrom(15);
+		if (Good(Right))
+		{
+			const Tapped T = TapBeats(Right, Taps, Duration);
+			Check(T.Result == Tapped::Same && T.Beat.Beats == Right.Beats, std::string(S.Name) + ": taps changed a beat that was right");
+		}
+		for (double Wrong : { 1.5, 2 / 3.0, 4 / 3.0, 0.75 })
+		{
+			Tempo Bad = Right;
+			Bad.Beats.clear();
+			for (double T = 0.2; T < Duration; T += Beat * Wrong) Bad.Beats.push_back(T);
+			const Tapped T = TapBeats(Bad, Taps, Duration);
+			Check(T.Result == Tapped::Retimed && Good(T.Beat), std::string(S.Name) + ": taps didn't correct a tempo " + std::to_string(Wrong) + " times too slow, " + std::to_string(T.Beat.Bpm) + " BPM");
+		}
+		for (double Late : { 0.5, 0.25, 0.75 })
+		{
+			Tempo Bad = Right;
+			Bad.Beats.clear();
+			for (double T = Offset + Late * Beat; T < Duration; T += Beat) Bad.Beats.push_back(T);
+			const Tapped T = TapBeats(Bad, Taps, Duration);
+			Check(T.Result == Tapped::Moved && Good(T.Beat), std::string(S.Name) + ": taps didn't move beats that were " + std::to_string(Late) + " late");
+		}
+		Doubles Random5;
+		for (int I = 0; I < TapsWanted; I++) Random5.push_back(15 + I * Beat + (I * 7 % 5 - 2) * 0.17 * Beat);
+		Check(TapBeats(Right, Random5, Duration).Result == Tapped::Unclear, std::string(S.Name) + ": uneven taps were believed");
+	}
+}
+
+void Words()
+{
+	for (const char* Bad : { " fuck", "Motherfuckers,", " f***", "n***a.", " ass.", "Bitch!", " bullshit" }) Check(IsSwear(Bad), std::string("missed ") + Bad);
+	for (const char* Fine : { " class", "Dickens", "hello", " *music*", "assist", "cocktail", "", " a", "pass" }) Check(!IsSwear(Fine), std::string("flagged ") + Fine);
+	Check(Shown(" Fuck,", true) == "F***," && Shown(" Fuck,", false) == "Fuck," && Shown(" niggas", false) == "n*****", "starred words");
+	const std::vector<Word> W{ { 1, 1.2, " what" }, { 1.3, 1.5, " the" }, { 1.5, 1.8, " fuck" }, { 1.8, 2, " shit" }, { 5, 5.3, " ass" }, { 5.4, 6, " class" } };
+	const std::vector<Span> S = SwearSpans(W);
+	Check(S.size() == 2 && S[0].Start < 1.45 && S[0].End > 2 && S[1].Start < 4.9 && S[1].End > 5.3 && S[1].End < 6, "spans to hide");
+	const auto Lines = LyricLines(W);
+	Check(Lines.size() == 2 && Lines[0].second == 4 && Lines[1].first == 4 && Lines[1].second == 6, "lyric lines");
+	std::vector<int16_t> Tone(48000 * 2, 10000);
+	Mute(Tone, 48000, { 0.25, 0.5 });
+	Check(Tone[24000 - 200] == 10000 && Tone[36000] == 0 && Tone[48200] == 10000, "muted span");
+	// A 1 kHz tone keeps its level at the model's lower rate.
+	for (size_t I = 0; I < Tone.size(); I++) Tone[I] = int16_t(16384 * std::sin(6.283185307 * 1000 * double(I / 2) / 48000));
+	const std::vector<float> Low = ForListening(Tone, 48000, 0.2, 0.7);
+	double Power = 0;
+	for (float X : Low) Power += X * X;
+	Check(Low.size() == 8000 && std::abs(std::sqrt(2 * Power / double(Low.size())) - 0.5) < 0.02, "audio for listening");
+}
+
 void Test()
 {
+	Words();
+	Tapping();
 	Doubles Preview{0, .6, 1.2, 1.6, 2, 2.4, 2.8};
 	Check(PreviewFrame({}, 0) == 0 && PreviewFrame(Preview, 3) == 0, "idle portrait");
 	Check(PreviewFrame(Preview, 0) == 6 && PreviewFrame(Preview, 1.2) == 19 && PreviewFrame(Preview, 2) == 34, "three distinct reaches");
@@ -366,7 +444,7 @@ void Test()
 			}
 			O.Sabers = 2;
 			const std::vector<Note> Notes = MakeChart(O);
-			int Near = 0, Quiet = 0, Before = 0;
+			int Near = 0, Quiet = 0, Earlier = 0;
 			for (const Note& N : Notes)
 			{
 				const double At = (N.Time - Offset) / Beat, Part = At - std::floor(At + 0.045 / Beat);
@@ -374,10 +452,10 @@ void Test()
 				for (double Step : { 0.0, S.Swing / 2, S.Swing, (1 + S.Swing) / 2 }) bNear |= (L || Step == 0 || Step == S.Swing) && std::abs(Part - Step) * Beat < 0.045;
 				Near += bNear;
 				Quiet += N.Time > S.Quiet0 * Duration && N.Time < S.Quiet1 * Duration;
-				Before += N.Time > (2 * S.Quiet0 - S.Quiet1) * Duration && N.Time < S.Quiet0 * Duration;
+				Earlier += N.Time > (2 * S.Quiet0 - S.Quiet1) * Duration && N.Time < S.Quiet0 * Duration;
 			}
 			Check(Near >= 0.95 * Notes.size(), std::string(S.Name) + ": only " + std::to_string(Near) + " of " + std::to_string(Notes.size()) + " blocks are on the beat grid, level " + std::to_string(L));
-			if (S.Quiet0 < 1) Check(Quiet > 0 && Quiet < 0.75 * Before, "breakdown: " + std::to_string(Quiet) + " blocks, against " + std::to_string(Before) + " before it");
+			if (S.Quiet0 < 1) Check(Quiet > 0 && Quiet < 0.75 * Earlier, "breakdown: " + std::to_string(Quiet) + " blocks, against " + std::to_string(Earlier) + " before it");
 			if (L == 1)
 			{
 				std::string Text;

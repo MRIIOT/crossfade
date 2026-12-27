@@ -1,0 +1,108 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "JiggaAudio.h"
+#include "Core/JiggaClean.h"
+#include "Core/JiggaListener.h"
+#include "HAL/Runnable.h"
+#include <mutex>
+
+namespace jigga { class Separator; }
+
+/** What the speech and voice models are for. Each needs its model switched on. */
+struct FJiggaModels
+{
+	int32 Words = 1;    // 0 off, 1 fast, 2 accurate
+	int32 Voice = 1;    // 0 off, 1 Spleeter
+	int32 Swears = 1;   // 0 play them, 1 take out the voice, 2 mute everything
+	bool bLyrics = false;
+	bool bKaraoke = false;
+
+	bool HasLyrics() const { return Words && bLyrics; }
+	int32 Filter() const { return !Words ? 0 : Swears == 1 && !Voice ? 2 : Swears; }
+	bool HasKaraoke() const { return Voice && bKaraoke; }
+	bool IsWorking() const { return HasLyrics() || Filter() || HasKaraoke(); }
+};
+
+/**
+ * Works on a loaded song in the background, so that nobody has to wait for it.
+ * The first time a song is played it only learns the words, and saves them. After
+ * that it knows them, and takes out the voice just ahead of the player.
+ */
+class FJiggaWords : public FRunnable
+{
+public:
+	static bool HasWordModel(int32 Which);
+	static bool HasVoiceModel();
+
+	/** Where a song's swear words are, if it has been learned. */
+	static std::vector<jigga::Span> KnownSwears(const FString& Id, int32 Model);
+
+	/** A copy of a learned song with the voice cut from its swear words, or nothing if there isn't one yet. */
+	static FString CleanCopy(const FString& Id, int32 Model);
+	/** Remove what was saved for a song. */
+	static void Forget(const FString& Id);
+
+	FJiggaWords(std::shared_ptr<FJiggaTrack> Track, const FJiggaModels& Models);
+	virtual ~FJiggaWords();
+
+	/** This play is for learning, so lyrics, karaoke and the filter are off. */
+	bool IsLearning() const { return bLearning; }
+	/** All the work is done, learning or not. */
+	bool IsDone() const { return bDone; }
+	/** Whether the song's sound is still going to change. */
+	bool IsChanging() const { return !bLearning && bChanges && !bDone && !bFailed; }
+	/** How far the song can be played without hearing something unfiltered, in seconds. */
+	double SafeTo() const { return double(bChanges && !bLearning ? Safe.load() : Track->Ready.load()) / Track->SampleRate; }
+	float Progress() const { return FMath::Clamp(Part.load(), 0.f, 1.f); }
+	/** Where the song is playing, in seconds, or below zero if it isn't. */
+	void SetPlayhead(double Time) { Playhead = Time; }
+	/** Copies the words if they are known and there are more than last time. */
+	bool GetWords(std::vector<jigga::Word>& Out, int32& Version);
+	const FJiggaModels Models;
+	/** Why it stopped, if it did. */
+	FString Problem();
+
+private:
+	virtual uint32 Run() override;
+	virtual void Stop() override { bStop = true; }
+	void Learn();
+	void Change();
+	bool Listen(double At);
+	bool Separate(int64 Block);
+	/** Take in what has been decoded, and mute swear words before they can be played. */
+	void TakeIn();
+	bool WaitForAll();
+	bool OpenVoice();
+	/** Make part of the song again without its voice. */
+	bool Cut(int64 From, int64 To, int64 Fade, std::vector<int16>& Made);
+	/** Save the clean copy that previews play. */
+	void MakeCopy(bool bAlreadyClean);
+	bool LoadWords();
+	void SaveWords() const;
+	void Fail(const TCHAR* Why);
+	FString CacheFile() const;
+
+	std::shared_ptr<FJiggaTrack> Track;
+	std::vector<int16> Original; // What the song was before any of it was taken out
+	bool bChanges = false;
+	std::atomic<bool> bStop{ false }, bDone{ false }, bLearning{ false }, bFailed{ false };
+	std::vector<jigga::Span> Spans;
+	size_t Muted = 0;
+	int64 Taken = 0;
+	std::atomic<int64> Safe{ 0 };
+	std::atomic<double> Playhead{ -1 };
+	std::atomic<float> Part{ 0 };
+
+	std::mutex Lock;
+	std::vector<jigga::Word> Words;
+	int32 Changes = 0;
+	FString Trouble;
+
+	std::unique_ptr<jigga::Listener> Listener;
+	std::unique_ptr<jigga::Separator> Voice;
+	std::vector<float> Alone;
+	int64 AloneAt = -1;
+	double HeardTo = 0;
+	FRunnableThread* Thread = nullptr;
+};

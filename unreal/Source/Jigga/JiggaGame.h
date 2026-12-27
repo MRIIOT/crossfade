@@ -5,6 +5,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
 #include "JiggaAudio.h"
+#include "JiggaWords.h"
 #include "JiggaLights.h"
 #include "JiggaPanel.h"
 #include "JiggaMusic.h"
@@ -38,7 +39,7 @@ public:
 	virtual void Tick(float Dt) override;
 
 private:
-	enum class EMode { Menu, Loading, Playing, Paused, Results };
+	enum class EMode { Menu, Loading, Playing, Paused, Results, Tapping };
 	struct FCube { UProceduralMeshComponent* Block; UProceduralMeshComponent* Glow; UProceduralMeshComponent* Arrow; UProceduralMeshComponent* Dot; };
 	struct FShard { UProceduralMeshComponent* Mesh; FVector Velocity; float Spin; float Size; };
 	struct FBurst { TArray<FShard> Shards; float Age = 1; };
@@ -83,6 +84,23 @@ private:
 	void RememberPlayed();
 	void DrawSettings();
 	void DrawModifiers();
+	void DrawModels();
+	void DrawSettingsTab();
+	/** A round control. Returns whether it is being pointed at. */
+	bool Dial(double X, double Y, const TCHAR* Name, const TCHAR* Label, const TCHAR* Icon, double IconSize, bool bOn, const TCHAR* Value, bool bUsable, TFunction<void()> Run);
+	void DrawTapping();
+	void DrawLyrics(double Time);
+	void DrawLearning();
+	/** Preview the selected song, quiet where its known swear words are. */
+	void PreviewSelected();
+	std::vector<jigga::Span> PreviewSwears;
+	/** Forget the loaded song, and stop working on it. */
+	void DropTrack();
+	void BeginTapping(double From);
+	void Tap();
+	/** What the loading song is waiting for, or empty once it can start. */
+	FString Waiting() const;
+	double StartsAt() const { return Track ? Track->Duration * PracticeStart / 4 : 0; }
 	void Load();
 	jigga::Modifiers Mods() const;
 	void DrawPause();
@@ -145,7 +163,20 @@ private:
 	UPROPERTY() TObjectPtr<UTexture2D> Nightfall;
 	UPROPERTY() TObjectPtr<UTexture2D> Portrait;
 	UPROPERTY() TObjectPtr<UTexture2D> NodSheet;
-	bool bSettings = false;
+	bool bSettings = false, bModelPage = false;
+	FJiggaModels Models;
+	TUniquePtr<FJiggaWords> Words;
+	std::vector<jigga::Word> Lyrics;
+	std::vector<std::pair<size_t, size_t>> LyricRows;
+	int32 LyricVersion = 0;
+	FString LyricKey;
+	double LearnedAt = 0;
+	TSharedPtr<SJiggaPanel> LyricPanel;
+	UPROPERTY() TObjectPtr<UWidgetComponent> LyricCard;
+	std::vector<double> Taps;
+	FString TapNews;
+	double TapFrom = 0;
+	bool bTapped = false;
 	std::atomic<FJiggaAudio::EStage> LoadStage{ FJiggaAudio::EStage::Decode };
 
 	EMode Mode = EMode::Menu;
@@ -174,6 +205,14 @@ private:
 	bool bNewBest = false, bCentered = false, bReduced = false;
 	int32 Changes[3] = {}; // For each difficulty: modifiers switched from their usual state, one bit each, with steps of pace in bits 5 and 6
 	FString PendingFile;
+	void Prepare();
+	TFuture<void> Retired;
+	TFuture<std::shared_ptr<FJiggaTrack>> PrepPending;
+	std::shared_ptr<std::atomic<bool>> PrepStop;
+	FString PrepFile;
+	TSet<FString> PrepSkip;
+	double PrepNext = 0;
+	bool bStartAgain = false;
 	bool bStartWhenReady = false;
 	int32 Level = 0, Setup = 2; // Setup: 0 left hand, 1 right hand, 2 both
 	float DelayMs = 0;
@@ -187,6 +226,7 @@ private:
 	bool bHeld[ButtonCount] = {};
 	bool bTrigger = false, bPauseButton = false, bBackButton = false;
 	bool bDemo = false, bButtonTest = false;
+	FString DemoOptions; // Like a command line, for the headset
 	int32 TestStep = 0;
 	float TestAge = 0;
 	double DemoAge = 0, StatsAt = 0;

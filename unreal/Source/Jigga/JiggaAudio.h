@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/JiggaClean.h"
 #include "Core/JiggaCore.h"
 #include <atomic>
 #include <memory>
@@ -12,9 +13,16 @@ struct FJiggaTrack
 {
 	FString Id, Title, Path, Error;
 	int32 SampleRate = 48000;
-	std::vector<int16> Samples; // Interleaved stereo
+	std::vector<int16> Samples; // Interleaved stereo, already its full size
+	/** How many frames have been decoded so far, and whether that is all of them. */
+	std::atomic<int64> Ready{ 0 };
+	std::atomic<bool> bWhole{ false };
+	void SetWhole() { Ready = int64(Samples.size() / 2); bWhole = true; }
 	double Duration = 0;
-	jigga::Tempo Beat;
+	jigga::Tempo Beat, Found; // The beat to use, and the one found without any taps
+	/** Correct the beat with taps, and remember them. No taps goes back to what was found. */
+	jigga::Tapped::EResult Tap(const std::vector<double>& Taps);
+	FString TapFile() const;
 	/** The same song lasting Factor times as long. Takes seconds. */
 	std::shared_ptr<FJiggaTrack> Slowed(double Factor) const;
 };
@@ -32,17 +40,29 @@ public:
 	static FString MusicFolder();
 	static TArray<FString> FindSongs();
 	static FString TitleOf(const FString& File);
-	/** Decode and analyze. Takes seconds, so call it from a worker thread. */
+	/**
+	 * Decode and find the beat, on a worker thread. A new song takes seconds. After that
+	 * its beat is saved, so this returns at once and decodes the rest in the background.
+	 */
 	enum class EStage { Decode, Analyze, Prepare };
-	static std::shared_ptr<FJiggaTrack> Load(const FString& Path, std::atomic<EStage>& Stage);
+	static std::shared_ptr<FJiggaTrack> Load(const FString& Path, std::atomic<EStage>& Stage, std::shared_ptr<std::atomic<bool>> Stop = {});
+	/** Whether a song's beat has been saved. */
+	static bool IsKnown(const FString& Id);
+	static void Forget(const FString& Id);
 	static std::shared_ptr<FJiggaTrack> Training();
 	static constexpr const TCHAR* TrainingId = TEXT("training");
 
 	/** Stream a local file via Android. An empty path releases the preview. */
 	void Preview(const FString& Path = FString(), bool bVolumeOnly = false);
 	float PreviewNod();
+	/** Go quiet at these times in the preview. Call every frame while one plays. */
+	void HushPreview(const std::vector<jigga::Span>& Times);
 	void Play(std::shared_ptr<FJiggaTrack> Track, double Position);
+	/** Save sound as a small file, or a WAV on a PC. Gives up if told to stop. */
+	static bool Save(const FString& Path, const std::vector<int16>& Stereo, const std::atomic<bool>& bStop);
 	void Stop();
+	/** Tick along at these song times, exactly in time with the sound. */
+	void SetClicks(std::vector<double> Times);
 	/** The song position heard at a CLOCK_MONOTONIC time in seconds. */
 	double SongTimeAt(double HostTime);
 	static double HostNow();
@@ -59,6 +79,8 @@ public:
 	void Render(int16* Out, int32 Frames, int64 FirstFrame);
 
 private:
+	double PreviewTime();
+	bool bHushed = false;
 	struct FPreview;
 	std::shared_ptr<FPreview> PreviewState;
 	void Open();
@@ -66,6 +88,7 @@ private:
 
 	std::mutex Lock;
 	std::shared_ptr<FJiggaTrack> Song;
+	std::vector<double> Clicks;
 	int64 NextFrame = 0;             // Song frame to render next
 	std::atomic<int64> SongOrigin{ 0 }; // Stream frame of song time zero
 	std::atomic<bool> bAnchored{ false };
