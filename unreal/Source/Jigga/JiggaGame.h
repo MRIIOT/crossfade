@@ -1,6 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/JiggaArm.h"
+#include "Core/JiggaStage.h"
 #include "Async/Future.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
@@ -18,6 +20,13 @@ class UMaterialInterface;
 class UMotionControllerComponent;
 class UProceduralMeshComponent;
 class UWidgetComponent;
+
+struct FJiggaSong
+{
+	FString Title, Artist, Genre;
+	int64 Added = 0;
+	bool bAsked = false; // Its genre has been looked up
+};
 
 UCLASS()
 class AJiggaGameMode : public AGameModeBase
@@ -61,13 +70,16 @@ private:
 	void React(const jigga::Event& Event, double Time);
 	void DrawEffects(double Time, float Dt);
 	void ResetEffects();
-	void Rumble(int32 Hand, float Strength, float Seconds);
+	/** Vibrate a controller, unless something stronger already does. */
+	void Rumble(int32 Hand, float Strength, float Seconds, float Hz = 160);
+	void SendRumble(float Dt);
+	/** Celebrate a streak: light sweeps out and both controllers kick. */
+	void Surge(float Strength);
 	void Press(const FJiggaCanvas::FButton& Button);
 	/** The song as it is being played, which practice may have slowed. */
 	const FJiggaTrack& Current() const { return PracticeSpeed && SlowTrack ? *SlowTrack : *Track; }
 	double Slowness() const { return PracticeSpeed == 0 ? 1 : PracticeSpeed == 1 ? 1.25 : 1 / .6; }
 	/** Metres a second. */
-	double Pace() const { const int32 P = Mods().Pace; return (P == 0 ? 4 : P == 1 ? 5 : 6.5) / Slowness(); }
 	bool IsPractice() const { return PracticeSpeed || PracticeStart; }
 	void DrawMenu();
 	void DrawHud(double Time);
@@ -82,12 +94,33 @@ private:
 	void Download();
 	void DrawSearch();
 	void DrawLibrary();
+	/** What is known about a song, for sorting and browsing. See JiggaBrowse.cpp. */
+	const FJiggaSong& About(const FString& File);
+	void Remember(const FString& File);
+	void ForgetSong(const FString& File);
+	void NameArtist(const FString& File, const FString& Channel);
+	void LearnGenres();
+	void SortSongs();
+	void OpenBrowser(bool bOpen);
+	TArray<FString> Browsed();
+	void TurnPage(int32 Way);
+	void DrawBrowser();
 	void ScrollLibrary(float Dt);
 	void RememberPlayed();
 	void DrawSettings();
 	void DrawModifiers();
 	void DrawModels();
 	void DrawSettingsTab();
+	void DrawLooks();
+	void Travel(int32 To);
+	void TravelOn();
+public:
+	static constexpr int32 WorldCount = 5;
+private:
+	void PaintSabers();
+	void DyeSaber(int32 H);
+	const TCHAR* DyeName(int32 H) const;
+	const TCHAR* WorldName() const;
 	/** A round control. Returns whether it is being pointed at. */
 	bool Dial(double X, double Y, const TCHAR* Name, const TCHAR* Label, const TCHAR* Icon, double IconSize, bool bOn, const TCHAR* Value, bool bUsable, TFunction<void()> Run);
 	void DrawTapping();
@@ -155,6 +188,7 @@ private:
 	FString BestKey() const;
 	double SongTime();
 	bool AreSabersTracked() const;
+	void FindHand(int32 H, FVector& Hand, FQuat& Turn);
 
 	UPROPERTY() TObjectPtr<USceneComponent> Origin;
 	UPROPERTY() TObjectPtr<UCameraComponent> Camera;
@@ -163,10 +197,12 @@ private:
 	UPROPERTY() TObjectPtr<USceneComponent> Sabers[2];
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Beams[2];
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Lasers[2];
-	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Arena[2];
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Arena[3]; // The sky, the ground and what stands on it
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CubeSkins[2];
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GlowSkins[2];
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FlatSkins[3];
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ArrowSkins[2];
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> DotSkins[2];
 	UPROPERTY() TObjectPtr<UWidgetComponent> MenuCard;
 	UPROPERTY() TObjectPtr<UWidgetComponent> HudCard;
 	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Meshes;
@@ -177,8 +213,21 @@ private:
 	FJiggaLights Lights;
 	TArray<UProceduralMeshComponent*> Bombs;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BeamSkins[2];
-	TArray<FVector> Trace[2]; // Where each blade was, tip then middle, newest first
+	float Touched[2] = {}; // How brightly a ribbon lights each saber
+	struct FPose { double Time; FVector Tip, Base; };
+	TArray<FPose> Trace[2]; // Where each blade was, newest first
 	float EdgeFlash = 0, BuildUp = 0;
+	int32 LastHit = 0;
+	float Swell = .5f, Glory = 0; // How big the song is now, and what is left of its biggest moment
+	double PeakAt = -100;
+	float Bang = 0, Reward = 0; // The last big moment, and what a long streak has earned
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Roadside[4]; // Stretches of the way, one after another
+	double Travelled = 0;
+	float Going = 0, Blaze = 0; // Metres a second, and how far a long streak has gone
+	double Fired = -100;
+	float Heat = 0, Sweep = 0; // How far a streak has lit the world, and its latest wave
+	double LastCutTime = -100; // Of the last block cut, to notice both of a pair
+	FVector LastCutAt;
 	FLinearColor EdgeColor;
 	double DropAt = -100;
 	int32 BuiltFor = -1, LastMultiplier = 1, MostLights = 0, LastOver = -1;
@@ -195,7 +244,7 @@ private:
 	UPROPERTY() TObjectPtr<UTexture2D> Nightfall;
 	UPROPERTY() TObjectPtr<UTexture2D> Portrait;
 	UPROPERTY() TObjectPtr<UTexture2D> NodSheet;
-	bool bSettings = false, bModelPage = false;
+	bool bSettings = false, bModelPage = false, bLookPage = false;
 	FJiggaModels Models;
 	TUniquePtr<FJiggaWords> Words;
 	std::vector<jigga::Word> Lyrics;
@@ -218,6 +267,12 @@ private:
 	TUniquePtr<jigga::Game> Game;
 	TUniquePtr<FJiggaSource> Music;
 	TArray<FString> Songs;
+	TMap<FString, FJiggaSong> Shelves;
+	TSharedPtr<class IHttpRequest, ESPMode::ThreadSafe> GenreRequest;
+	double NextGenre = 0;
+	FString Shelved; // The artist or genre being browsed
+	int32 SortBy = 0, BrowsePage = 0, GroupPage = 0; // SortBy: recent, added, title, artist, genre
+	bool bBrowsing = false;
 	FString Pinned, SearchText, More, SearchError;
 	TArray<FJiggaResult> Results;
 	double SearchAt = 0;
@@ -249,13 +304,33 @@ private:
 	double PrepNext = 0;
 	bool bStartAgain = false;
 	bool bStartWhenReady = false;
+	int32 World = 0, Place = -1; // World: 0 is a new one for every song
+	int32 Dyed[2] = { 0, 1 };
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Ground[3];
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Hilts[2];
+	// How close each saber has come to its next block, for the log
+	int32 NearId[2] = { -1, -1 };
+	float NearBy[2] = {}, HandSpeed[2] = {};
+	FVector LastHand[2] = {};
 	int32 Level = 0, Setup = 2; // Setup: 0 left hand, 1 right hand, 2 both
 	float DelayMs = 0;
 	int32 Pointing = 1;
 	FVector2D Pointer = FVector2D(-1);
 	jigga::Blade Blades[2], LastBlades[2];
-	bool bTracked[2] = {};
-	float Lost = 0, Buzz[2] = {};
+	bool bTracked[2] = {}; // Seen now, or lost so briefly that its place can be guessed
+	bool bSwept[2] = {};   // Whether it moved here from its last place, rather than jumping
+	bool bKnown[2] = {}, bInView[2] = {};
+	jigga::Arm Arms[2];
+	struct FView { float Out = 0, Longest = 0, Guessed = 0, Jump = 0; int32 Spells = 0, Missed = 0, Misses = 0; double Last = -100; };
+	FView Sight[2]; // What the headset could see of each controller during a song
+	float Away[2] = {};    // Seconds since the headset last had its position
+	FVector HandFrom[2];      // From the eyes to the hand
+	FQuat Turned[2];
+	float Lost = 0;
+	struct FBuzz { float Strength = 0, Seconds = 0, Left = 0, Hz = 160; };
+	FBuzz Buzz[2];
+	float Humming[2] = {}, HummingHz[2] = {}; // Steady vibration, set again each frame
+	bool bBuzzing[2] = {};
 	enum EButton { LeftTrigger, RightTrigger, PauseButton, BackButton, MenuButton, ButtonCount };
 	UPROPERTY() TObjectPtr<UInputAction> Actions[ButtonCount];
 	bool bHeld[ButtonCount] = {};

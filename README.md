@@ -68,7 +68,7 @@ The game checks the headset's position relative to where you recentered. For a s
 
 | | Easy | Normal | Hard |
 |---|---|---|---|
-| Blocks per second, in a typical song | 2 to 2.5 | 2.6 to 3.2 | 3.6 to 4.5 |
+| Blocks per second, in a typical song | 1.7 to 2.4 | 2.2 to 3 | 2.9 to 3.4 |
 | Rhythm | Eighth notes | Some sixteenths in slower songs | Sixteenths |
 | Block speed | 4 m/s | 5 m/s | 6.5 m/s |
 | Arrows | Up and down | Diagonals too | Every direction |
@@ -88,8 +88,8 @@ The modifiers screen can change any of these for the chosen difficulty:
 | Block speed | Slow, medium or fast: 4, 5 or 6.5 m/s | |
 | Walls | Lean left or right, or duck, to keep your head out of them | No walls |
 | Bombs | Touching one costs energy and your streak | No bombs |
-| Energy | Misses, bombs and walls drain the meter under the combo dial. Hits refill it. The song ends when it is empty | Every song plays to its end |
-| Trails | Long sounds leave a trail after their block. Keep the blade on it for extra points | Blocks only |
+| Energy | Misses, bombs and walls drain the meter under the combo dial. Each further miss in a row costs less, and hits refill it. The song ends when it is empty | Every song plays to its end |
+| Trails | Long sounds join two blocks with a ribbon. Touch it with any part of the blade for extra points. A bead shows where the saber belongs, and its ring closes as you get near | Blocks only |
 | The drop | Fewer blocks as the music builds, then both sabers as it lands | Blocks follow the music as usual |
 | Memory | Some phrases come back with only a glimpse of their blocks. Play them again from memory | Every block stays in sight |
 | Bleeps | A `#!` block lands as each hidden swear word is cut. Slash it with both sabers for a bonus. Needs **Swear words** on and a learned song | Swear words are hidden without a block |
@@ -98,11 +98,15 @@ The modifiers screen can change any of these for the chosen difficulty:
 
 The game remembers your choices for each difficulty, and keeps a separate best score for each combination. **Reset** restores the usual ones.
 
-With swing scoring, each cut earns up to 100 points: 40 for timing, 40 for the swing and 20 for passing through the centre. Turn the blade 60 degrees on its way to the block for a full swing. A perfect cut has at least 85 points and lands within 60 ms of the beat. A great one has 65 and lands within 110 ms. Arrows allow 65 degrees either way. The multiplier increases every eight hits up to 4×. A miss resets the streak. Accuracy counts hits divided by judged blocks.
+The world follows the song: darker and slower in calm parts, brighter and faster in loud ones. It holds back most for the song's biggest moment, which lights up everything once. A streak adds to that.
+
+With swing scoring, each cut earns up to 100 points: 40 for timing, 40 for the swing and 20 for passing through the centre. Turn the blade 60 degrees on its way to the block for a full swing. A perfect cut has at least 85 points and lands within 60 ms of the beat. A great one has 65 and lands within 110 ms. Arrows allow 70 degrees either way. After two wrong swings in a row, that hand may cut in any direction for half points until it follows an arrow again, so one slip doesn't put every swing after it out of step. The multiplier increases every eight hits up to 4×. A miss resets the streak. Accuracy counts hits divided by judged blocks.
 
 ## Songs
 
 **Can I Get A** stays pinned first. Choose **+ Add Music**, type a song or artist on the controller keyboard, then select a cover to check its title, artist and duration. Choose **Save to Quest** for music you have permission to download. **Back to results** keeps your search. New downloads and recently played tracks move to the front after the pinned song.
+
+**All songs** opens the whole library, sorted by last played, date added, title, artist or genre. **Artist** and **Genre** also list each group on the left; select one to see only its songs. The thumbstick turns pages. Your choice also orders the records on the main menu. Artists come from the song's name. For genres, the game sends each song's artist and title to Apple's public song search once, while the menu is open.
 
 | Search | Save to Quest |
 |---|---|
@@ -147,6 +151,12 @@ Open **Settings**, then **Voice & words**. Each model unlocks the options beside
 ## Sound effects
 
 The sounds in `unreal/Content/Sfx` were made with ElevenLabs. To make one again, delete it or name it, and give the file that holds your API key: `python tools/make-sfx.py path/to/key.txt Bomb`. Keep the key out of Git. `keys/` is ignored.
+
+The hits (`Hit`, `Clean` and `Double`) are mixed by `python tools/make-cuts.py` from the short recordings in `tools/cuts`, which were also made with ElevenLabs. The music on the results screen (`Win`, `Record` and `Lose`) comes from ElevenLabs Music, as a pair of files for left and right.
+
+## Textures
+
+`python tools/make-textures.py` paints `unreal/Art/Surface.png`: metal panels in red, rock in green and engraved lines in blue. `python tools/make-worlds.py` paints the walls, rooms, shops, signs and street of Neon City and the ice and snow of Aurora, the coral, sand and sunlight of Deep Reef, and the marble and carvings of Sky Temple (on a Mac, because it draws the letters with AppKit). Run `unreal/Scripts/make_content.py` in the editor afterwards. The models of those four worlds are in `JiggaWorlds.cpp`.
 
 [The running list](docs/roadmap.md) shows what is built and what might come next.
 

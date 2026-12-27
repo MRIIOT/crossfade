@@ -15,6 +15,7 @@
 #include "IOpenXRHMD.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
+#include "IMotionController.h"
 #include "IXRTrackingSystem.h"
 #include "JiggaMusic.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -23,18 +24,56 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Features/IModularFeatures.h"
 #include "MotionControllerComponent.h"
 #include "ProceduralMeshComponent.h"
 #include "UnrealClient.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogJigga, Log, All);
 
+FLinearColor BladeTint[2];
+FLinearColor Neon[2] = { FLinearColor(1, .42f, .13f), FLinearColor(.16f, .88f, 1) };
 namespace
 {
 const FLinearColor White(FColor(245, 250, 255)), Ice(FColor(82, 244, 255)), Warm(FColor(255, 153, 104)), Muted(FColor(187, 196, 231));
-const FLinearColor Paint[2] = { Hex(0xff531c), Hex(0x00dfff) };
-const FLinearColor Tint[2] = { FLinearColor(1, 0.23f, 0.035f), FLinearColor(0.01f, 0.77f, 1) };
+// What a saber, its blocks and everything they do can look like.
+struct FDye { const TCHAR* Name; FLinearColor Tint, Bright, Rich; };
+const FDye Dyes[] = {
+	{ TEXT("Orange"), FLinearColor(1, .23f, .035f), FLinearColor(1, .42f, .13f), FLinearColor(1, .20f, .04f) }, { TEXT("Blue"), FLinearColor(.01f, .77f, 1), FLinearColor(.16f, .88f, 1), FLinearColor(0, .47f, .96f) },
+	{ TEXT("Red"), FLinearColor(1, .03f, .07f), FLinearColor(1, .16f, .20f), FLinearColor(.92f, .02f, .06f) }, { TEXT("Green"), FLinearColor(.06f, 1, .22f), FLinearColor(.25f, 1, .40f), FLinearColor(.03f, .72f, .16f) },
+	{ TEXT("Purple"), FLinearColor(.50f, .12f, 1), FLinearColor(.64f, .34f, 1), FLinearColor(.40f, .08f, .95f) }, { TEXT("Pink"), FLinearColor(1, .10f, .62f), FLinearColor(1, .32f, .74f), FLinearColor(.95f, .07f, .50f) },
+	{ TEXT("Yellow"), FLinearColor(1, .74f, .03f), FLinearColor(1, .84f, .25f), FLinearColor(.95f, .56f, .02f) }, { TEXT("White"), FLinearColor(.80f, .90f, 1), FLinearColor(.88f, .95f, 1), FLinearColor(.52f, .60f, .72f) } };
+const TCHAR* Worlds[] = { TEXT("Nightfall"), TEXT("Neon City"), TEXT("Aurora"), TEXT("Deep Reef"), TEXT("Sky Temple") };
+static_assert(UE_ARRAY_COUNT(Worlds) == AJiggaPawn::WorldCount);
 constexpr double SaberLength = 1.02, SaberRadius = 0.012;
+FJiggaMesh MakeHilt(const FLinearColor& Color)
+{
+	FJiggaMesh Hilt;
+	const FLinearColor Dark = Hex(0x100d23), Metal = Hex(0x544b74);
+	Hilt.AddCylinder(-21, 0, 1.9, Dark);
+	// A pommel, a wide guard and three claws that hold the blade.
+	Hilt.AddCylinder(-22.6, -21, 2.5, Metal);
+	Hilt.AddCylinder(-23.1, -22.6, 1.6, Color);
+	Hilt.AddCylinder(-.5, .7, 3.5, Metal);
+	Hilt.AddCylinder(.7, 1.1, 3.0, Color);
+	for (int32 I = 0; I < 3; I++)
+	{
+		const double A = UE_DOUBLE_TWO_PI * I / 3, B = A + .5;
+		auto On = [&](double X, double Turn, double Out) { return FVector(X, FMath::Cos(Turn) * Out, FMath::Sin(Turn) * Out); };
+		const FVector Tip = On(8.5, (A + B) / 2, 2.0);
+		Hilt.Triangle(On(.7, A, 3.4), On(.7, B, 3.4), Tip, Metal * 1.3f);
+		Hilt.Triangle(On(.7, A, 3.4), On(.7, (A + B) / 2, 2.3), Tip, Dark);
+		Hilt.Triangle(On(.7, B, 3.4), On(.7, (A + B) / 2, 2.3), Tip, Dark);
+		// Lit seams along the grip.
+		Hilt.Quad(On(-20.5, A + .1, 2.12), On(-8.8, A + .1, 2.12), On(-8.8, A + .3, 2.12), On(-20.5, A + .3, 2.12), Color);
+	}
+	Hilt.AddCylinder(-7.5, -0.5, 2.4, Metal);
+	Hilt.AddCylinder(-5.6, -1.8, 2.6, Dark);
+	Hilt.AddCylinder(-2.55, -1.85, 2.7, Color);
+	Hilt.AddCylinder(-1.25, -0.75, 2.7, FLinearColor::White);
+	for (int32 I = 0; I < 5; I++) Hilt.AddCylinder(-8.65 - I * 2.6, -8.15 - I * 2.6, 2.05, Metal);
+	return Hilt;
+}
 const FVector2D MenuPixels(1280, 800), HudPixels(960, 260), LyricPixels(960, 116), ConsolePixels(1280, 560);
 constexpr double MenuWidth = 3.12, MenuDistance = 2.35, MenuHeight = -0.05;
 const TCHAR* Prefs = TEXT("Jigga");
@@ -167,42 +206,37 @@ void AJiggaPawn::BeginPlay()
 	Audio = MakeUnique<FJiggaAudio>();
 	LoadPrefs();
 
-	const TCHAR* Backdrop[2] = { TEXT("M_Sky"), TEXT("M_Track") };
-	for (int32 I = 0; I < 2; I++) Arena[I] = UMaterialInstanceDynamic::Create(Material(Backdrop[I]), this);
-	AddMesh(FJiggaMesh::Sky(), Arena[0]);
-	AddMesh(FJiggaMesh::Floor(), Arena[1]);
 	UMaterialInterface* Vertex = Material(TEXT("M_Vertex"));
-	AddMesh(FJiggaMesh::Scenery(), Vertex);
+	Ground[0] = AddMesh(FJiggaMesh::Sky(), Vertex);
+	Ground[1] = AddMesh(FJiggaMesh::Floor(), Vertex);
+	Ground[2] = AddMesh(FJiggaMesh(), Vertex);
+	for (auto& Each : Roadside) Each = AddMesh(FJiggaMesh(), Vertex);
+	Travel(World ? World - 1 : FMath::RandHelper(UE_ARRAY_COUNT(Worlds)));
 
 	FlatSkins[2] = Tinted(TEXT("M_Flat"), FLinearColor::White);
 	const FJiggaMesh Block = FJiggaMesh::RoundedBox(FVector(50), 14, 5);
 	const FJiggaMesh Halo = FJiggaMesh::Card(167.5, 167.5);
 	for (int32 H = 0; H < 2; H++)
 	{
-		CubeSkins[H] = Tinted(TEXT("M_Cube"), Tint[H]);
-		GlowSkins[H] = Tinted(TEXT("M_Glow"), Paint[H]);
-		FlatSkins[H] = Tinted(TEXT("M_Flat"), Paint[H]);
+		CubeSkins[H] = Tinted(TEXT("M_Cube"), FLinearColor::White);
+		GlowSkins[H] = Tinted(TEXT("M_Glow"), FLinearColor::White);
+		FlatSkins[H] = Tinted(TEXT("M_Flat"), FLinearColor::White);
+		ArrowSkins[H] = Tinted(TEXT("M_Mark"), FLinearColor::White);
+		DotSkins[H] = Tinted(TEXT("M_Mark"), FLinearColor::White);
+		DotSkins[H]->SetScalarParameterValue(TEXT("Dot"), 1);
 
 		// The blade runs along +X from its base. The grip sits behind it.
 		Sabers[H] = NewObject<USceneComponent>(this);
 		Sabers[H]->SetupAttachment(Grips[H]);
 		Sabers[H]->RegisterComponent();
-		FJiggaMesh Hilt;
-		const FLinearColor Dark = Hex(0x100d23), Metal = Hex(0x544b74);
-		Hilt.AddCylinder(-21, 0, 1.9, Dark);
-		Hilt.AddCylinder(-7.5, -0.5, 2.4, Metal);
-		Hilt.AddCylinder(-5.6, -1.8, 2.6, Dark);
-		Hilt.AddCylinder(-2.55, -1.85, 2.7, Paint[H]);
-		Hilt.AddCylinder(-1.25, -0.75, 2.7, FLinearColor::White);
-		for (int32 I = 0; I < 5; I++) Hilt.AddCylinder(-8.65 - I * 2.6, -8.15 - I * 2.6, 2.05, Metal);
-		AddMesh(Hilt, Vertex, Sabers[H]);
+		Hilts[H] = AddMesh(MakeHilt(FLinearColor::White), Vertex, Sabers[H]);
 		// A strip that turns to face the player, with room for its glow.
 		const double Pad = 13 * SaberRadius * 100, Long = SaberLength * 100;
 		FJiggaMesh Strip;
 		Strip.Points = { FVector(-Pad, -Pad, 0), FVector(-Pad, Pad, 0), FVector(Long + Pad, Pad, 0), FVector(Long + Pad, -Pad, 0) };
 		Strip.UVs = { FVector2D(0, 0), FVector2D(1, 0), FVector2D(1, 1), FVector2D(0, 1) };
 		Strip.Triangles = { 0, 1, 2, 0, 2, 3 };
-		BeamSkins[H] = Tinted(TEXT("M_Beam"), Tint[H]);
+		BeamSkins[H] = Tinted(TEXT("M_Beam"), FLinearColor::White);
 		Beams[H] = AddMesh(Strip, BeamSkins[H], Sabers[H]);
 		Beams[H]->SetTranslucentSortPriority(4);
 
@@ -211,10 +245,11 @@ void AJiggaPawn::BeginPlay()
 		Lasers[H] = AddMesh(Ray, FlatSkins[H]);
 		Lasers[H]->SetVisibility(false);
 	}
-	const FJiggaMesh Arrow = FJiggaMesh::Arrow(), Dot = FJiggaMesh::Dot();
+	PaintSabers();
+	const FJiggaMesh Mark = FJiggaMesh::Mark();
 	for (int32 I = 0; I < 28; I++)
 	{
-		FCube Cube{ AddMesh(Block, CubeSkins[0]), AddMesh(Halo, GlowSkins[0]), AddMesh(Arrow, FlatSkins[2]), AddMesh(Dot, FlatSkins[2]) };
+		FCube Cube{ AddMesh(Block, CubeSkins[0]), AddMesh(Halo, GlowSkins[0]), AddMesh(Mark, ArrowSkins[0]), AddMesh(Mark, DotSkins[0]) };
 		for (UProceduralMeshComponent* Part : { Cube.Block, Cube.Glow, Cube.Arrow, Cube.Dot }) Part->SetVisibility(false);
 		Cube.Arrow->SetTranslucentSortPriority(2);
 		Cube.Dot->SetTranslucentSortPriority(2);
@@ -278,6 +313,10 @@ void AJiggaPawn::BeginPlay()
 	ConsoleCard = AddPanel(ConsolePanel, ConsolePixels, 1.5, -.82, 1.35);
 	ConsoleCard->SetWorldRotation(FRotationMatrix::MakeFromXZ(FVector(-1.35, 0, .82), FVector::UpVector).ToQuat());
 	ConsoleCard->SetVisibility(false);
+#if !UE_BUILD_SHIPPING
+	// For pictures of the game without its panels, such as the icon.
+	if (FParse::Param(FCommandLine::Get(), TEXT("JiggaPoster"))) for (UWidgetComponent* Each : { MenuCard.Get(), HudCard.Get(), LyricCard.Get() }) Each->SetHiddenInGame(true);
+#endif
 
 	Music = FJiggaSource::Open();
 	Home();
@@ -338,6 +377,56 @@ void AJiggaPawn::EndPlay(const EEndPlayReason::Type Reason)
 	Super::EndPlay(Reason);
 }
 
+/** Rebuild everything around the player as another world. */
+void AJiggaPawn::Travel(int32 To)
+{
+	if (To == Place) return;
+	Place = To;
+	const TCHAR* Backdrop[3] = { TEXT("M_Sky"), TEXT("M_Track"), TEXT("M_Scene") };
+	for (int32 I = 0; I < 3; I++) Arena[I] = UMaterialInstanceDynamic::Create(Material(*(Backdrop[I] + (To ? FString::FromInt(To) : FString()))), this);
+	for (int32 I = 0; I < 2; I++) Ground[I]->SetMaterial(0, Arena[I]);
+	Ground[2]->ClearAllMeshSections();
+	const FJiggaMesh Horizon = FJiggaMesh::Scenery(To);
+	Horizon.Apply(Ground[2], Arena[2]);
+	const FJiggaMesh Stretch = FJiggaMesh::Roadside(To);
+	for (auto& Each : Roadside) { Each->ClearAllMeshSections(); Stretch.Apply(Each, Arena[2]); }
+	UE_LOG(LogJigga, Display, TEXT("World: %s, %d triangles far away and %d in each of %d stretches"), Worlds[To], Horizon.Triangles.Num() / 3, Stretch.Triangles.Num() / 3, int32(UE_ARRAY_COUNT(Roadside)));
+}
+
+/** Somewhere new for each song, unless the player chose a place to stay. */
+void AJiggaPawn::TravelOn()
+{
+	Travel(World ? World - 1 : (Place + 1 + FMath::RandHelper(UE_ARRAY_COUNT(Worlds) - 1)) % UE_ARRAY_COUNT(Worlds));
+}
+
+void AJiggaPawn::PaintSabers()
+{
+	for (int32 H = 0; H < 2; H++)
+	{
+		const FDye& Dye = Dyes[Dyed[H]];
+		Neon[H] = Dye.Bright;
+		BladeTint[H] = Dye.Tint;
+		CubeSkins[H]->SetVectorParameterValue(TEXT("Rich"), Dye.Rich);
+		for (UMaterialInstanceDynamic* Each : { CubeSkins[H].Get(), ArrowSkins[H].Get(), DotSkins[H].Get(), BeamSkins[H].Get() }) Each->SetVectorParameterValue(TEXT("Tint"), Dye.Tint);
+		GlowSkins[H]->SetVectorParameterValue(TEXT("Tint"), Dye.Tint * 1.7f);
+		FlatSkins[H]->SetVectorParameterValue(TEXT("Tint"), Dye.Tint);
+		Hilts[H]->ClearAllMeshSections();
+		MakeHilt(Dye.Tint).Apply(Hilts[H], Material(TEXT("M_Vertex")));
+	}
+}
+
+/** Another color for one hand, which the other doesn't have. */
+void AJiggaPawn::DyeSaber(int32 H)
+{
+	constexpr int32 Count = UE_ARRAY_COUNT(Dyes);
+	Dyed[H] = (Dyed[H] + 1) % Count;
+	if (Dyed[H] == Dyed[1 - H]) Dyed[H] = (Dyed[H] + 1) % Count;
+	PaintSabers();
+}
+
+const TCHAR* AJiggaPawn::DyeName(int32 H) const { return Dyes[Dyed[H]].Name; }
+const TCHAR* AJiggaPawn::WorldName() const { return World ? Worlds[World - 1] : TEXT("Random"); }
+
 void AJiggaPawn::LoadPrefs()
 {
 	auto Int = [](const TCHAR* Key, int32& Value) { GConfig->GetInt(Prefs, Key, Value, GGameUserSettingsIni); };
@@ -346,6 +435,19 @@ void AJiggaPawn::LoadPrefs()
 	Int(TEXT("Setup"), Setup);
 	Level = FMath::Clamp(Level, 0, 2);
 	Setup = FMath::Clamp(Setup, 0, 2);
+	Int(TEXT("World"), World);
+	Int(TEXT("LeftColor"), Dyed[0]);
+	Int(TEXT("RightColor"), Dyed[1]);
+	Int(TEXT("SortBy"), SortBy);
+	SortBy = FMath::Clamp(SortBy, 0, 4);
+#if !UE_BUILD_SHIPPING
+	FParse::Value(FCommandLine::Get(), TEXT("JiggaWorld="), World);
+	FParse::Value(FCommandLine::Get(), TEXT("JiggaLeft="), Dyed[0]);
+	FParse::Value(FCommandLine::Get(), TEXT("JiggaRight="), Dyed[1]);
+#endif
+	World = FMath::Clamp(World, 0, int32(UE_ARRAY_COUNT(Worlds)));
+	for (int32& Each : Dyed) Each = FMath::Clamp(Each, 0, int32(UE_ARRAY_COUNT(Dyes)) - 1);
+	if (Dyed[0] == Dyed[1]) { Dyed[0] = 0; Dyed[1] = 1; }
 	for (int32 I = 0; I < 3; I++) Int(*FString::Printf(TEXT("Modifiers%d"), I), Changes[I]);
 	Int(TEXT("WordModel"), Models.Words);
 	Int(TEXT("VoiceModel"), Models.Voice);
@@ -369,6 +471,10 @@ void AJiggaPawn::SavePrefs()
 {
 	GConfig->SetInt(Prefs, TEXT("Difficulty"), Level, GGameUserSettingsIni);
 	GConfig->SetInt(Prefs, TEXT("Setup"), Setup, GGameUserSettingsIni);
+	GConfig->SetInt(Prefs, TEXT("World"), World, GGameUserSettingsIni);
+	GConfig->SetInt(Prefs, TEXT("LeftColor"), Dyed[0], GGameUserSettingsIni);
+	GConfig->SetInt(Prefs, TEXT("RightColor"), Dyed[1], GGameUserSettingsIni);
+	GConfig->SetInt(Prefs, TEXT("SortBy"), SortBy, GGameUserSettingsIni);
 	for (int32 I = 0; I < 3; I++) GConfig->SetInt(Prefs, *FString::Printf(TEXT("Modifiers%d"), I), Changes[I], GGameUserSettingsIni);
 	GConfig->SetInt(Prefs, TEXT("WordModel"), Models.Words, GGameUserSettingsIni);
 	GConfig->SetInt(Prefs, TEXT("VoiceModel"), Models.Voice, GGameUserSettingsIni);
@@ -481,6 +587,7 @@ void AJiggaPawn::PrepareLevel()
 {
 	if (Mode != EMode::Menu || bSearching || !Songs.Contains(Selected)) return;
 	bDeleting = bSettings = false;
+	TravelOn();
 	Audio->Preview();
 	Message.Empty();
 	DropTrack();
@@ -591,6 +698,7 @@ void AJiggaPawn::Start()
 		int32 Bleeps = 0;
 		for (const jigga::Note& N : Game->Notes) Bleeps = FMath::Max(Bleeps, N.Bleep);
 		UE_LOG(LogJigga, Display, TEXT("Bleeps: %d, from %d known swears"), Bleeps, int32(Options.Swears.size()));
+		UE_LOG(LogJigga, Display, TEXT("Biggest moment at %.1f s"), Game->Peak);
 	}
 	PlayCount++;
 	bTuning = bTuneDirty = bTuneChanged = false;
@@ -601,6 +709,7 @@ void AJiggaPawn::Start()
 	FMemory::Memzero(Spectrum);
 	Beat = 0;
 	Lost = 0;
+	for (int32 H = 0; H < 2; H++) Sight[H] = {};
 	PausedAt = 0;
 	ResetEffects();
 	Audio->Cue(TEXT("Play"), .55f);
@@ -640,9 +749,13 @@ void AJiggaPawn::Finish()
 	const bool bCounts = !Game->bFailed && !IsPractice();
 	bNewBest = bCounts && Game->Score > Previous;
 	Best = bCounts ? FMath::Max(Previous, Game->Score) : Previous;
-	Audio->Cue(Game->bFailed ? TEXT("Failed") : bNewBest ? TEXT("Best") : TEXT("Finish"), .7f);
+	Audio->Tune(Game->bFailed ? TEXT("Lose") : bNewBest ? TEXT("Record") : TEXT("Win"), .85f);
+	for (int32 H = 0; H < 2; H++)
+		UE_LOG(LogJigga, Display, TEXT("%s controller: out of view %.1f s in %d spells, longest %.2f s, worked out from the elbow for %.1f s, moved up to %.2f m on return, %d of %d misses just then"), H ? TEXT("Right") : TEXT("Left"),
+			Sight[H].Out, Sight[H].Spells, Sight[H].Longest, Sight[H].Guessed, Sight[H].Jump, Sight[H].Missed, Sight[H].Misses);
 	GConfig->SetInt(Prefs, *BestKey(), Best, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
+	UE_LOG(LogJigga, Display, TEXT("Hits land %+.0f ms from the beat on average"), Game->Hits ? 1000 * Game->Late / Game->Hits : 0.);
 	UE_LOG(LogJigga, Display, TEXT("%s: score %d, %d hits, %d misses, %d perfect, average cut %d, %d bombs and %d walls hit, %d trails held, %d let go, energy %.2f, most lights %d"), Game->bFailed ? TEXT("Out of energy") : TEXT("Finished"),
 		Game->Score, Game->Hits, Game->Misses, Game->Perfect, Game->AverageCut(), Game->BombsHit, Game->WallsHit, Game->TrailsHeld, Game->TrailsLost, Game->Energy, MostLights);
 	UE_LOG(LogJigga, Display, TEXT("Bleeps hit %d, lost %d"), Game->BleepsHit, Game->BleepsLost);
@@ -656,7 +769,15 @@ void AJiggaPawn::Home()
 	Mode = EMode::Menu;
 	FirstSong = 0;
 	RefreshLibrary();
-	if (Songs.Num()) Select(Songs[0]);
+	if (Songs.Num())
+	{
+		// Stay on the last song, wherever the chosen order puts it.
+		FString Last;
+		GConfig->GetString(TEXT("Jigga"), TEXT("LastPlayed"), Last, GGameUserSettingsIni);
+		const int32 At = SortBy ? FMath::Max(0, Songs.Find(Last)) : 0;
+		FirstSong = FMath::Clamp(At - 2, 0, FMath::Max(0, Songs.Num() - 6));
+		Select(Songs[At]);
+	}
 	else { Audio->Preview(); Selected.Empty(); Message = TEXT("Search for a song to get started"); }
 }
 
@@ -719,6 +840,66 @@ void AJiggaPawn::ReadInput(float Dt)
 	bBackButton = bPressed[BackButton];
 }
 
+/**
+ * Where a hand is, even just after the cameras lose sight of it. The controller
+ * still feels itself turning, so follow that and keep the hand where it was beside the player.
+ */
+void AJiggaPawn::FindHand(int32 H, FVector& Hand, FQuat& Turn)
+{
+	constexpr float Guessing = 3, Frozen = 0.5f; // Seconds with and without its rotation
+	const FVector Eye = Camera->GetComponentLocation();
+	const bool bSeen = Grips[H]->IsTracked() && Aims[H]->IsTracked();
+	const bool bView = bSeen && Grips[H]->CurrentTrackingStatus == ETrackingStatus::Tracked;
+	if (bSeen)
+	{
+		Hand = Grips[H]->GetComponentLocation();
+		Turn = Aims[H]->GetComponentQuat();
+		if (Away[H] > 0.1f) UE_LOG(LogJigga, Display, TEXT("%s controller back after %.2f s"), H ? TEXT("Right") : TEXT("Left"), Away[H]);
+		Away[H] = 0;
+		bTracked[H] = bKnown[H] = true;
+	}
+	else
+	{
+		bool bTurning = false;
+		Hand = Eye + HandFrom[H];
+		Turn = Turned[H];
+		const FName Source = Aims[H]->GetTrackingMotionSource();
+		for (IMotionController* Each : IModularFeatures::Get().GetModularFeatureImplementations<IMotionController>(IMotionController::GetModularFeatureName()))
+		{
+			FRotator Rotation = FRotator::ZeroRotator;
+			FVector Ignored;
+			// This version answers with whatever is known, and no rotation at all is exactly zero.
+			if (!Each || !Each->GetControllerOrientationAndPosition(0, Source, Rotation, Ignored, 100) || Rotation.IsZero()) continue;
+			Turn = Origin->GetComponentQuat() * Rotation.Quaternion();
+			bTurning = true;
+			break;
+		}
+		Away[H] += GetWorld()->GetDeltaSeconds();
+		bTracked[H] = bKnown[H] && Mode == EMode::Playing && Away[H] < (bTurning ? Guessing : Frozen);
+	}
+	// The cameras can't see hands that are low or far to the side. The gyroscope still can.
+	if (bSeen) HandFrom[H] = Hand - Eye;
+	const jigga::Vec Ahead = FromWorld(Turn.GetForwardVector() * 100);
+	const float Dt = GetWorld()->GetDeltaSeconds();
+	Hand = ToWorld(Arms[H].Find(FromWorld(Eye), FromWorld(Hand), Ahead, bView, Dt));
+	bSwept[H] = Arms[H].Jump < .8;
+	if (Mode == EMode::Playing && Game)
+	{
+		FView& Each = Sight[H];
+		if (!bView)
+		{
+			Each.Out += Dt;
+			Each.Spells += bInView[H];
+			Each.Longest = FMath::Max(Each.Longest, float(Arms[H].Unseen));
+			Each.Last = SongTime();
+			if (Arms[H].Guess > .5) Each.Guessed += Dt;
+		}
+		Each.Jump = FMath::Max(Each.Jump, float(Arms[H].Jump));
+	}
+	bInView[H] = bView;
+	Turned[H] = Turn;
+}
+
 void AJiggaPawn::PoseSabers()
 {
 	const FVector Eye = Camera->GetComponentLocation();
@@ -727,15 +908,21 @@ void AJiggaPawn::PoseSabers()
 	{
 		if (!bDemo)
 		{
-			bTracked[H] = Grips[H]->IsTracked() && Aims[H]->IsTracked();
-			const FVector Along = Aims[H]->GetComponentQuat().RotateVector(Lean);
-			const FVector Base = Grips[H]->GetComponentLocation() + Along * 10;
-			Blades[H] = { jigga::Hand(H), FromWorld(Base), FromWorld(Base + Along * SaberLength * 100) };
+			FVector Hand;
+			FQuat Turn;
+			FindHand(H, Hand, Turn);
+			const FVector Along = Turn.RotateVector(Lean);
+			const FVector Base = Hand + Along * 10;
+			Blades[H] = { jigga::Hand(H), FromWorld(Base), FromWorld(Base + Along * SaberLength * 100), Arms[H].Loose };
+			const float Dt = GetWorld()->GetDeltaSeconds();
+			if (Dt > 0) HandSpeed[H] = FVector::Dist(Hand, LastHand[H]) / 100 / Dt;
+			LastHand[H] = Hand;
 			// Attached to the grip, the saber also gets the headset's last-moment pose update.
 			Sabers[H]->SetWorldLocationAndRotation(Base, Along.ToOrientationQuat());
 		}
 		else
 		{
+			bSwept[H] = true;
 			const FVector Base = ToWorld(Blades[H].Base), Tip = ToWorld(Blades[H].Tip);
 			Sabers[H]->SetWorldLocationAndRotation(Base, (Tip - Base).ToOrientationQuat());
 		}
@@ -857,7 +1044,9 @@ void AJiggaPawn::PressButtons(float Dt)
 	struct FStep { EMode Wanted; EButton Button; const TCHAR* Label; float Wait = 1.2f; };
 	const FStep Steps[] = {
 		// Turn everything on that the models can do.
-		{ EMode::Menu, RightTrigger, TEXT("Settings"), 3 }, { EMode::Menu, RightTrigger, TEXT("Models") }, { EMode::Menu, RightTrigger, TEXT("Lyrics") },
+		{ EMode::Menu, RightTrigger, TEXT("Settings"), 3 }, { EMode::Menu, RightTrigger, TEXT("Look") }, { EMode::Menu, RightTrigger, TEXT("World") }, { EMode::Menu, LeftTrigger, TEXT("Left saber") },
+		{ EMode::Menu, RightTrigger, TEXT("Right saber") }, { EMode::Menu, RightTrigger, TEXT("Sound") },
+		{ EMode::Menu, RightTrigger, TEXT("Models") }, { EMode::Menu, RightTrigger, TEXT("Lyrics") },
 		{ EMode::Menu, LeftTrigger, TEXT("Swear words") }, { EMode::Menu, RightTrigger, TEXT("Karaoke") }, { EMode::Menu, RightTrigger, TEXT("Word model") },
 		{ EMode::Menu, RightTrigger, TEXT("Sound") }, { EMode::Menu, RightTrigger, TEXT("Models") }, { EMode::Menu, RightTrigger, TEXT("Done") },
 		{ EMode::Menu, RightTrigger, TEXT("DIFFICULTY") }, { EMode::Menu, LeftTrigger, TEXT("DIFFICULTY") }, { EMode::Menu, RightTrigger, TEXT("DIFFICULTY") },
@@ -970,7 +1159,7 @@ void AJiggaPawn::PressButtons(float Dt)
 
 void AJiggaPawn::Demo(double Time)
 {
-	if (Mode == EMode::Menu && Message.IsEmpty() && DemoAge > 4 && !bButtonTest && !bSearching && !bSettings && !FParse::Param(FCommandLine::Get(), TEXT("JiggaOrbit"))) PrepareLevel();
+	if (Mode == EMode::Menu && Message.IsEmpty() && DemoAge > 4 && !bButtonTest && !bSearching && !bSettings && !bBrowsing && !FParse::Param(FCommandLine::Get(), TEXT("JiggaOrbit"))) PrepareLevel();
 	if (Mode == EMode::Loading && Track && DemoAge > 7 && !bButtonTest && !bStartWhenReady)
 	{
 		FParse::Value(*DemoOptions, TEXT("JiggaStart="), PracticeStart);
@@ -983,6 +1172,9 @@ void AJiggaPawn::Demo(double Time)
 	{
 		Blades[H] = jigga::PlayWell(Game->Notes, jigga::Hand(H), Time);
 		bTracked[H] = true;
+		// -JiggaStray holds the saber beside each ribbon instead of on it.
+		if (FParse::Param(FCommandLine::Get(), TEXT("JiggaStray")))
+			for (const jigga::Game::Trail& Each : Game->Trails) if (Each.Note.Side == H) { Blades[H].Base.X += H ? .45 : -.45; Blades[H].Tip.X += H ? .45 : -.45; }
 	}
 #if !UE_BUILD_SHIPPING && !PLATFORM_ANDROID
 	// Pictures of the first censored word on its way, and just after.
@@ -1009,6 +1201,7 @@ void AJiggaPawn::Tick(float Dt)
 	Super::Tick(Dt);
 	DemoAge += Dt;
 	Audio->Tick();
+	if (Mode != EMode::Results) Audio->EndTune();
 	if (!bCentered) Recenter();
 	ReadInput(Dt);
 	if (Pending.IsValid() && Pending.IsReady())
@@ -1065,6 +1258,7 @@ void AJiggaPawn::Tick(float Dt)
 	PointAtConsole();
 	if (bButtonTest) PressButtons(Dt);
 	ScrollLibrary(Dt);
+	LearnGenres();
 
 	if (Mode == EMode::Playing)
 	{
@@ -1094,6 +1288,7 @@ void AJiggaPawn::Tick(float Dt)
 			Audio->SetClicks({});
 			Mode = EMode::Loading;
 		}
+		else if (bBackButton && bBrowsing) OpenBrowser(false);
 		else if (bBackButton && bDeleting) bDeleting = false;
 		else if (bBackButton && bSettings) bSettings = false;
 		else if (bPauseButton && Mode == EMode::Paused) Resume();
@@ -1116,37 +1311,74 @@ void AJiggaPawn::Tick(float Dt)
 		const auto& Beats = Current().Beat.Beats;
 		while (Beat + 1 < int32(Beats.size()) && Beats[Beat + 1] <= Time) Beat++;
 		std::vector<jigga::Blade> Swings;
-		for (int32 H = 0; H < 2; H++) if (bTracked[H]) Swings.push_back(Blades[H]);
+		for (int32 H = 0; H < 2; H++) if (bTracked[H] && bSwept[H]) Swings.push_back(Blades[H]);
 		// Without a headset or a demo there is no head to hit a wall with.
 		const jigga::Vec Head = FromWorld(Camera->GetComponentLocation());
-		for (const jigga::Event& Event : Game->Update(Time, Swings, &Head)) React(Event, Time);
+		// Remember how close each saber came to its next block, to explain a miss in the log.
+		for (int32 H = 0; H < 2; H++)
+			for (const jigga::Note& N : Game->Visible)
+			{
+				if (N.Side != H || N.Time < Time - .16) continue;
+				if (N.Time > Time + .16) break;
+				if (NearId[H] != N.Id) { NearId[H] = N.Id; NearBy[H] = 9; }
+				NearBy[H] = FMath::Min(NearBy[H], float(jigga::Distance(Blades[H], { N.Position.X, N.Position.Y, jigga::HitZ })));
+				break;
+			}
+		for (const jigga::Event& Event : Game->Update(Time, Swings, &Head))
+		{
+			if (Event.Kind == jigga::Event::Block && !Event.bHit)
+			{
+				FView& Each = Sight[Event.Note.Side];
+				Each.Misses++;
+				Each.Missed += Time - Each.Last < .45;
+				const FVector Hand = LastHand[Event.Note.Side] - Camera->GetComponentLocation();
+				UE_LOG(LogJigga, Display, TEXT("Missed at %.2f: %s, cut %d, at %.2f %.2f. The blade came within %.2f m, %s; hand at %.2f %.2f %.2f, moving %.1f m/s, blade touched it at %.1f m/s, %.0f degrees off"), Event.Note.Time, Event.Note.Side ? TEXT("right") : TEXT("left"),
+					Event.Note.Cut, Event.Note.Position.X, Event.Note.Position.Y, Event.Note.Id == NearId[Event.Note.Side] ? NearBy[Event.Note.Side] : 9.f, Event.Note.bWrongWay ? TEXT("the wrong way") : Event.Note.Touched > 0 ? TEXT("too gently") : TEXT("no cut"), Hand.Y / 100, Hand.Z / 100, -Hand.X / 100, HandSpeed[Event.Note.Side], Event.Note.Touched, Event.Note.Turned);
+			}
+			if (Event.Kind == jigga::Event::Trail) UE_LOG(LogJigga, Display, TEXT("Ribbon %s, %.2f m away on average"), Event.bHit ? TEXT("held") : TEXT("let go"), Event.Delta);
+			React(Event, Time);
+		}
 		if (Game->bFinished) Finish();
 	}
 	for (int32 H = 0; H < 2; H++)
 	{
 		LastBlades[H] = Blades[H];
-		if (Buzz[H] > 0 && (Buzz[H] -= Dt) <= 0)
-			if (APlayerController* Player = Cast<APlayerController>(GetController()))
-				Player->SetHapticsByValue(0, 0, H ? EControllerHand::Right : EControllerHand::Left);
 	}
 
 	ShowCubes(Time);
 	DrawEffects(Time, Dt);
+	SendRumble(Dt);
 	for (FBurst& Each : Bursts)
 	{
 		if (Each.Age > 0.33f) continue;
 		Each.Age += Dt;
 		for (FShard& Shard : Each.Shards)
 		{
-			Shard.Mesh->SetVisibility(Each.Age <= 0.33f);
+			const float Life = Shard.Spin ? .24f : .33f; // The halves clear the view for the next block
+			Shard.Mesh->SetVisibility(Each.Age <= Life);
 			Shard.Mesh->AddWorldOffset(Shard.Velocity * Dt - FVector(0, 0, Each.Age * Dt * 300));
-			Shard.Mesh->SetWorldScale3D(FVector(FMath::Max(0.01f, Shard.Size * (1 - Each.Age / 0.33f))));
+			Shard.Mesh->SetWorldScale3D(FVector(FMath::Max(0.01f, Shard.Size * (1 - Each.Age / Life))));
 			if (Shard.Spin) Shard.Mesh->AddLocalRotation(FRotator(Shard.Spin * Dt, 0, 0));
 		}
 	}
 	const float Pulse = Mode == EMode::Playing ? FMath::Exp(-FMath::Max(0.0, Time - Current().Beat.Beats[Beat]) * 9) : 0;
-	Arena[1]->SetScalarParameterValue(TEXT("Clock"), Mode == EMode::Playing || Mode == EMode::Paused ? Time : GetWorld()->GetTimeSeconds());
-	Arena[1]->SetScalarParameterValue(TEXT("Pulse"), Pulse);
+	for (int32 H = 0; H < 2; H++) CubeSkins[H]->SetScalarParameterValue(TEXT("Pulse"), Pulse);
+	for (int32 H = 0; H < 2; H++) ArrowSkins[H]->SetScalarParameterValue(TEXT("Clock"), FMath::Fmod(Time, 62.831853));
+	for (int32 I = 0; I < 3; I++) Arena[I]->SetScalarParameterValue(TEXT("Clock"), Mode == EMode::Playing || Mode == EMode::Paused ? Time : GetWorld()->GetTimeSeconds());
+	for (int32 I = 0; I < 3; I++) Arena[I]->SetScalarParameterValue(TEXT("Pulse"), Pulse);
+
+	// The world comes toward the player, faster during a streak. It changes speed gently, for comfort.
+	const float Wanted = Mode == EMode::Playing ? 3.4f + 1.3f * Swell + 1.5f * Heat + 2.2f * Blaze + 1.5f * BuildUp : Mode == EMode::Paused ? 0 : .8f;
+	Going = FMath::FInterpTo(Going, Wanted, Dt, Mode == EMode::Paused ? 4 : .8f);
+	Travelled = FMath::Fmod(Travelled + Going * Dt, FJiggaMesh::Stretch);
+	Arena[1]->SetScalarParameterValue(TEXT("Travel"), Travelled);
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Roadside); I++)
+	{
+		// The furthest stretch rises out of the ground as it comes near.
+		const double Off = (I - 1) * FJiggaMesh::Stretch - Travelled, Rise = FMath::Max(.001, 1 - FMath::SmoothStep(46., 74., Off + FJiggaMesh::Stretch / 2));
+		Roadside[I]->SetRelativeLocation(FVector(Off * 100, 0, -152 * (1 - Rise)));
+		Roadside[I]->SetRelativeScale3D(FVector(1, 1, Rise));
+	}
 
 	const bool bPlaying = Mode == EMode::Playing;
 	MenuCard->SetVisibility(!bPlaying);
@@ -1261,6 +1493,13 @@ void AJiggaPawn::Tick(float Dt)
 			ToggleSearch();
 			EditQuery(MenuQuery);
 		}
+		int32 Order = 0;
+		if (Shot < 4 && FParse::Value(FCommandLine::Get(), TEXT("JiggaBrowse="), Order))
+		{
+			if (!bBrowsing && DemoAge > 2) { bSettings = bDeleting = false; OpenBrowser(true); }
+			const int32 Want = (Order + Shot) % 5;
+			if (bBrowsing && SortBy != Want) { SortBy = Want; RefreshLibrary(); }
+		}
 		if (Shot < 4 && DemoAge > At[Shot]) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("shot%d.png"), ++Shot), true, false);
 		if (DemoAge > 16) FPlatformMisc::RequestExit(false);
 	}
@@ -1280,27 +1519,32 @@ void AJiggaPawn::ShowCubes(double Time)
 			double Size = FMath::Min3(1.0, (jigga::Lead - Eta) * 4, 1 + Eta * 6);
 			// A phrase to play from memory shows only a glimpse, far away.
 			if (N.bEcho) Size = FMath::Min(Size, (Eta - 1.45) * 5);
-			const FVector At = ::ToWorld(N.Position.X, N.Position.Y, FMath::Min(N.Position.Z, -0.62));
+			const jigga::Vec Off = jigga::Entry(N, Eta);
+			const FVector At = ::ToWorld(N.Position.X + Off.X, N.Position.Y + Off.Y, FMath::Min(N.Position.Z, -0.62));
 			const FVector Scale(FMath::Max(0.001, jigga::CubeSize * Size));
 			// The halves of a censored word stay square to each other.
-			Cube.Block->SetWorldLocationAndRotation(At, FRotator(0, 0, N.Bleep ? 0 : (N.Side ? -1 : 1) * FMath::RadiansToDegrees(0.18 * FMath::Max(0.0, Eta))));
+			// A diagonal cut tilts the whole block, so blocks turn only slightly on their way in.
+			const FQuat Tilt(FVector::ForwardVector, jigga::IsTilted(N.Cut) ? UE_PI / 4 : 0);
+			const FQuat Turn = FRotator(0, 0, N.Bleep ? 0 : (N.Side ? -1 : 1) * FMath::RadiansToDegrees(0.05 * FMath::Max(0.0, Eta) + .9 * Off.Y)).Quaternion();
+			Cube.Block->SetWorldLocationAndRotation(At, Turn * Tilt);
 			Cube.Block->SetWorldScale3D(Scale);
 			Cube.Block->SetMaterial(0, CubeSkins[N.Side]);
 			Cube.Block->SetVisibility(true);
 			Cube.Glow->SetWorldLocationAndRotation(At, (At - Eye).ToOrientationQuat());
-			Cube.Glow->SetWorldScale3D(Scale);
+			Cube.Glow->SetWorldScale3D(Scale * 1.12);
 			Cube.Glow->SetMaterial(0, GlowSkins[N.Side]);
 			Cube.Glow->SetVisibility(true);
 			const bool bAny = N.Cut == jigga::AnyWay;
 			UProceduralMeshComponent* Mark = bAny ? Cube.Dot : Cube.Arrow;
-			Mark->SetWorldLocationAndRotation(At, Cube.Block->GetComponentQuat() * FQuat(FVector::ForwardVector, FMath::Max(0, N.Cut) * UE_PI / 4));
+			Mark->SetWorldLocationAndRotation(At, Turn * FQuat(FVector::ForwardVector, FMath::Max(0, N.Cut) * UE_PI / 4));
 			Mark->SetWorldScale3D(Scale);
+			Mark->SetMaterial(0, (bAny ? DotSkins : ArrowSkins)[N.Side]);
 			Mark->SetVisibility(true);
 			(bAny ? Cube.Arrow : Cube.Dot)->SetVisibility(false);
 			if (N.Bleep) Mark->SetVisibility(false);
 			if (N.bEcho || Eta > 0.54 || Eta < -0.09 || J == Targets.Num()) continue;
-			TargetSkins[J]->SetVectorParameterValue(TEXT("Tint"), Hex(N.Side ? 0x84faff : 0xffb58a) * FMath::Min(1.0, (0.54 - Eta) * 6));
-			Targets[J]->SetWorldLocation(::ToWorld(N.Position.X, N.Position.Y, jigga::HitZ));
+			TargetSkins[J]->SetVectorParameterValue(TEXT("Tint"), FMath::Lerp(Neon[N.Side], White, .5f) * FMath::Min(1.0, (0.54 - Eta) * 6));
+			Targets[J]->SetWorldLocationAndRotation(::ToWorld(N.Position.X, N.Position.Y, jigga::HitZ), Tilt);
 			Targets[J++]->SetVisibility(true);
 		}
 	for (; I < Cubes.Num(); I++) 
@@ -1321,8 +1565,8 @@ void AJiggaPawn::Burst(const jigga::Note& Note, double Angle)
 		if (I < 2)
 		{
 			Shard.Mesh->SetMaterial(0, CubeSkins[Note.Side]);
-			Shard.Mesh->SetWorldLocationAndRotation(At + Slice.RotateVector(FVector(0, 0, 7.6 * Sign)), Slice);
-			Shard.Velocity = Slice.RotateVector(FVector(62, 0, 160 * Sign));
+			Shard.Mesh->SetWorldLocationAndRotation(At + Slice.RotateVector(FVector(0, 0, 25.5 * jigga::CubeSize * Sign)), Slice);
+			Shard.Velocity = Slice.RotateVector(FVector(90, 0, 230 * Sign));
 			Shard.Spin = Sign * 340;
 		}
 		else
@@ -1692,7 +1936,7 @@ void AJiggaPawn::DrawMenu()
 	for (int32 I = 0; I < Menu.Buttons.Num(); I++) if (Menu.Buttons[I].Area.IsInside(Pointer)) Over = I;
 	const bool bBusy = Mode == EMode::Loading;
 	const auto Stage = LoadStage.load();
-	if (Over != LastOver && Over >= 0) Audio->Cue(TEXT("Hover"), .3f);
+	if (Over != LastOver && Over >= 0) { Audio->Cue(TEXT("Hover"), .3f); Rumble(Pointing, .25f, .03f, 200); }
 	LastOver = Over;
 	const int32 Phase = bBusy && (!Track || SlowPending.IsValid() || !Waiting().IsEmpty()) ? int32(FMath::Fmod(FPlatformTime::Seconds(), 1.0) * 24) : 0;
 	if (Mode == EMode::Tapping)
@@ -1705,8 +1949,9 @@ void AJiggaPawn::DrawMenu()
 	Key += FString::Printf(TEXT("|%d|%d|%d|%d|%d|%d"), Changes[Level], bStartWhenReady, Page, PracticeSpeed, PracticeStart, SlowPending.IsValid());
 	Key += FString::Printf(TEXT("|%d|%d|%d|%d|%d|%lld|%lld|%d|%d|%s|%s"), bSearching, int32(bDeleting) + 2 * bRelearning,
 		SearchPageIndex, Choice, Results.Num(), Received, Total, bWaiting, bDownloading, *SearchText, *SearchError);
-	Key += FString::Printf(TEXT("|%d|%d|%d|%d|%d|%d|%s"), bModelPage, Models.Words, Models.Voice, Models.Swears, Models.bLyrics, Models.bKaraoke, bBusy && Track ? *Waiting() : TEXT(""));
+	Key += FString::Printf(TEXT("|%d|%d|%d|%d|%d|%d|%d|%d|%d|%s"), bModelPage + 2 * bLookPage, World, Dyed[0], Dyed[1], Models.Words, Models.Voice, Models.Swears, Models.bLyrics, Models.bKaraoke, bBusy && Track ? *Waiting() : TEXT(""));
 	Key += Words && bBusy ? FString::Printf(TEXT("|%d|%d"), Words->IsLearning(), !Words->Problem().IsEmpty()) : FString();
+	Key += FString::Printf(TEXT("|%d|%d|%d|%d|%s"), bBrowsing, SortBy, BrowsePage, GroupPage, *Shelved);
 	if (Key == MenuKey) return;
 	MenuKey = Key;
 	FJiggaCanvas& C = Menu;
@@ -1714,7 +1959,7 @@ void AJiggaPawn::DrawMenu()
 	C.Buttons.Reset();
 	C.Strokes.Reset();
 	const double W = MenuPixels.X;
-	C.Logo = bSearching ? nullptr : Nightfall.Get();
+	C.Logo = bSearching || (bBrowsing && !bBusy) ? nullptr : Nightfall.Get();
 	if (Mode == EMode::Paused)
 	{
 		DrawPause();
@@ -1737,8 +1982,10 @@ void AJiggaPawn::DrawMenu()
 	if (!bBusy)
 	{
 		if (!Nightfall && bSettings) C.Text(TEXT("JIGGA"), W / 2, 77, 92, Ice);
-		if (bSettings && bModelPage) DrawModels();
+		if (bSettings && bLookPage) DrawLooks();
+		else if (bSettings && bModelPage) DrawModels();
 		else if (bSettings) DrawSettings();
+		else if (bBrowsing) DrawBrowser();
 		else DrawLibrary();
 	}
 	else DrawModifiers();

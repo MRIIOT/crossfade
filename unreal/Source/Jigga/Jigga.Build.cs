@@ -32,6 +32,7 @@ public class Jigga : ModuleRules
 		if (Target.Platform == UnrealTargetPlatform.Android)
 		{
 			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "JiggaPreview_UPL.xml"));
+			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "JiggaIcon_UPL.xml"));
 			if (bSpleeter) AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "JiggaModels_UPL.xml"));
 			PublicSystemLibraries.AddRange(new string[] { "aaudio", "mediandk" });
 		}

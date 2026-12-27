@@ -8,6 +8,7 @@ class UMaterialInterface;
 /**
  * Every glowing effect, rebuilt each frame into one mesh. Sparks, rings, saber
  * trails and walls together cost the headset a single additive draw.
+ * Cover is how much a quad hides what is behind it.
  * Positions are in centimetres and colours in display RGB.
  */
 class FJiggaLights
@@ -21,7 +22,13 @@ public:
 	/** Move and draw the sparks and rings, then send everything to the screen. */
 	void End(float Dt);
 
-	void Quad(const FVector& A, const FVector& B, const FVector& C, const FVector& D, const FLinearColor& Color, ESoft Soft = Solid);
+	void Quad(const FVector& A, const FVector& B, const FVector& C, const FVector& D, const FLinearColor& Color, ESoft Soft = Solid, float Cover = 0);
+	/** A flat piece with its own color at every corner. */
+	void Sheet(const FVector& A, const FVector& B, const FVector& C, const FVector& D, const FLinearColor& AtA, const FLinearColor& AtB, const FLinearColor& AtC, const FLinearColor& AtD);
+	/** A soft glowing cord, which looks round and even from any side. Unless whole, its far end fades out. */
+	void Tube(TConstArrayView<FVector> Path, float Width, const FLinearColor& Color, bool bWhole);
+	/** A smooth glowing band through these points, turned to face the eyes and fading toward its end. */
+	void Band(TConstArrayView<FVector> Path, float Width, const FLinearColor& Color);
 	/** A glowing line that turns to face the eyes. */
 	void Line(const FVector& A, const FVector& B, float Width, const FLinearColor& Color);
 	void Glow(const FVector& At, float Size, const FLinearColor& Color);
@@ -33,7 +40,7 @@ public:
 private:
 	struct FSpark { FVector At, Velocity; FLinearColor Color; float Age = 1, Life = 0, Width = 1, Fall = 0; };
 	struct FRing { FVector At, Across, Up; FLinearColor Color; float Speed = 0, Age = 1, Life = 0, Width = 0; };
-	static constexpr int32 Most = 1000;
+	static constexpr int32 Most = 1600;
 
 	UProceduralMeshComponent* Mesh = nullptr;
 	FVector Eye = FVector::ZeroVector;

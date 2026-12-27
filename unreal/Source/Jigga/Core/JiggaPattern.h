@@ -24,7 +24,12 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 // Four beats each. Energy 1 is the average of the song.
 struct Bar { double Time, End, Energy; };
 std::vector<Bar> SongBars(const Options& Setup, const std::vector<double>& Grid);
+// How the song's energy rises and falls, from -1 at its calmest to 1.
+struct Pacing { std::vector<std::pair<double, double>> Points; double At(double Time) const; };
+Pacing SongPacing(const Options& Setup, const std::vector<double>& Grid);
 std::vector<Drop> FindDrops(const Options& Setup, const std::vector<double>& Grid);
+// When the song's biggest part begins, or -1 if it hardly changes.
+double FindPeak(const Options& Setup, const std::vector<double>& Grid);
 
 // Which of every four beats, counted from the fifth, opens a bar.
 int FirstBeat(const Options& Setup, const std::vector<double>& Grid);

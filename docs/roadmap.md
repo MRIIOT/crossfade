@@ -20,6 +20,11 @@ each change. "Tested" means checked on a PC, unless it says headset.
 | Swear filter | Tested | Cuts the voice or mutes. Misses some words |
 | Karaoke | Tested | Spleeter takes the singer out |
 | Tuning desk | Tested on PC | B opens six knobs over a running song. Each song keeps its own |
+| Worlds | Tested on PC | Nightfall, Neon City, Aurora, Deep Reef and Sky Temple. A new one for each song, or one the player picks |
+| Saber colors | Tested on PC | A color for each saber and its blocks |
+| All songs | Tested on PC | Sort by last played, added, title, artist or genre, and browse by artist or genre |
+| Ribbons | Tested on PC | Trails run from one block to the saber's next one |
+| Drum patterns | Tested on PC | Blocks follow the song's own drums and its singing, and both sabers take the heaviest beats |
 | Tap the beat | Tested | 16 taps correct a song's beat, and are remembered |
 | Bleeps | Tested | Both sabers slash each hidden swear word. At least 4 s apart, with nothing else around them |
 | Relearn | Tested | Clears a song's words, clean copy, beat and taps, then learns them again |
@@ -31,6 +36,7 @@ each change. "Tested" means checked on a PC, unless it says headset.
 - Sound levels against the music
 - Following a trail with a real arm
 - How karaoke and cut words sound
+- Frame rate in each world, and swinging the bigger, wider blocks
 - Tapping the beat by hand, on a song that feels off
 
 ## Ideas
@@ -39,6 +45,5 @@ each change. "Tested" means checked on a PC, unless it says headset.
 - One miss ends it
 - Blocks that land on sung words
 - Listening again after the filter, to catch words it missed
-- An arena that changes with each song
 - Drums that drop out when you miss
 - Songs sent from a PC over Wi-Fi

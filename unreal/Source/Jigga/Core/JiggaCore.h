@@ -2,6 +2,7 @@
 // can check it without Unreal.
 #pragma once
 
+#include <algorithm>
 #include <functional>
 #include <optional>
 #include <string>
@@ -9,8 +10,9 @@
 
 namespace jigga
 {
-constexpr double CubeSize = 0.30;
+constexpr double CubeSize = 0.36;
 constexpr double HitZ = -0.85;
+constexpr double SpeedRange = 0.14; // How far the music moves the blocks' speed
 constexpr double Lead = 2;
 constexpr double Window = 0.16;
 constexpr double BleepClear = 0.55; // Seconds without anything else around a censored word
@@ -18,8 +20,9 @@ constexpr double BleepEvery = 4;
 
 // How suddenly the music, its kicks and its snares get louder in each frame.
 constexpr int SoundRate = 200;
-// Level is how loud it is overall.
-struct Sounds { std::vector<float> Flux, Kick, Snare, Level; };
+// Level is how loud it is overall. Voice is zero except where a syllable of the
+// singing begins, or a note of whatever carries the tune. An average one is 1.
+struct Sounds { std::vector<float> Flux, Kick, Snare, Level, Voice; };
 
 struct Tempo
 {
@@ -94,21 +97,50 @@ struct Vec { double X = 0, Y = 0, Z = 0; };
 constexpr int AnyWay = -1;
 struct Note { int Id; double Time; Hand Side; Vec Position; int Cut = AnyWay; double Speed = 4; bool bWrongWay = false;
 	int Flow = AnyWay;           // Which way a good player goes, arrow or not
-	double Hold = 0; Vec End;    // Seconds to follow its trail, and where that ends
+	double Hold = 0; Vec End;    // Seconds to follow its trail, and the block where that ends
+	int EndFlow = AnyWay;        // Which way that block is cut
+	double SwayX = 0, SwayY = 0; // How far its path swings to the side and up, and back
 	bool bCall = false, bEcho = false; // A phrase to remember, and its hidden repeat
 	int Bleep = 0;               // Blocks sharing a number are one censored word
+	double Touched = 0, Turned = 0; // The fastest a blade touched it, and how far from the arrow a wrong swing was
 };
 Vec Direction(int Cut);
-struct Blade { Hand Side; Vec Base, Tip; };
+// Blocks with a diagonal arrow stand on a corner.
+inline bool IsTilted(int Cut) { return Cut >= 0 && Cut % 2; }
+// Loose is how far, in metres, the headset may be wrong about where it is.
+struct Blade { Hand Side; Vec Base, Tip; double Loose = 0; };
 
 // Side is -1 to block the left half, 1 the right half or 0 for above.
-struct Wall { double From, To; int Side; };
+struct Wall { double From, To; int Side; double Speed = 4; };
+// How near its path a saber has to be to feel it at all, and to feel all of it.
+constexpr double TrailReach = 0.42, TrailCore = 0.06, TrailShare = 0.3;
+// Seconds that a ribbon carries on past the cutting distance, beside the player.
+constexpr double TrailPast = 0.12;
+// A trail counts between the swings through its two blocks.
+constexpr double TrailStart = 0.25, TrailStop = 0.3;
 constexpr double WallEdge = 0.06, WallBottom = -0.18, HeadSize = 0.08;
 struct Bomb { int Id; double Time; Vec Position; double Speed = 4; };
 constexpr double BombSize = 0.12;
 // The build-up starts at From, and lands at Time.
 struct Drop { double From, Time, To; };
-struct Chart { std::vector<Note> Notes; std::vector<Wall> Walls; std::vector<Bomb> Bombs; std::vector<Drop> Drops; };
+// Where the middle of the blocks is over time, so the player moves with the song.
+struct Way { std::vector<std::pair<double, double>> Points; double At(double Time) const; };
+// Where a block still is from its place, as it swoops in from the side or from above.
+// Once there it comes straight on, at the height where it is cut.
+constexpr double Arrival = 0.5;
+inline Vec Entry(const Note& N, double Eta)
+{
+	const double Left = std::clamp(1 - (Lead - Eta) / Arrival, 0.0, 1.0), Off = Left * Left * Left, Out = N.Side == Right ? 1 : -1;
+	switch ((N.Id >= 0 ? N.Id / 2 : 0) % 3)
+	{
+	case 0: return { Out * 3.4 * Off, 0.9 * Off, 0 };
+	case 1: return { Out * 1.2 * Off, 3.0 * Off, 0 };
+	default: return { Out * 2.6 * Off, 2.2 * Off, 0 };
+	}
+}
+struct Chart { Way Middle; std::vector<Note> Notes; std::vector<Wall> Walls; std::vector<Bomb> Bombs; std::vector<Drop> Drops; std::vector<double> Bars;
+	// How loud and busy the song is over time, from 0 at its calmest to 1, and when its biggest moment begins. Below zero, it has none.
+	Way Mood; double Peak = -1; };
 
 Chart MakeLevel(const Options& Setup);
 // How far the music at each time stands out from what is around it. A usual moment is 1.
@@ -116,6 +148,9 @@ std::vector<double> Clearness(const Sounds& Heard, const std::vector<double>& Ti
 std::vector<Note> MakeChart(const Options& Setup);
 // Where a trail crosses the cutting distance.
 Vec Follow(const Note& N, double Time);
+// How much room there is between two blocks that pass at the same distance. Below zero, they touch.
+double Room(const Note& A, const Note& B);
+double FromRibbon(const Note& N, const Blade& B, double Time);
 // Where the head of a player who avoids every wall would be.
 Vec DodgeWell(const std::vector<Wall>& Walls, double Time);
 // Where a player who cuts every block well would hold this saber.
@@ -140,8 +175,8 @@ public:
 	std::vector<Event> Update(double Time, const std::vector<Blade>& Blades, const Vec* Head = nullptr);
 	// Use other blocks from here on, keeping the score and what is about to arrive.
 	void Retune(Chart Made, double From);
-	struct Slash { double Time; Hand Side; double Delta; };
-	std::vector<Slash> Cuts;
+	struct Swipe { double Time; Hand Side; double Delta; };
+	std::vector<Swipe> Cuts;
 	// How late the last couple of dozen cuts were, in seconds. Early is negative.
 	double AverageDelta() const;
 	bool bForgiving = false; // Misses cost nothing while the player is adjusting the song
@@ -150,13 +185,18 @@ public:
 	int Accuracy() const { return Hits + Misses ? int(100.0 * Hits / (Hits + Misses) + 0.5) : 0; }
 	int Multiplier() const { return Combo / 8 >= 3 ? 4 : 1 + Combo / 8; }
 
-	struct Trail { jigga::Note Note; double Held = 0, Paid = 0; bool bOn = false; };
+	struct Trail { jigga::Note Note; double Held = 0, Paid = 0, Grip = 0, Off = 0, Seen = 0; bool bOn = false; }; // Grip fades from 1 to 0 across its reach
 
 	std::vector<Note> Notes, Visible;
 	std::vector<Trail> Trails; // Being followed now
 	std::vector<Wall> Walls;
 	std::vector<Bomb> Bombs;   // Still to come or on the way
 	std::vector<Drop> Drops;
+	Way Middle;
+	std::vector<double> Bars;  // When each one begins
+	Way Mood;                  // How big the world should feel, from 0 to 1
+	double Peak = -1;
+	double Late = 0;           // Seconds after the beat, summed over all hits
 	double Energy = 0.6;
 	int BleepsHit = 0, BleepsLost = 0;
 	int BombsHit = 0, WallsHit = 0, TrailsHeld = 0, TrailsLost = 0;
@@ -165,12 +205,13 @@ public:
 	bool bFinished = false;
 
 private:
-	struct Moment { double Time; Vec Along; };
+	struct Moment { double Time; Vec Along; Blade Held; };
 	double SwingBefore(const Blade& Now) const;
 
 	void Spend(double Amount);
 	// How many blocks of each censored word are left to cut. Below zero, it was missed.
 	std::vector<int> BleepsLeft;
+	int Slipping = 0; // Misses lately. Each hit takes one back
 
 	double Duration;
 	Modifiers Mods;
@@ -182,5 +223,6 @@ private:
 	double Last = -1e300;
 	Blade Previous[2];
 	bool bHasPrevious[2] = {};
+	int Behind[2] = {}; // Blocks in a row that each hand swung at the wrong way
 };
 }
