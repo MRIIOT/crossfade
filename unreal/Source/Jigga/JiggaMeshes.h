@@ -28,10 +28,11 @@ struct FJiggaMesh
 	static FJiggaMesh Bomb();
 	static FJiggaMesh Sky();
 	static FJiggaMesh Floor();
-	static FJiggaMesh Scenery();
+	// World is 0 for Nightfall, 1 for Neon City or 2 for Aurora.
+	static FJiggaMesh Scenery(int32 World);
 	// What stands beside the way. It repeats after this many metres.
 	static constexpr double Stretch = 30;
-	static FJiggaMesh Roadside();
+	static FJiggaMesh Roadside(int32 World);
 };
 
 /** Convert metres (x right, y up, z back) to Unreal's centimetres. */

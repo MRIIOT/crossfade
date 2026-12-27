@@ -171,14 +171,14 @@ FJiggaMesh FJiggaMesh::Floor()
 	return Mesh;
 }
 
-FJiggaMesh FJiggaMesh::Scenery()
+FJiggaMesh FJiggaMesh::Scenery(int32 World)
 {
 	FJiggaMesh Mesh;
 	FRandomStream Random(2389);
 	auto Rand = [&]() { return Random.FRand(); };
 	// The planet lights everything from behind, and the sky fills in from above.
 	const FVector Sun = FVector(1, 0, 0.16).GetSafeNormal();
-	const FLinearColor Warm = Hex(0xff8a52), Haze = Hex(0x7a2f78);
+	const FLinearColor Warm = Hex(World == 2 ? 0x74e8c8 : World ? 0x8a5cc8 : 0xff8a52), Haze = Hex(World == 2 ? 0x1c5570 : World ? 0x3a2360 : 0x7a2f78);
 	auto Face = [&](const FVector& A, const FVector& B, const FVector& C, const FVector& Inside, const FLinearColor& Tint, float Far = 0, float Shine = 1, float Kind = 1)
 	{
 		FVector N = FVector::CrossProduct(B - A, C - A).GetSafeNormal();
@@ -194,13 +194,33 @@ FJiggaMesh FJiggaMesh::Scenery()
 	// Lamps are marked by having no alpha.
 	auto Lamp = [&](const FVector& A, const FVector& B, const FVector& C, const FVector& D, uint32 Color) { FLinearColor L = Hex(Color); L.A = 0; Mesh.Quad(A, B, C, D, L); };
 
+	// A building. Its back can't be seen.
+	auto Building = [&](double X, double Wide, double Height, double Z, double Deep, const FLinearColor& Tint, float Far = 0)
+	{
+		auto At = [&](double Sx, double Y, double Sz) { return ToWorld(X + Sx * Wide / 2, Y, Z + Sz * Deep / 2); };
+		const FVector Inside = ToWorld(X, Height / 2, Z);
+		const double Low = -1.6, High = Low + Height, In = X > 0 ? -1 : 1;
+		auto Side = [&](const FVector& A, const FVector& B, const FVector& C, const FVector& D) { Face(A, B, C, Inside, Tint, Far, .35f, .5f); Face(A, C, D, Inside, Tint, Far, .35f, .5f); };
+		Side(At(-1, Low, 1), At(1, Low, 1), At(1, High, 1), At(-1, High, 1));
+		Side(At(In, Low, 1), At(In, Low, -1), At(In, High, -1), At(In, High, 1));
+		if (High < 4) Side(At(-1, High, 1), At(1, High, 1), At(1, High, -1), At(-1, High, -1));
+	};
+	// The rest of the city, all around.
+	for (int32 I = 0; I < 190 && World == 1; I++)
+	{
+		const double A = (I + Rand()) / 190 * UE_DOUBLE_TWO_PI - UE_DOUBLE_PI, Out = 40 + 36 * Rand(), X = FMath::Sin(A) * Out, Z = -FMath::Cos(A) * Out;
+		if (FMath::Abs(X) < 9) continue;
+		const double Tall = (6 + 20 * Rand() * Rand()) * FMath::Min(1., .45 + FMath::Abs(A));
+		if (Z < 0) Building(X, 4 + 5 * Rand(), Tall, Z, 5, Hex(I % 3 ? 0x141a3c : 0x251a48) * (.8f + .5f * Rand()), .10f + .30f * (Out - 40) / 36);
+	}
+
 	// Three ranges of faceted mountains, all around the player. The further, the hazier.
 	const double Radii[] = { 66, 48, 34 };
-	const uint32 Tints[] = { 0x6d2f7c, 0x47206c, 0x2a1658 };
-	for (int32 I = 0; I < 3; I++)
+	const uint32 Tints[2][3] = { { 0x6d2f7c, 0x47206c, 0x2a1658 }, { 0x3f86a0, 0x2a6684, 0x1a4a68 } };
+	for (int32 I = 0; I < 3 && World != 1; I++)
 	{
 		const int32 N = 150 - I * 22;
-		const FLinearColor Tint = Hex(Tints[I]);
+		const FLinearColor Tint = Hex(Tints[World == 2][I]);
 		const float Far = 0.42f - I * 0.13f;
 		constexpr int32 Tiers = 4;
 		TArray<FVector> Ridge;
@@ -230,7 +250,7 @@ FJiggaMesh FJiggaMesh::Scenery()
 	}
 
 	// Stars, leaving the planet clear.
-	for (int32 I = 0; I < 3600; I++)
+	for (int32 I = 0; I < (World == 1 ? 700 : 3600); I++)
 	{
 		const double A = Rand() * PI * 2 - PI, H = Rand() * 1.53 - 0.3;
 		if (FMath::Cos(A) > 0 && FMath::Sqrt(FMath::Square(FMath::Tan(A)) + FMath::Square(FMath::Tan(H) - 0.106)) < 0.255) continue;
@@ -242,14 +262,14 @@ FJiggaMesh FJiggaMesh::Scenery()
 	return Mesh;
 }
 
-FJiggaMesh FJiggaMesh::Roadside()
+FJiggaMesh FJiggaMesh::Roadside(int32 World)
 {
 	FJiggaMesh Mesh;
 	FRandomStream Random(77);
 	auto Rand = [&]() { return Random.FRand(); };
 	// The planet lights everything from behind, and the sky fills in from above.
 	const FVector Sun = FVector(1, 0, 0.16).GetSafeNormal();
-	const FLinearColor Warm = Hex(0xff8a52), Haze = Hex(0x7a2f78);
+	const FLinearColor Warm = Hex(World == 2 ? 0x74e8c8 : World ? 0x8a5cc8 : 0xff8a52), Haze = Hex(World == 2 ? 0x1c5570 : World ? 0x3a2360 : 0x7a2f78);
 	auto Face = [&](const FVector& A, const FVector& B, const FVector& C, const FVector& Inside, const FLinearColor& Tint, float Far = 0, float Shine = 1, float Kind = 1)
 	{
 		FVector N = FVector::CrossProduct(B - A, C - A).GetSafeNormal();
@@ -272,10 +292,12 @@ FJiggaMesh FJiggaMesh::Roadside()
 		const FVector2D Shape[8] = { { -1, -.5 }, { -.6, -1 }, { .6, -1 }, { 1, -.5 }, { 1, .5 }, { .6, 1 }, { -.6, 1 }, { -1, .5 } };
 		auto At = [&](const FVector& Middle, int32 I, double Scale) { return Middle + (Side * Shape[I % 8].X * Wide + FVector::ForwardVector * Shape[I % 8].Y * Deep) * (50 * Scale); };
 		const FVector Inside = (From + To) / 2;
+		// Ice, not metal.
+		const float Kind = World == 2 ? .5f : 1, Shine = World == 2 ? .6f : 1;
 		for (int32 I = 0; I < 8; I++)
 		{
-			Face(At(From, I, 1), At(From, I + 1, 1), At(To, I + 1, Taper), Inside, Tint);
-			Face(At(From, I, 1), At(To, I + 1, Taper), At(To, I, Taper), Inside, Tint);
+			Face(At(From, I, 1), At(From, I + 1, 1), At(To, I + 1, Taper), Inside, Tint, 0, Shine, Kind);
+			Face(At(From, I, 1), At(To, I + 1, Taper), At(To, I, Taper), Inside, Tint, 0, Shine, Kind);
 			Face(At(To, I, Taper), At(To, I + 1, Taper), To, Inside, Tint);
 		}
 	};
@@ -287,10 +309,96 @@ FJiggaMesh FJiggaMesh::Roadside()
 		Lamp(From + Out - Half, From + Out + Half, To + Out + Half, To + Out - Half, Color);
 	};
 
+	if (World == 1)
+	{
+		// A building. Its back can't be seen.
+		auto Building = [&](double X, double Wide, double Height, double Z, double Deep, const FLinearColor& Tint, float Far = 0)
+		{
+			auto At = [&](double Sx, double Y, double Sz) { return ToWorld(X + Sx * Wide / 2, Y, Z + Sz * Deep / 2); };
+			const FVector Inside = ToWorld(X, Height / 2, Z);
+			const double Low = -1.6, High = Low + Height, In = X > 0 ? -1 : 1;
+			auto Side = [&](const FVector& A, const FVector& B, const FVector& C, const FVector& D) { Face(A, B, C, Inside, Tint, Far, .35f, .5f); Face(A, C, D, Inside, Tint, Far, .35f, .5f); };
+			Side(At(-1, Low, 1), At(1, Low, 1), At(1, High, 1), At(-1, High, 1));
+			Side(At(In, Low, 1), At(In, Low, -1), At(In, High, -1), At(In, High, 1));
+			if (High < 4) Side(At(-1, High, 1), At(1, High, 1), At(1, High, -1), At(-1, High, -1));
+		};
+		const uint32 Signs[] = { 0xff2f86, 0x25d8ff, 0xffc23a, 0x9a5cff, 0x3dff9e };
+		for (const double S : { -1.0, 1.0 })
+			for (int32 I = 0; I < 6; I++)
+			{
+				const double Z = -2.5 - I * 5 - (S > 0 ? .9 : 0), Wide = 2.6 + 1.2 * Rand(), Height = 4.5 + 6 * Rand();
+				const double Front = 4.0 + .8 * Rand();
+				Building(S * (Front + Wide / 2), Wide, Height, Z, 4.1, Hex(I % 2 ? 0x161c44 : 0x2a1c52) * (.9f + .4f * Rand()));
+				// Light along the edge of the roof and up the corner.
+				const uint32 Color = Signs[Random.RandRange(0, 4)], Other = Signs[Random.RandRange(0, 4)];
+				const double Top = Height - 1.6, Near = Z + 2.08;
+				Lamp(ToWorld(S * Front, Top - .05, Near), ToWorld(S * (Front + Wide), Top - .05, Near), ToWorld(S * (Front + Wide), Top + .03, Near), ToWorld(S * Front, Top + .03, Near), Color);
+				Lamp(ToWorld(S * (Front - .02), -1.6, Near), ToWorld(S * (Front + .06), -1.6, Near), ToWorld(S * (Front + .06), Top, Near), ToWorld(S * (Front - .02), Top, Near), Color);
+				// A sign that hangs out over the street: a frame with bars of light inside.
+				const double Mid = S * (Front - .42), Low = .6 + 1.2 * Rand(), Tall = 1.5 + .9 * Rand(), At = Near - .7;
+				auto Bar = [&](double X0, double X1, double Y0, double Y1, uint32 Shade) { Lamp(ToWorld(Mid + X0, Y0, At), ToWorld(Mid + X1, Y0, At), ToWorld(Mid + X1, Y1, At), ToWorld(Mid + X0, Y1, At), Shade); };
+				Bar(-.34, .34, Low, Low + .05, Other); Bar(-.34, .34, Low + Tall, Low + Tall + .05, Other);
+				Bar(-.34, -.29, Low, Low + Tall, Other); Bar(.29, .34, Low, Low + Tall, Other);
+				for (int32 J = 0; J < 4; J++) { const double Y = Low + Tall * (.14 + .2 * J), Half = .08 + .13 * Rand(); Bar(-Half, Half, Y, Y + Tall * .11, J % 2 ? Color : Other); }
+				Beam(ToWorld(S * (Front + .1), Low + Tall * .8, At - .06), ToWorld(Mid, Low + Tall * .8, At - .06), .05, .05, Hex(0x10132c));
+				// Taller towers behind.
+				Building(S * (9.5 + 4 * Rand()), 3.5 + 2 * Rand(), 10 + 9 * Rand(), Z - 1, 4.4, Hex(I % 2 ? 0x121736 : 0x20184a) * (.8f + .4f * Rand()), .06f);
+				Building(S * (17 + 5 * Rand()), 5, 13 + 11 * Rand(), Z + 1, 4.8, Hex(0x141a3e) * (.8f + .4f * Rand()), .14f);
+			}
+		// Bridges over the street, with lamps hanging below.
+		for (int32 K = 0; K < 2; K++)
+		{
+			const double Z = -7.5 - K * 15, Y = K ? 5.6 : 6.6;
+			Beam(ToWorld(-6, Y, Z), ToWorld(6, Y, Z), .5, 1.1, Hex(0x1a1f4a));
+			Seam(ToWorld(-5.8, Y, Z), ToWorld(5.8, Y, Z), .16, .06, 1.1, K ? 0x25d8ff : 0xff2f86);
+			Seam(ToWorld(-5.8, Y, Z), ToWorld(5.8, Y, Z), -.16, .03, 1.1, 0xffc23a);
+			for (int32 J = -3; J <= 3; J++) Seam(ToWorld(J * 1.4, Y - .3, Z), ToWorld(J * 1.4, Y - .75 - .15 * (J & 1), Z), 0, .13, .3, J % 2 ? 0xffc23a : 0xff7a4a);
+		}
+		return Mesh;
+	}
+	if (World == 2)
+	{
+		const FLinearColor Frost = Hex(0x2f7d9c), Deep = Hex(0x1b4c78);
+		// Clusters of ice spires lean away from the way.
+		for (const double S : { -1.0, 1.0 })
+			for (int32 I = 0; I < 10; I++)
+			{
+				const double Z = -1.5 - I * 3, X = 3.7 + .7 * Rand();
+				for (int32 J = 0; J < 4; J++)
+				{
+					const double Tall = (J ? 1.0 + 1.7 * Rand() : 2.8 + 2.6 * Rand()), Lean = Tall * (J ? .9 * (Rand() - .3) : .22 + .15 * Rand()), Out = X + (J ? .9 * (Rand() - .3) : 0), Along = Z + (J ? 1.6 * (Rand() - .5) : 0);
+					const FVector Foot = ToWorld(S * Out, -1.7, Along), Top = ToWorld(S * (Out + Lean), -1.6 + Tall, Along - .5 * (Rand() - .5));
+					Beam(Foot, Top, .34 + .11 * Tall, .34 + .11 * Tall, (J % 2 ? Deep : Frost) * (.85f + .4f * Rand()), .06);
+				}
+				// A glow frozen inside the tallest.
+				Seam(ToWorld(S * (X + .05), -1.4, Z), ToWorld(S * (X + .5), .2 + .8 * Rand(), Z), 0, .05, .72, I % 3 == 0 ? 0x9a7bff : 0x4affc0);
+			}
+		// Arches of ice over the way.
+		for (int32 K = 0; K < 2; K++)
+		{
+			const double W = K ? 5.2 : 6.0, H = K ? 7.0 : 8.4, Z = -7.5 - K * 15;
+			FVector Last;
+			for (int32 I = 0; I <= 12; I++)
+			{
+				const double A = UE_DOUBLE_PI * I / 12;
+				const FVector Now = ToWorld(-FMath::Cos(A) * W * (1 + .05 * FMath::Sin(I * 2.4)), -1.8 + FMath::Sin(A) * (H + .35 * FMath::Sin(I * 1.7 + K)), Z);
+				if (I)
+				{
+					const double Thick = .95 - .5 * FMath::Sin(A - .13);
+					Beam(Last, Now, Thick, Thick * 1.3, Frost * (.8f + .3f * Rand()));
+					Seam(Last, Now, 0, .05, Thick * 1.3, I % 4 == 0 ? 0x9a7bff : 0x4affc0);
+					// Icicles.
+					if (I > 3 && I < 11) for (int32 J = 0; J < 2; J++) { const FVector From = FMath::Lerp(Last, Now, .25 + .5 * J); Beam(From - FVector(0, 0, 10), From - FVector(0, 0, 55 + 70 * Rand()), .16, .16, Hex(0x58b4cc), .05); }
+				}
+				Last = Now;
+			}
+		}
+	}
+
 	// Leaning towers down both sides.
 	const FLinearColor Metal = Hex(0x2b1b5c);
 	for (const double S : { -1.0, 1.0 })
-		for (int32 I = 0; I < 10; I++)
+		for (int32 I = 0; I < 10 && !World; I++)
 		{
 			const double Z = -1.5 - I * 3, Height = 5.0 + FMath::Cos(I * UE_DOUBLE_TWO_PI / 5) * 1.3, X = 3.5 + .5 * FMath::Sin(I * UE_DOUBLE_TWO_PI / 10), Lean = 0.44 * Height;
 			const FVector Foot = ToWorld(X * S, -1.6, Z), Top = ToWorld((X + Lean) * S, -1.6 + Height, Z);
@@ -303,7 +411,7 @@ FJiggaMesh FJiggaMesh::Roadside()
 		}
 
 	// Gates over the way, large enough to frame the planet.
-	for (int32 K = 0; K < 2; K++)
+	for (int32 K = 0; K < 2 && !World; K++)
 	{
 		const double W = K ? 5.4 : 6.0, H = K ? 7.6 : 8.8, Z = -7.5 - K * 15;
 		const FVector2D Path[6] = { { -W, -1.6 }, { -W * 1.12, H * 0.45 }, { -W * 0.52, H }, { W * 0.52, H }, { W * 1.12, H * 0.45 }, { W, -1.6 } };
@@ -321,7 +429,7 @@ FJiggaMesh FJiggaMesh::Roadside()
 	{
 		const double Side = I % 2 ? 1 : -1, Out = 8 + 20 * Rand(), Wide = (.5 + 1.3 * Rand()) * (Out > 15 ? 2 : 1), Tall = Wide * (.7 + 1.5 * Rand());
 		const FVector Foot = ToWorld(Side * Out, -1.6, -30 * Rand()), Peak = Foot + FVector(Rand() - .5, Rand() - .5, 0) * Wide * 70 + FVector(0, 0, Tall * 100);
-		const FLinearColor Tint = Hex(I % 3 ? 0x2c1a55 : 0x44205f);
+		const FLinearColor Tint = Hex(World ? I % 3 ? 0x2b6c8c : 0x3f8fa6 : I % 3 ? 0x2c1a55 : 0x44205f);
 		constexpr int32 Sides = 7;
 		FVector Low[Sides], High[Sides];
 		for (int32 J = 0; J < Sides; J++)
@@ -351,7 +459,7 @@ FJiggaMesh FJiggaMesh::Roadside()
 		FVector Side, Other;
 		Axis.FindBestAxisVectors(Side, Other);
 		const FVector Top = Middle + Axis * Size * 210, Bottom = Middle - Axis * Size * 150;
-		const FLinearColor Tint = Hex(I % 5 == 0 ? 0x2aa7c9 : I % 3 ? 0x5b2f9c : 0xa83c94);
+		const FLinearColor Tint = Hex(World ? I % 3 ? 0x4fb9c9 : 0x6a62c8 : I % 5 == 0 ? 0x2aa7c9 : I % 3 ? 0x5b2f9c : 0xa83c94);
 		constexpr int32 Sides = 6;
 		for (int32 J = 0; J < Sides; J++)
 		{

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Core/JiggaArm.h"
+#include "Core/JiggaStage.h"
 #include "Async/Future.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
@@ -92,6 +93,13 @@ private:
 	void DrawModifiers();
 	void DrawModels();
 	void DrawSettingsTab();
+	void DrawLooks();
+	void Travel(int32 To);
+	void TravelOn();
+	void PaintSabers();
+	void DyeSaber(int32 H);
+	const TCHAR* DyeName(int32 H) const;
+	const TCHAR* WorldName() const;
 	/** A round control. Returns whether it is being pointed at. */
 	bool Dial(double X, double Y, const TCHAR* Name, const TCHAR* Label, const TCHAR* Icon, double IconSize, bool bOn, const TCHAR* Value, bool bUsable, TFunction<void()> Run);
 	void DrawTapping();
@@ -185,7 +193,7 @@ private:
 	UPROPERTY() TObjectPtr<UTexture2D> Nightfall;
 	UPROPERTY() TObjectPtr<UTexture2D> Portrait;
 	UPROPERTY() TObjectPtr<UTexture2D> NodSheet;
-	bool bSettings = false, bModelPage = false;
+	bool bSettings = false, bModelPage = false, bLookPage = false;
 	FJiggaModels Models;
 	TUniquePtr<FJiggaWords> Words;
 	std::vector<jigga::Word> Lyrics;
@@ -239,6 +247,14 @@ private:
 	double PrepNext = 0;
 	bool bStartAgain = false;
 	bool bStartWhenReady = false;
+	int32 World = 0, Place = -1; // World: 0 is a new one for every song
+	int32 Dyed[2] = { 0, 1 };
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Ground[3];
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Hilts[2];
+	// How close each saber has come to its next block, for the log
+	int32 NearId[2] = { -1, -1 };
+	float NearBy[2] = {}, HandSpeed[2] = {};
+	FVector LastHand[2] = {};
 	int32 Level = 0, Setup = 2; // Setup: 0 left hand, 1 right hand, 2 both
 	float DelayMs = 0;
 	int32 Pointing = 1;

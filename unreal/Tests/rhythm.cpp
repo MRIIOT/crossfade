@@ -124,6 +124,12 @@ void CheckPlayable(const std::string& Name, const Options& O)
 	snprintf(Detail, sizeof Detail, "gap %.3f, same saber %.3f, around pairs %.3f, %d left, %d right", Gap, Same, Around, Count[0], Count[1]);
 	Check(!Notes.empty(), Where + "no blocks");
 	Check(bOrder && bPlaces, Where + "a block is out of place");
+	// Blocks that come together leave some room between them. A hidden word's halves belong side by side.
+	double Tight = 9;
+	for (size_t I = 1; I < Notes.size(); I++)
+		if (Notes[I].Time == Notes[I - 1].Time && !Notes[I].Bleep) Tight = std::min(Tight, Room(Notes[I - 1], Notes[I]));
+		else if (!Notes[I].Bleep) Tight = std::min(Tight, (Notes[I].Time - Notes[I - 1].Time) * std::min(Notes[I].Speed, Notes[I - 1].Speed) - CubeSize);
+	Check(Tight > 0.03, Where + "two blocks have only " + std::to_string(Tight) + " m between them");
 	// Whatever comes close together stays within easy reach of both arms.
 	double Widest = 0;
 	for (size_t I = 1; I < Notes.size() && O.Sabers == 2; I++)

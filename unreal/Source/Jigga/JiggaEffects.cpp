@@ -8,9 +8,10 @@
 
 // What the player sees, hears and feels when something happens in a song.
 // Flashes rise at once and fade smoothly. Nothing strobes.
+// The color of each saber. The player chooses them.
+extern FLinearColor Neon[2], BladeTint[2];
 namespace
 {
-const FLinearColor Neon[2] = { FLinearColor(1, .42f, .13f), FLinearColor(.16f, .88f, 1) };
 const FLinearColor Danger(1, .16f, .26f), Barrier(1, .24f, .62f), White(.95f, .97f, 1);
 FVector ToWorld(const jigga::Vec& P) { return ::ToWorld(P.X, P.Y, P.Z); }
 }
@@ -597,7 +598,7 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 		Arena[I]->SetScalarParameterValue(TEXT("Blaze"), Blaze);
 		if (I < 2) BeamSkins[I]->SetScalarParameterValue(TEXT("Clock"), FMath::Fmod(Time, 600.));
 		if (I < 2) BeamSkins[I]->SetScalarParameterValue(TEXT("Heat"), FMath::Max(Heat, Bang));
-		if (I < 2) BeamSkins[I]->SetVectorParameterValue(TEXT("Tint"), (I ? FLinearColor(.01f, .77f, 1) : FLinearColor(1, .23f, .035f)) * (1 + 1.2f * Charge + .8f * Drop + .5f * Heat + 1.6f * Touched[I]));
+		if (I < 2) BeamSkins[I]->SetVectorParameterValue(TEXT("Tint"), BladeTint[I] * (1 + 1.2f * Charge + .8f * Drop + .5f * Heat + 1.0f * Touched[I]));
 	}
 	BuildUp = Charge;
 }

@@ -448,11 +448,11 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 	double Busy[2] = { -Never, -Never }, Trailed = 0;
 	int Tied = -1; // The saber whose trail still needs a block to end on
 	// How many seconds a sound rings on without much else happening.
-	auto Rings = [&](const Hit& H)
+	auto RingsFor = [&](const Hit& H, double Long)
 	{
 		const auto& Level = Setup.Beat.Heard.Level;
 		if (!Mods.bTrails || H.When != Usual || H.Time - Trailed < 5.5 * Beat || Usually <= 0) return 0.0;
-		const double Long = std::clamp(2 * Beat, 0.7, 1.4), End = H.Time + Long;
+		const double End = H.Time + Long;
 		if (End > Setup.Duration - 1 || (Mods.bMemory && End > Rows[H.Row].back().Time - 0.4)) return 0.0;
 		for (const Drop& D : Drops) if (End > D.From - 0.4 && H.Time < D.To) return 0.0;
 		double Least = Never, Struck = 0;
@@ -465,6 +465,12 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 		}
 		for (const Slot& S : Rows[H.Row]) if (S.Time > H.Time + 0.05 && S.Time < End) { Struck += S.Weight(); Count++; }
 		return Least > 0.85 * Usually && Count && Struck / Count < 1.05 ? Long : 0.0;
+	};
+	// Rather a long one, with room for a path to follow.
+	auto Rings = [&](const Hit& H)
+	{
+		const double Long = RingsFor(H, std::clamp(4 * Beat, 1.5, 2.4));
+		return Long > 0 ? Long : RingsFor(H, std::clamp(2 * Beat, 0.7, 1.4));
 	};
 	struct Stroke { double Time = -Never; bool bDown = false; int Lean = 0; } Strokes[2];
 	auto Down = [&](int Hand, double Time, Kind Drum)

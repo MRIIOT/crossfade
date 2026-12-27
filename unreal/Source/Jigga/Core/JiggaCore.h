@@ -87,6 +87,7 @@ struct Note { int Id; double Time; Hand Side; Vec Position; int Cut = AnyWay; do
 	int Flow = AnyWay;           // Which way a good player goes, arrow or not
 	double Hold = 0; Vec End;    // Seconds to follow its trail, and the block where that ends
 	int EndFlow = AnyWay;        // Which way that block is cut
+	double SwayX = 0, SwayY = 0; // How far its path swings to the side and up, and back
 	bool bCall = false, bEcho = false; // A phrase to remember, and its hidden repeat
 	int Bleep = 0;               // Blocks sharing a number are one censored word
 };
@@ -130,6 +131,8 @@ Chart MakeLevel(const Options& Setup);
 std::vector<Note> MakeChart(const Options& Setup);
 // Where a trail crosses the cutting distance.
 Vec Follow(const Note& N, double Time);
+// How much room there is between two blocks that pass at the same distance. Below zero, they touch.
+double Room(const Note& A, const Note& B);
 double FromRibbon(const Note& N, const Blade& B, double Time);
 // Where the head of a player who avoids every wall would be.
 Vec DodgeWell(const std::vector<Wall>& Walls, double Time);

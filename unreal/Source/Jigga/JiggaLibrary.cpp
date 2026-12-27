@@ -15,6 +15,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogJiggaLibrary, Display, All);
 
+extern FLinearColor BladeTint[2];
 namespace
 {
 constexpr int32 LibrarySize = 6, ResultSize = 4;
@@ -717,7 +718,31 @@ void AJiggaPawn::DrawSettingsTab()
 		C.Target(Name, X, 726, W, H, MoveTemp(Run));
 	};
 	Pill(640, 350, 92, TEXT("Done"), TEXT("DONE"), 37, [this] { bSettings = false; });
-	Pill(1046, 290, 70, bModelPage ? TEXT("Sound") : TEXT("Models"), bModelPage ? TEXT("SOUND") : TEXT("VOICE & WORDS"), 27, [this] { bModelPage = !bModelPage; });
+	if (!bLookPage) Pill(234, 290, 70, TEXT("Look"), TEXT("WORLD & COLORS"), 27, [this] { bLookPage = true; });
+	if (bLookPage) Pill(1046, 290, 70, TEXT("Sound"), TEXT("SOUND"), 27, [this] { bLookPage = bModelPage = false; });
+	else Pill(1046, 290, 70, bModelPage ? TEXT("Sound") : TEXT("Models"), bModelPage ? TEXT("SOUND") : TEXT("VOICE & WORDS"), 27, [this] { bModelPage = !bModelPage; });
+}
+
+/** Choose the world around the player, and a color for each saber and its blocks. */
+void AJiggaPawn::DrawLooks()
+{
+	auto& C = Menu;
+	C.Text(TEXT("WORLD & COLORS"), 640, 173, 42, Snow);
+	const TCHAR* Detail = TEXT("Blocks match the saber that cuts them");
+	if (Dial(640, 400, TEXT("World"), TEXT("WORLD"), World ? TEXT("Pin") : TEXT("More"), 60, true, WorldName(), true, [this] { World = (World + 1) % 4; if (World) Travel(World - 1); SavePrefs(); }))
+		Detail = World ? TEXT("Every song is played here") : TEXT("A different world for every song");
+	for (int32 H = 0; H < 2; H++)
+	{
+		const double X = H ? 950 : 330;
+		if (Dial(X, 400, H ? TEXT("Right saber") : TEXT("Left saber"), H ? TEXT("RIGHT SABER") : TEXT("LEFT SABER"), nullptr, 0, true, DyeName(H), true, [this, H] { DyeSaber(H); SavePrefs(); }))
+			Detail = TEXT("Pull the trigger for the next color");
+		C.Box(X - 28, 335, 56, 56, Snow, 16);
+		const FLinearColor& Color = BladeTint[H];
+		C.Box(X - 24, 339, 48, 48, FLinearColor(FMath::Pow(Color.R, 2.2f), FMath::Pow(Color.G, 2.2f), FMath::Pow(Color.B, 2.2f)), 13);
+	}
+	C.Box(330, 572, 620, 44, Ink, 22);
+	C.Text(Detail, 640, 594, 24, Snow, 590);
+	DrawSettingsTab();
 }
 
 /** Choose the speech and voice models, and what each is used for. */

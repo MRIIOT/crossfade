@@ -871,6 +871,7 @@ std::vector<Note> MakeNotes(const Options& Setup, const Doubles& Grid, const Way
 			N.Hold = S.Hold;
 		}
 		// A trail runs to the next block for the same saber.
+		int Ribbons = 0;
 		for (size_t I = 0; I < Notes.size(); I++)
 		{
 			Note& N = Notes[I];
@@ -880,7 +881,7 @@ std::vector<Note> MakeNotes(const Options& Setup, const Doubles& Grid, const Way
 			{
 				Note& To = Notes[J];
 				if (To.Side != N.Side) continue;
-				if (To.Time - N.Time < 0.85 || To.Time - N.Time > 2.4) break;
+				if (To.Time - N.Time < 0.85 || To.Time - N.Time > 3.2) break;
 				const bool bPair = Notes[J - 1].Time == To.Time || (J + 1 < Notes.size() && Notes[J + 1].Time == To.Time);
 				// Leave the saber some way to travel.
 				const double Side = N.Side ? 1 : -1;
@@ -888,6 +889,12 @@ std::vector<Note> MakeNotes(const Options& Setup, const Doubles& Grid, const Way
 				N.Hold = To.Time - N.Time;
 				N.End = { To.Position.X, To.Position.Y, HitZ };
 				N.EndFlow = To.Flow;
+				// Two in three have a path to follow: to the side and back, or up and down.
+				if (const int Shape = Ribbons++ % 3; Shape != 2 && N.Hold > 1.1 && !Mods.bMemory)
+				{
+					const double Far = std::min(0.5, 0.26 * N.Hold);
+					(Shape ? N.SwayY : N.SwayX) = Shape ? 0.8 * Far : Side * Far;
+				}
 				break;
 			}
 		}
@@ -978,6 +985,20 @@ void AddBleeps(const Options& Setup, const Doubles& Grid, const std::vector<Drop
 }
 }
 
+double Room(const Note& A, const Note& B)
+{
+	// Two squares are apart if a line parallel to one of their sides fits between them.
+	double Most = -9;
+	const double Turn[2] = { IsTilted(A.Cut) ? 0.785398 : 0, IsTilted(B.Cut) ? 0.785398 : 0 };
+	for (const double T : { Turn[0], Turn[0] + 1.570796, Turn[1], Turn[1] + 1.570796 })
+	{
+		double Apart = std::abs((B.Position.X - A.Position.X) * std::cos(T) + (B.Position.Y - A.Position.Y) * std::sin(T));
+		for (const double Each : Turn) Apart -= CubeSize / 2 * (std::abs(std::cos(Each - T)) + std::abs(std::sin(Each - T)));
+		Most = std::max(Most, Apart);
+	}
+	return Most;
+}
+
 Chart MakeLevel(const Options& Setup)
 {
 	Chart Out;
@@ -1000,12 +1021,13 @@ Chart MakeLevel(const Options& Setup)
 	Out.Notes = MakeNotes(Setup, Grid, Out.Middle);
 	if (Mods.bDrop && !Setup.Beat.Heard.Flux.empty()) Out.Drops = FindDrops(Setup, Grid);
 	if (Mods.bBleeps) AddBleeps(Setup, Grid, Out.Drops, Out.Notes);
-	if (Grid.size() >= 10) AddStage(Setup, Grid, Out);
 	// Everything comes a little faster in the loud parts, and slower in the calm ones.
 	const double Usual = Mods.Pace == 0 ? 4 : Mods.Pace == 1 ? 5 : 6.5;
 	const Pacing Pace = Mods.bMemory ? Pacing() : SongPacing(Setup, Grid);
 	auto SpeedAt = [&](double Time) { return Usual * (1 + SpeedRange * Pace.At(Time)); };
 	for (Note& N : Out.Notes) { N.Speed = SpeedAt(N.Time); N.Position.Z = HitZ - N.Speed * Lead; }
+	if (Grid.size() >= 10) AddStage(Setup, Grid, Out);
+	else Arrange(Setup, Out);
 	for (Wall& W : Out.Walls) W.Speed = SpeedAt(W.From);
 	for (Bomb& B : Out.Bombs) { B.Speed = SpeedAt(B.Time); B.Position.Z = HitZ - B.Speed * Lead; }
 	for (Note& N : Out.Notes)
@@ -1055,9 +1077,12 @@ Vec Follow(const Note& N, double Time)
 	const double U = N.Hold > 0 ? std::clamp((Time - N.Time) / N.Hold, 0.0, 1.0) : 0;
 	// One curve, which leaves the way the first cut goes and arrives the way the next one does.
 	const Vec Out = Direction(N.Flow), In = Direction(N.EndFlow);
-	constexpr double Sweep = 1.5;
+	constexpr double Sweep = 1.0;
 	const double S = U * U * (3 - 2 * U), A = Sweep * U * (1 - U) * (1 - U), B = Sweep * U * U * (U - 1);
-	return { N.Position.X + (N.End.X - N.Position.X) * S + A * Out.X + B * In.X, N.Position.Y + (N.End.Y - N.Position.Y) * S + A * Out.Y + B * In.Y, HitZ };
+	// Some go one way, then a little the other, along one long smooth bend.
+	constexpr double Pi = 3.14159265358979;
+	const double Bump = std::sin(Pi * U), W = Bump * Bump * (0.35 + 0.95 * std::cos(Pi * U));
+	return { N.Position.X + (N.End.X - N.Position.X) * S + A * Out.X + B * In.X + N.SwayX * W, N.Position.Y + (N.End.Y - N.Position.Y) * S + A * Out.Y + B * In.Y + N.SwayY * W, HitZ };
 }
 
 Vec DodgeWell(const std::vector<Wall>& Walls, double Time)

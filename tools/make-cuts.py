@@ -1,7 +1,7 @@
 """Build the sounds of a cut from the recordings in tools/cuts.
 
-Each is one light slice: a crisp edge that lands on the beat, a breath of air after it, and
-a soft, round knock below. The recordings were made with ElevenLabs.
+Each is one slice: a round, low knock that gives it weight, a soft edge that lands on the
+beat, and a breath of air after it. The recordings were made with ElevenLabs.
 
 Run from the repository with: python tools/make-cuts.py
 Needs numpy and ffmpeg.
@@ -64,20 +64,29 @@ def main():
     knock, crisp, fruit, quick, silk, air, pair = (recording(n) for n in ('knock', 'crisp', 'fruit', 'quick', 'silk', 'air', 'pair'))
     silk, pair = recording('silk', .018), recording('pair', .02)
     quick = band(quick, 350, 12000)
-    # The headset's speakers fade below about 150 Hz, so the knock sits just above that.
-    body = band(knock, 110, 900)
-    edges = [(crisp, 1.0), (fruit, 1.0), (quick, 1.0), (silk, 1.05)]
+    # The headset's speakers fade below about 150 Hz. The weight sits just above that, and
+    # an octave lower there is more for headphones.
+    t = np.arange(RATE) / RATE
+
+    def weight(pitch, fall):
+        # A drum skin settles a little lower after it is struck.
+        low = pitch * (1 + .35 * np.exp(-t / .018))
+        turn = 2 * np.pi * np.cumsum(low) / RATE
+        return level((np.sin(turn) + .45 * np.sin(turn / 2) + .22 * np.sin(2 * turn)) * np.clip(t / .004, 0, 1) * np.exp(-t / fall))[:RATE // 2]
+
+    body = band(knock, 130, 1100)
+    edges = [(crisp, .86), (fruit, .88), (quick, .84), (silk, .9)]
     for i, (edge, pitch) in enumerate(edges):
-        cut = shape(band(edge, 300, 9500), .003, .035, .035, pitch=pitch)
-        other = shape(band(edges[(i + 1) % 4][0], 600, 9000), .006, .03, .03, pitch=.94)
-        breath = shape(band(air, 900, 7500), .012, .03, .055, pitch=.92 + .05 * i)
-        low = shape(body, .004, .02, .035, pitch=1 + .05 * i)
-        save(f'Hit{i + 1}', ((cut, 1), (other, .35), (breath, .32), (low, .55)), .30, .24)
-        save(f'Clean{i + 1}', ((cut, 1), (other, .5), (shape(band(air, 900, 8500), .012, .05, .08, pitch=.95 + .05 * i), .5), (low, .7)), .34, .32)
+        cut = shape(band(edge, 280, 5600), .004, .03, .035, pitch=pitch)
+        other = shape(band(edges[(i + 1) % 4][0], 400, 3400), .007, .03, .03, pitch=.8)
+        breath = shape(band(air, 700, 5600), .014, .03, .055, pitch=.78 + .04 * i)
+        knocked = shape(body, .004, .02, .04, pitch=.92 + .05 * i)
+        low = weight(182 * 2 ** ((0, 2, -1, 3)[i] / 12), .055)
+        save(f'Hit{i + 1}', ((cut, .8), (other, .28), (breath, .24), (knocked, .5), (low, .85)), .32, .26)
+        save(f'Clean{i + 1}', ((cut, .85), (other, .36), (shape(band(air, 700, 5000), .012, .05, .08, pitch=.8 + .04 * i), .26), (knocked, .55), (weight(182 * 2 ** ((0, 2, -1, 3)[i] / 12), .08), 1)), .36, .36)
         if i < 2:
-            wide = shape(band(pair, 300, 9000), .003, .06, .06, pitch=.95 + .06 * i)
-            deep = shape(band(knock, 70, 600), .004, .05, .07, pitch=.74)
-            save(f'Double{i + 1}', ((wide, .8), (cut, .7), (breath, .4), (deep, .75)), .38, .42)
+            wide = shape(band(pair, 280, 5600), .004, .06, .06, pitch=.85 + .05 * i)
+            save(f'Double{i + 1}', ((wide, .62), (cut, .6), (breath, .2), (knocked, .5), (weight(150 + 14 * i, .12), 1.1)), .40, .46)
 
 
 main()
