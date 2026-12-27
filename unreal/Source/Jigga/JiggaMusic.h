@@ -7,6 +7,7 @@
 struct FJiggaResult
 {
 	FString Id, Title, Artist;
+	FString Thumb; // Where cover art can be fetched from, when the source has one
 	int32 Seconds = 0; // Zero when the source didn't say
 };
 

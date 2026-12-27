@@ -104,6 +104,25 @@ FString FileName(FString Title, const FString& Id, const FString& Extension)
 	return (Title.IsEmpty() ? Id : Title) + TEXT(" [") + Id + TEXT("]") + Extension;
 }
 
+/** The widest cover no more than 640 pixels across from a list of sizes, or the largest when they are all wider: sharp on a menu row, and no heavier than it need be. */
+FString Thumb(const TArray<TSharedPtr<FJsonValue>>* Sizes)
+{
+	FString Best, Largest;
+	int32 BestWidth = 0, LargestWidth = 0;
+	if (Sizes)
+		for (const TSharedPtr<FJsonValue>& Size : *Sizes)
+		{
+			const FJsonObject* Source = AsObject(*Size);
+			if (!Source) continue;
+			const FString Url = Source->GetStringField(TEXT("url"));
+			const int32 Width = int32(Count(*Source, TEXT("width")));
+			if (Url.IsEmpty()) continue;
+			if (Width > LargestWidth) { Largest = Url; LargestWidth = Width; }
+			if (Width >= BestWidth && Width <= 640) { Best = Url; BestWidth = Width; }
+		}
+	return Best.IsEmpty() ? Largest : Best;
+}
+
 bool Read(const FJsonObject& Video, FJiggaResult& Result)
 {
 	Result.Id = Video.GetStringField(TEXT("videoId"));
@@ -111,6 +130,7 @@ bool Read(const FJsonObject& Video, FJiggaResult& Result)
 	Result.Seconds = Seconds(Label(Video, TEXT("lengthText")));
 	Result.Artist = Label(Video, TEXT("shortBylineText"));
 	if (Result.Artist.IsEmpty()) Result.Artist = Label(Video, TEXT("ownerText"));
+	if (const FJsonObject* Image = Inside(Video, TEXT("thumbnail"))) Result.Thumb = Thumb(List(*Image, TEXT("thumbnails")));
 	return Result.Id.Len() == 11 && !Result.Title.IsEmpty();
 }
 
@@ -141,6 +161,10 @@ bool ReadLockup(const FJsonObject& Lockup, FJiggaResult& Result)
 	for (const FString& Line : Lines)
 		if (Line.Contains(TEXT(":"))) { if (!Result.Seconds) Result.Seconds = Seconds(Line); }
 		else if (Result.Artist.IsEmpty()) Result.Artist = Line;
+	const FJsonObject* Picture = Inside(Lockup, TEXT("contentImage"));
+	const FJsonObject* Model = Picture ? Inside(*Picture, TEXT("thumbnailViewModel")) : nullptr;
+	const FJsonObject* Image = Model ? Inside(*Model, TEXT("image")) : nullptr;
+	if (Image) Result.Thumb = Thumb(List(*Image, TEXT("sources")));
 	return Result.Id.Len() == 11 && !Result.Title.IsEmpty();
 }
 

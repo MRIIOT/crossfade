@@ -18,7 +18,12 @@ void FJiggaSource::Probe(const FString& Query, const FString& Id)
 	Source = Open();
 	const auto Log = [](const FJiggaPage& Page, const TCHAR* Which) {
 		for (const FJiggaResult& Result : Page.Results)
-			UE_LOG(LogJiggaSource, Display, TEXT("  %-11s %5d s  %s  /  %s"), *Result.Id, Result.Seconds, *Result.Title, *Result.Artist);
+		{
+			FString Art = Result.Thumb;
+			Art.Split(TEXT("/"), nullptr, &Art, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+			Art.Split(TEXT("?"), &Art, nullptr);
+			UE_LOG(LogJiggaSource, Display, TEXT("  %-11s %5d s  %s  /  %s  [%s]"), *Result.Id, Result.Seconds, *Result.Title, *Result.Artist, Art.IsEmpty() ? TEXT("-") : *Art);
+		}
 		UE_LOG(LogJiggaSource, Display, TEXT("Probe, %s page: %d results%s%s"), Which, Page.Results.Num(), Page.More.IsEmpty() ? TEXT("") : TEXT(", more available"), *FString());
 	};
 	const auto Quit = [] {
