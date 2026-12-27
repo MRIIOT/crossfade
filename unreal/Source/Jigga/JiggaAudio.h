@@ -70,6 +70,9 @@ public:
 	void Cue(const TCHAR* Name, float Gain = 1, double From = 0, float Pan = 0, float Pitch = 1, double Beat = -1);
 	/** Make room in the music for a hit, which would be buried in a loud song otherwise. */
 	void Duck(float Depth, double Beat = -1);
+	/** Play a stereo pair of files, NameL and NameR, until it ends or is ended. */
+	void Tune(const TCHAR* Name, float Gain);
+	void EndTune() { bTune = false; }
 	/** How loudly the trail sound loops. */
 	void Hum(float Level) { HumLevel = Level; }
 	/** Reopen the output if the route changed, and keep the clock current. */
@@ -95,7 +98,7 @@ private:
 	std::atomic<int64> SongOrigin{ 0 }; // Stream frame of song time zero
 	std::atomic<bool> bAnchored{ false };
 	double Resting = 0;
-	struct FVoice { const std::vector<int16>* Sound = nullptr; double At = 0; float Gain[2] = { 1, 1 }; float Pitch = 1; int64 Wait = 0; };
+	struct FVoice { const std::vector<int16>* Sound = nullptr; double At = 0; float Gain[2] = { 1, 1 }; float Pitch = 1; int64 Wait = 0; bool bTune = false; };
 	TMap<FString, TUniquePtr<std::vector<int16>>> Sounds;
 	FVoice Voices[32];
 	float Ducked = 0, DuckNow = 0, DuckNext = 0;
@@ -103,6 +106,8 @@ private:
 	/** Samples until this moment of the song, or 0 if it has passed. */
 	int64 Until(double Beat) const;
 	int32 NextVoice = 0;
+	std::atomic<bool> bTune{ false };
+	float TuneNow = 0;
 	std::atomic<float> HumLevel{ 0 };
 	float HumNow = 0;
 	size_t HumAt = 0;

@@ -29,6 +29,9 @@ struct FJiggaMesh
 	static FJiggaMesh Sky();
 	static FJiggaMesh Floor();
 	static FJiggaMesh Scenery();
+	// What stands beside the way. It repeats after this many metres.
+	static constexpr double Stretch = 30;
+	static FJiggaMesh Roadside();
 };
 
 /** Convert metres (x right, y up, z back) to Unreal's centimetres. */

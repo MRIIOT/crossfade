@@ -93,12 +93,15 @@ struct Note { int Id; double Time; Hand Side; Vec Position; int Cut = AnyWay; do
 Vec Direction(int Cut);
 // Blocks with a diagonal arrow stand on a corner.
 inline bool IsTilted(int Cut) { return Cut >= 0 && Cut % 2; }
-struct Blade { Hand Side; Vec Base, Tip; };
+// Loose is how far, in metres, the headset may be wrong about where it is.
+struct Blade { Hand Side; Vec Base, Tip; double Loose = 0; };
 
 // Side is -1 to block the left half, 1 the right half or 0 for above.
 struct Wall { double From, To; int Side; double Speed = 4; };
 // How near its path a saber has to be to feel it at all, and to feel all of it.
-constexpr double TrailReach = 0.6, TrailCore = 0.05, TrailShare = 0.3;
+constexpr double TrailReach = 0.42, TrailCore = 0.06, TrailShare = 0.3;
+// Seconds that a ribbon carries on past the cutting distance, beside the player.
+constexpr double TrailPast = 0.12;
 // A trail counts between the swings through its two blocks.
 constexpr double TrailStart = 0.25, TrailStop = 0.3;
 constexpr double WallEdge = 0.06, WallBottom = -0.18, HeadSize = 0.08;
@@ -127,6 +130,7 @@ Chart MakeLevel(const Options& Setup);
 std::vector<Note> MakeChart(const Options& Setup);
 // Where a trail crosses the cutting distance.
 Vec Follow(const Note& N, double Time);
+double FromRibbon(const Note& N, const Blade& B, double Time);
 // Where the head of a player who avoids every wall would be.
 Vec DodgeWell(const std::vector<Wall>& Walls, double Time);
 // Where a player who cuts every block well would hold this saber.

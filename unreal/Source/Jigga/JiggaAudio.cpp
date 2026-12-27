@@ -818,16 +818,19 @@ void FJiggaAudio::Render(int16* Out, int32 Frames, int64 FirstFrame)
 				for (int32 C = 0; C < 2; C++) Mix[I * 2 + C] += Song->Samples[NextFrame * 2 + C] * SongGain * (1 - DuckNow);
 		}
 	}
+	const float TuneStart = TuneNow, TuneStep = bTune ? 0 : 1 / (.4f * Rate);
+	TuneNow = FMath::Max(0.f, TuneNow - TuneStep * Frames);
 	for (FVoice& Voice : Voices)
 	{
 		if (!Voice.Sound) continue;
+		if (Voice.bTune && TuneStart <= 0) { Voice = {}; continue; }
 		const std::vector<int16>& From = *Voice.Sound;
 		const int32 First = int32(FMath::Min<int64>(Voice.Wait, Frames));
 		Voice.Wait -= First;
 		for (int32 I = First; I < Frames && Voice.At + 1 < From.size(); I++, Voice.At += Voice.Pitch)
 		{
 			const size_t K = size_t(Voice.At);
-			const float V = FMath::Lerp(float(From[K]), float(From[K + 1]), float(Voice.At - K)) * SoundGain;
+			const float V = FMath::Lerp(float(From[K]), float(From[K + 1]), float(Voice.At - K)) * SoundGain * (Voice.bTune ? FMath::Max(0.f, TuneStart - TuneStep * I) : 1);
 			for (int32 C = 0; C < 2; C++) Mix[I * 2 + C] += V * Voice.Gain[C];
 		}
 		if (Voice.At + 1 >= From.size()) Voice.Sound = nullptr;
@@ -870,6 +873,18 @@ void FJiggaAudio::Cue(const TCHAR* Name, float Gain, double From, float Pan, flo
 	if (!Found) return;
 	std::lock_guard<std::mutex> Guard(Lock);
 	Voices[NextVoice++ % UE_ARRAY_COUNT(Voices)] = { Found->Get(), FMath::Max(0.0, From) * Rate, { Gain * FMath::Min(1.f, 1 - Pan), Gain * FMath::Min(1.f, 1 + Pan) }, Pitch, Until(Beat) };
+}
+
+void FJiggaAudio::Tune(const TCHAR* Name, float Gain)
+{
+	const auto* Left = Sounds.Find(FString(Name) + TEXT("L"));
+	const auto* Right = Sounds.Find(FString(Name) + TEXT("R"));
+	if (!Left || !Right) { UE_LOG(LogJiggaAudio, Warning, TEXT("Tune %s is missing"), Name); return; }
+	std::lock_guard<std::mutex> Guard(Lock);
+	for (FVoice& Each : Voices) if (Each.bTune) Each = {};
+	for (int32 C = 0; C < 2; C++) Voices[NextVoice++ % UE_ARRAY_COUNT(Voices)] = { (C ? Right : Left)->Get(), 0, { C ? 0 : Gain, C ? Gain : 0 }, 1, 0, true };
+	TuneNow = 1;
+	bTune = true;
 }
 
 std::shared_ptr<FJiggaTrack> FJiggaTrack::Slowed(double Factor) const

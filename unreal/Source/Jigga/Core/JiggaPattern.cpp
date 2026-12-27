@@ -451,7 +451,7 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 	auto Rings = [&](const Hit& H)
 	{
 		const auto& Level = Setup.Beat.Heard.Level;
-		if (!Mods.bTrails || H.When != Usual || H.Time - Trailed < 7.5 * Beat || Usually <= 0) return 0.0;
+		if (!Mods.bTrails || H.When != Usual || H.Time - Trailed < 5.5 * Beat || Usually <= 0) return 0.0;
 		const double Long = std::clamp(2 * Beat, 0.7, 1.4), End = H.Time + Long;
 		if (End > Setup.Duration - 1 || (Mods.bMemory && End > Rows[H.Row].back().Time - 0.4)) return 0.0;
 		for (const Drop& D : Drops) if (End > D.From - 0.4 && H.Time < D.To) return 0.0;
@@ -566,13 +566,13 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 		const double Width = Widths[H.Index / 2 % 8], Height = Heights[Drum] + Nudges[H.Index % 3];
 		const double Before = I ? H.Time - Hits[I - 1].Time : Never, After = I + 1 < Hits.size() ? Hits[I + 1].Time - H.Time : Never;
 		const bool bSolo = Setup.Sabers == 1;
-		// Both sabers go the same way. One that isn't ready needs time to wind up.
+		// Both sabers go the same way, or one goes up as the other comes down.
 		const bool bLeft = Down(0, H.Time, Drum), bRight = Down(1, H.Time, Drum);
 		const bool bBig = H.bBig || (R.Pairs > 0 && (H.When == Landing || (H.When == Moment::After && H.Heard.Tick % (2 * R.Parts) == 0)));
 		if (bBig && Busy[0] < H.Time && Busy[1] < H.Time && std::min(Before, After) >= R.Pair
-			&& !bSolo && bLeft != bRight)
+			&& !bSolo && bLeft != bRight && H.When == Landing)
 		{
-			// One saber is up and the other down. Leave out the least of the hits since
+			// A drop lands with both coming down, but one saber is down already. Leave out the least of the hits since
 			// they last matched, so that neither has to repeat a stroke.
 			int Least = -1;
 			auto Matters = [&](const Hit& Each) { return Each.Heard.Weight() + (Each.Heard.Tick % R.Parts ? 0 : 1.5) + (Each.When == Usual ? 0 : 1); };
@@ -584,12 +584,12 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 				break;
 			}
 		}
-		if (bBig && Busy[0] < H.Time && Busy[1] < H.Time && std::min(Before, After) >= R.Pair && (bSolo || bLeft == bRight || H.When == Landing))
+		if (bBig && Busy[0] < H.Time && Busy[1] < H.Time && std::min(Before, After) >= R.Pair && true)
 		{
 			Single = -1;
-			const bool bDown = bSolo ? Down((int)Setup.Solo, H.Time, Drum) : bLeft == bRight ? bLeft : true;
+			const bool bDown = bSolo && Down((int)Setup.Solo, H.Time, Drum), bLand = H.When == Landing;
 			if (bSolo) { const int Way = Swing(Setup.Solo, H, Kick, bDown); Put(H, Side, 0, Width, Height, Setup.Solo, Way); }
-			else for (int Hand = 0; Hand < 2; Hand++) { const int Way = Swing(Hand, H, Kick, bDown); Put(H, Hand, Hand ? 1 : -1, Width, Height, Hand, Way); }
+			else for (int Hand = 0; Hand < 2; Hand++) { const int Way = Swing(Hand, H, Kick, (Hand ? bRight : bLeft) || bLand); Put(H, Hand, Hand ? 1 : -1, Width, Height, Hand, Way); }
 			Last[0] = Last[1] = H.Time;
 			Tied = -1;
 			Streak = 0;
@@ -615,7 +615,8 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 		Last[Side] = H.Time;
 		const int Hand = bSolo ? (int)Setup.Solo : Side;
 		const int Way = Swing(Hand, H, Drum, Down(Hand, H.Time, Drum));
-		const double Hold = Rings(H);
+		// A ribbon rises from an up stroke and falls into a down stroke, where it is easy to see and follow.
+		const double Hold = Strokes[Hand].bDown ? 0 : Rings(H);
 		if (Hold > 0)
 		{
 			Trailed = H.Time;

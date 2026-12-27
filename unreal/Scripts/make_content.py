@@ -28,6 +28,21 @@ def fresh(name, kind, factory):
     return tools.create_asset(name, FOLDER, kind, factory)
 
 
+def make_surface():
+    # Panels in red, rock in green and engraved lines in blue. tools/make-textures.py paints it.
+    task = unreal.AssetImportTask()
+    task.filename = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'Art', 'Surface.png')
+    task.destination_path = FOLDER
+    task.destination_name = 'T_Surface'
+    task.automated = task.replace_existing = task.save = True
+    tools.import_asset_tasks([task])
+    texture = unreal.load_asset(f'{FOLDER}/T_Surface')
+    texture.set_editor_property('srgb', False)
+    texture.set_editor_property('mip_gen_settings', unreal.TextureMipGenSettings.TMGS_SHARPEN2)
+    assets.save_loaded_asset(texture)
+    return texture
+
+
 def make_noise():
     source = random.Random(2389)
     rows = b''.join(b'\0' + bytes(source.randrange(256) for _ in range(256)) for _ in range(256))
@@ -118,6 +133,12 @@ col += lerp(float3(.05, .62, .66), float3(.72, .16, .80), saturate(h * 1.6 + .4 
 col += facing * float3(1., .52, .27) * ring * (1. - step(0., tilt.y) * disc) * warm * (.5 + .4 * Pulse);
 col += float3(.95, .36, .30) * facing * exp(-abs(d) * 13.) * warm * (.22 + .22 * Pulse);
 col += float3(.45, .85, 1.) * facing * exp(-abs(d - (1. - Sweep) * 1.3) * 13.) * wave * step(0., d);
+// Then the whole sky joins in: it turns from purple to teal in waves, rays shine from behind
+// the planet, and colors drift over the clouds.
+col = lerp(col, float3(col.g * .8, col.r * .75 + col.g * .3, col.b * 1.1 + .04), Blaze * .85 * (1. - disc * facing) * smoothstep(-.25, .75, sin(a * 2.2 + h * 3.5 + vapor * 3. + 1.)));
+float rays = pow(.5 + .5 * sin(atan2(v.y, v.x) * 14. + orbit * .6 + Sweep * 3.), 3.) * exp(-max(0., d) * 1.7) * step(0., d);
+col += facing * lerp(float3(1., .45, .22), float3(.85, .2, .8), saturate(d * 1.4)) * rays * Blaze * (1. - .85 * Drop) * (.50 + .45 * Pulse);
+col += lerp(float3(.05, .45, .75), float3(.85, .12, .5), .5 + .5 * sin(a * 2. + h * 5.)) * smoothstep(.42, .75, cloud) * smoothstep(-.05, .25, h) * Blaze * (.40 + .35 * Pulse);
 // Darkens through a build-up, then opens up as the drop lands.
 col *= 1. - .45 * Charge + .6 * Drop;
 col += (t.noise(Noise, NoiseSampler, Parameters.SvPosition.xy) - .5) * .026;
@@ -129,7 +150,8 @@ float3 p = float3(P.y, P.z, -P.x) * .01;
 float z = -p.z;
 float x = abs(p.x);
 float fog = smoothstep(3., 54., z);
-float ln = frac((z + Clock * 2.) / 2.5);
+float ln = frac((z + Travel) / 2.5);
+float3 skin = Texture2DSample(Surface, SurfaceSampler, float2(p.x, z + Travel) / 3.).rgb;
 float seam = min(ln, 1. - ln);
 float horizon = exp(-x * .94) * smoothstep(1., 15., z);
 float3 col = float3(.031, .022, .086);
@@ -139,12 +161,14 @@ col += float3(.35, .1, .52) * exp(-abs(x - 1.55) * 2.7) * (.62 + .2 * Pulse);
 col += float3(.32, .127, .52) * t.neon(seam, .0018 + fog * .009);
 col += float3(.5, .16, .56) * (t.neon(x - .52, .003) + t.neon(x - 1.16, .004));
 col *= 1. - .72 * smoothstep(1.57, 1.6, x);
+col *= lerp(1., lerp(.80 + .45 * skin.r, .45 + 1.2 * skin.g, smoothstep(1.57, 1.6, x)), 1. - .7 * fog);
+col += lerp(float3(.22, .10, .50), float3(.15, .75, 1.), Heat) * skin.b * step(x, 1.5) * (.06 + .30 * Heat + .35 * Blaze * Pulse) * (1. - fog);
 col += float3(.72, .31, 1.) * t.neon(x - 1.5, .018) * (1. + .5 * Pulse);
 col += float3(1., .76, 1.) * t.neon(x - 1.5, .004);
 col += float3(.47, .28, .8) * t.neon(x - 1.82, .008);
 col += float3(.62, .19, .9) * t.neon(x - 2.4, .02);
-float glow = exp(-abs(x - (2.57 + .074 * z)) * 1.3);
-col += float3(.34, .13, .69) * glow * (.32 + .68 * pow(max(0., cos((z - 2.9) * 2.327)), 4.));
+float glow = exp(-abs(x - 3.5) * 1.3);
+col += float3(.34, .13, .69) * glow * (.32 + .68 * pow(max(0., cos((z + Travel - 1.5) * 2.0944)), 4.));
 col += float3(.60, .20, .69) * exp(-abs(z - 11.) * .23) * exp(-x * .55);
 col += float3(.58, .48, .85) * step(.76, ln) * t.neon(x - 1.27, .012);
 col += float3(1., .46, .78) * t.neon(z - .85, .012) * step(x, 1.56);
@@ -155,7 +179,7 @@ float shine = 1. - smoothstep(-.05, .06, length(m + ripple * float2(.10, .03)) -
 shine *= smoothstep(3., 9., z) * (.7 + .6 * ripple);
 col += lerp(float3(.95, .36, .30), float3(.55, .12, .50), saturate(m.y * 2.2 + .5)) * shine * (.34 + .10 * Pulse) * lerp(1., .55, step(x, 1.56));
 // Plates of the plain beside the track.
-float2 plate = abs(frac(float2(x - 1.9, z + Clock * 2.) / float2(2.2, 5.)) - .5) * float2(2.2, 5.);
+float2 plate = abs(frac(float2(x - 1.9, z + Travel) / float2(2.2, 5.)) - .5) * float2(2.2, 5.);
 col += float3(.20, .09, .42) * step(1.95, x) * (1. - fog) * exp(-(min(1.1 - plate.x, 2.5 - plate.y)) * 26.);
 col *= 1. - .3 * Charge;
 col += float3(.25, .8, 1.) * Charge * (t.neon(x - 1.5, .03) + .5 * t.neon(x - .52, .012));
@@ -165,6 +189,9 @@ float run = pow(.5 + .5 * cos((z + Clock * 7.) * 1.35), 10.);
 col += lerp(float3(.2, .85, 1.), float3(1., .55, .25), step(p.x, 0.)) * Heat * (t.neon(x - 1.5, .03) * (.35 + 1.1 * run) + .5 * t.neon(x - .52, .010) * run);
 col += float3(.35, .12, .55) * Heat * step(x, 1.5) * (.25 + .35 * Pulse) * exp(-z * .06);
 col += float3(.45, .85, 1.) * Sweep * exp(-abs(z - 1. - (1. - Sweep) * 38.) * .55) * step(x, 40.);
+// A long streak turns the way itself into light, one bar after another.
+float bar = pow(.5 + .5 * cos((z + Travel) * 1.2566), 6.);
+col += lerp(float3(.1, .6, 1.), float3(1., .25, .65), .5 + .5 * sin(z * .35 - Clock * 2.)) * Blaze * step(x, 1.5) * bar * (.16 + .34 * Pulse) * exp(-z * .05);
 col *= .45 + .55 * smoothstep(-2., 3., z);
 return t.finish(col);
 '''
@@ -172,15 +199,30 @@ return t.finish(col);
 # The mountains and structures have their light painted on. Lamps breathe with the beat.
 SCENE = HEAD + '''
 float3 c = Color;
-float z = P.x * .01;
-float lamp = 1. - Lamp;
-float run = pow(.5 + .5 * cos(z * .55 + P.z * .004 + Clock * 3.), 6.);
-float glow = .62 + .30 * Pulse + Heat * (.25 + .9 * run) + .8 * Charge * run;
+float z = A.x * .01;
+float lamp = step(Lamp, .25);
+float rock = step(Lamp, .75) * (1. - lamp);
+// Every face is flat, so its own slope shows which way to lay the texture.
+float3 n = abs(normalize(cross(ddx(P), ddy(P)) + 1e-6));
+float2 uv = (n.x > n.y && n.x > n.z ? P.yz : n.y > n.z ? P.xz : P.xy) * .01;
+float far = smoothstep(26., 33., length(P.xy) * .01) * rock;
+float3 skin = Texture2DSample(Surface, SurfaceSampler, uv * lerp(rock > .5 ? .30 : .55, .055, far)).rgb;
+float relief = lerp(skin.r, skin.g, rock);
+float run = pow(.5 + .5 * cos(z * .55 + A.z * .004 + Clock * 3.), 6.);
+float glow = .62 + .30 * Pulse + Heat * (.25 + .9 * run) + .8 * Charge * run + Blaze * (.5 + .9 * Pulse);
 glow += 1.6 * Sweep * exp(-abs(z - 2. - (1. - Sweep) * 42.) * .25);
-c = lerp(c * (1. - .35 * Charge + .5 * Drop), c * glow, lamp);
+float3 solid = c * lerp(.42 + 1.15 * relief, .45 + 1.1 * relief, rock);
+// Fine lines in the metal wake up during a streak.
+float vein = skin.b * (1. - rock);
+solid += lerp(float3(.30, .12, .75), lerp(float3(.1, .75, 1.), float3(1., .35, .75), .5 + .5 * sin(z * .3 + Clock)), Heat) * vein * (.10 + .55 * Heat * (.35 + .65 * run) + .5 * Blaze * Pulse);
+solid = lerp(solid, float3(solid.g * 1.2, solid.r * .8 + solid.g * .4, solid.b * 1.25), Blaze * .7 * (.5 + .5 * sin(z * .12 - Clock * 1.1)));
+solid += float3(.1, .75, .8) * Blaze * Pulse * relief * lerp(.10, .35, rock);
+float3 lit = lerp(c, lerp(c.brg, c.gbr, .5 + .5 * sin(z * .2 + Clock * 1.3)), .55 * Blaze) * glow;
+c = lerp(solid * (1. - .35 * Charge + .5 * Drop), lit, lamp);
+// The far end of the way is lost in the glow of the horizon.
+c = lerp(c, float3(.48, .14, .42), smoothstep(30., 72., z) * .55 * step(A.y * A.y, 4.e6));
 return t.finish(c);
 '''
-
 CUBE = HEAD + '''
 float3 p = float3(P.y, P.z, -P.x) * .01;
 float3 n = normalize(float3(N.y, N.z, -N.x));
@@ -195,7 +237,8 @@ float fresnel = pow(1. - saturate(dot(normal, view)), 2.);
 float3 deep = lerp(float3(.0, .035, .17), float3(.23, .01, .045), tint.r);
 float3 rich = lerp(float3(.0, .47, .96), float3(1., .20, .04), tint.r);
 float3 hot = lerp(tint, float3(1., .97, .92), .62);
-// Dark glass, lit from inside, with a bright rim.
+// Engraved lines and brushed grain, under dark glass that is lit from inside and has a bright rim.
+float3 skin = Texture2DSample(Surface, SurfaceSampler, (n.z > .85 ? p.xy : abs(n.x) > abs(n.y) ? p.zy : p.xz) * .92 + .5).rgb;
 float3 col = lerp(deep, rich, .10 + .30 * up);
 col += rich * (.55 * fresnel + .5 * smoothstep(.02, .10, edge));
 col += float3(.9, .92, 1.) * (.7 * pow(max(0., dot(normal, normalize(float3(-.25, .71, .68)))), 30.) + .35 * pow(fresnel, 3.));
@@ -211,6 +254,8 @@ if (n.z > .85) {
   float3 panel = lerp(deep, rich, .16 + .34 * up);
   panel += tint * (.46 * exp(inner * 19.) + .14 * exp(-dot(uv, uv) * 11.));
   panel *= 1. - .45 * exp(inner * 75.) * smoothstep(-.1, .3, uv.y);
+  panel *= .74 + .52 * skin.r;
+  panel += tint * skin.b * (.30 + .45 * Pulse) * smoothstep(-.02, -.10, inner);
   panel += float3(.13, .14, .16) * smoothstep(.0, .012, uv.y + uv.x * .4 - .17) * (.35 + .65 * up);
   float3 front = lerp(panel, frame, smoothstep(-aa, aa, inner));
   col = lerp(col, front, 1. - smoothstep(-aa, aa, d));
@@ -218,6 +263,8 @@ if (n.z > .85) {
 } else if (abs(n.x) > .96 || abs(n.y) > .96) {
   float front = .5 - p.z;
   col = lerp(col, deep, .35 * smoothstep(-.05, -.16, d));
+  col *= .70 + .60 * skin.r;
+  col += tint * skin.b * (.28 + .4 * Pulse) * smoothstep(-.04, -.10, d);
   col += tint * .85 * exp(-abs(d + .03) * 60.);
   col += tint * .30 * exp(-front * 5.);
 }
@@ -328,6 +375,12 @@ def material(name, code, inputs, additive=False, cover=False):
             source = node(unreal.MaterialExpressionTextureObject, y)
             source.set_editor_property('texture', noise)
             source.set_editor_property('sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE)
+        elif key == 'Surface':
+            source = node(unreal.MaterialExpressionTextureObject, y)
+            source.set_editor_property('texture', surface)
+            source.set_editor_property('sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+        elif key == 'A':
+            source = node(unreal.MaterialExpressionWorldPosition, y)
         elif key == 'Tint':
             source = node(unreal.MaterialExpressionVectorParameter, y)
             source.set_editor_property('parameter_name', key)
@@ -374,10 +427,11 @@ def make_input():
 
 make_input()
 noise = make_noise()
-material('M_Sky', SKY, ['P', 'Noise', 'Pulse', 'Charge', 'Drop', 'Heat', 'Sweep'])
-material('M_Track', TRACK, ['P', 'Noise', 'Clock', 'Pulse', 'Charge', 'Drop', 'Heat', 'Sweep'])
-material('M_Scene', SCENE, ['P', 'Color', 'Lamp', 'Clock', 'Pulse', 'Charge', 'Drop', 'Heat', 'Sweep'])
-material('M_Cube', CUBE, ['P', 'N', 'W', 'V', 'Tint', 'Pulse'])
+surface = make_surface()
+material('M_Sky', SKY, ['P', 'Noise', 'Pulse', 'Charge', 'Drop', 'Heat', 'Sweep', 'Blaze'])
+material('M_Track', TRACK, ['P', 'Noise', 'Surface', 'Travel', 'Clock', 'Pulse', 'Charge', 'Drop', 'Heat', 'Sweep', 'Blaze'])
+material('M_Scene', SCENE, ['P', 'A', 'Surface', 'Color', 'Lamp', 'Clock', 'Pulse', 'Charge', 'Drop', 'Heat', 'Sweep', 'Blaze'])
+material('M_Cube', CUBE, ['P', 'N', 'W', 'V', 'Surface', 'Tint', 'Pulse'])
 material('M_Mark', MARK, ['UV', 'Tint', 'Dot'], additive=True)
 material('M_Light', LIGHT, ['UV', 'Color'], cover=True)
 material('M_Glow', GLOW, ['UV', 'Tint'], additive=True)

@@ -3,6 +3,7 @@
 //   rhythm test                       check invented songs with known beats
 //   rhythm report <level> <file>...   compare songs (44.1 kHz stereo float32)
 #include "JiggaCore.h"
+#include "JiggaArm.h"
 #include "JiggaPattern.h"
 #include "PreviewPulse.h"
 #include "OrbitSpectrum.h"
@@ -73,7 +74,11 @@ void CheckPlayable(const std::string& Name, const Options& O)
 			Jerks += N.Cut != AnyWay && !bRewound && Turn(N.Cut, (Before->Cut + 4) % 8) > 1;
 		}
 		const Note* Other = Swung[1 - N.Side];
-		if (N.Cut != AnyWay && Other && Other->Time == N.Time) Opposed += N.Cut != (12 - Other->Cut) % 8 && Turn(N.Cut, Other->Cut) > 2;
+		if (N.Cut != AnyWay && Other && Other->Time == N.Time) {
+			// Together, or one up as the other comes down.
+			const int Mirrored = (12 - Other->Cut) % 8;
+			Opposed += std::min({ Turn(N.Cut, Mirrored), Turn(N.Cut, Mirrored + 4), Turn(N.Cut, Other->Cut) }) > 1;
+		}
 		Before = &N;
 	}
 	Check(!Jerks && !Opposed, Where + std::to_string(Jerks) + " cuts don't flow, " + std::to_string(Opposed) + " pairs pull apart");
@@ -183,6 +188,29 @@ const Song Invented[] = {
 	{ "garage 132, swung", 132, "x.........x.....", "....x.......x...", "..x.", "x..x..x...x..x..", 0.6 },
 	{ "long breakdown 128", 128, "x...", "....x...", "x.x.", "x.....x.", 0.5, 0.4, 0.65 },
 };
+
+// A hand that swings low, where the cameras lose it and the headset's guess stands still.
+void OutOfView()
+{
+	Arm Known;
+	const Vec Eye{ 0, 0, 0 };
+	double Worst = 0, Frozen = 0, Leap = 0;
+	Vec Held{}, Was{};
+	for (int I = 0; I < 72 * 8; I++)
+	{
+		const double T = I / 72.0, Pitch = -0.5 + 0.9 * std::sin(T * 6);
+		const Vec Along{ 0, std::sin(Pitch), -std::cos(Pitch) }, Elbow{ 0.22, -0.42, -0.05 + 0.03 * std::sin(T * 2) };
+		const Vec Hand{ Elbow.X, Elbow.Y + Along.Y * 0.32, Elbow.Z + Along.Z * 0.32 };
+		const bool bSeen = Pitch > -0.8;
+		if (bSeen) Held = Hand;
+		const Vec Out = Known.Find(Eye, Held, Along, bSeen, 1 / 72.0);
+		const double Off = std::hypot(Out.X - Hand.X, Out.Y - Hand.Y, Out.Z - Hand.Z);
+		if (T > 1) { Worst = std::max(Worst, Off); Frozen = std::max(Frozen, std::hypot(Held.X - Hand.X, Held.Y - Hand.Y, Held.Z - Hand.Z)); Leap = std::max(Leap, std::hypot(Out.X - Was.X, Out.Y - Was.Y, Out.Z - Was.Z)); }
+		if (bSeen && Known.Loose < 0.001) Check(Off < 0.02, "a hand in view is moved by " + std::to_string(Off) + " m");
+		Was = Out;
+	}
+	Check(Worst < 0.6 * Frozen && Leap < 0.06, "out of view, a hand is " + std::to_string(Worst) + " m off, or " + std::to_string(Frozen) + " if left alone, and leaps " + std::to_string(Leap));
+}
 
 // Walls, bombs, energy, trails, drops, memory and practice.
 // Censored words call for every saber, with nothing else around them.
@@ -385,7 +413,7 @@ void Elements()
 			auto Drop = [&](const Game& G, double T)
 			{
 				std::vector<Blade> Out = Well(G, T);
-				for (const Game::Trail& Each : G.Trails) if (T > Each.Note.Time + 0.15) Out[Each.Note.Side].Tip.Y += 2;
+				for (const Game::Trail& Each : G.Trails) if (T > Each.Note.Time + 0.15) { Out[Each.Note.Side].Tip.Y -= 2; Out[Each.Note.Side].Base.Y -= 2; }
 				return Out;
 			};
 			const Game Loose = Play(O, Drop, Dodge);
@@ -415,7 +443,7 @@ void Elements()
 				for (double T = 0; T < N.Time + N.Hold / 2; T += 1 / 72.0)
 				{
 					Blade B = PlayWell(G.Notes, N.Side, T);
-					if (T > N.Time + 0.2) for (Vec* P : { &B.Base, &B.Tip }) P->X += N.Side ? Off : -Off;
+					if (T > N.Time + 0.2) for (Vec* P : { &B.Base, &B.Tip }) P->Y += Off;
 					G.Update(T, { B });
 					if (T < N.Time + N.Hold / 2 - 0.05) continue;
 					for (const Game::Trail& Each : G.Trails) Grip = Each.Grip;
@@ -664,6 +692,7 @@ void Test()
 					if (M.bQuick && L == 2 && !Each.Heard.Flux.empty()) Check(Fine > 0, Name + ": no sixteenths");
 				}
 
+	OutOfView();
 	Elements();
 	Bleeps();
 

@@ -175,6 +175,8 @@ void AJiggaPawn::BeginPlay()
 	AddMesh(FJiggaMesh::Floor(), Arena[1]);
 	UMaterialInterface* Vertex = Material(TEXT("M_Vertex"));
 	AddMesh(FJiggaMesh::Scenery(), Arena[2]);
+	const FJiggaMesh Stretch = FJiggaMesh::Roadside();
+	for (auto& Each : Roadside) Each = AddMesh(Stretch, Arena[2]);
 
 	FlatSkins[2] = Tinted(TEXT("M_Flat"), FLinearColor::White);
 	const FJiggaMesh Block = FJiggaMesh::RoundedBox(FVector(50), 14, 5);
@@ -607,6 +609,7 @@ void AJiggaPawn::Start()
 	FMemory::Memzero(Spectrum);
 	Beat = 0;
 	Lost = 0;
+	for (int32 H = 0; H < 2; H++) Sight[H] = {};
 	PausedAt = 0;
 	ResetEffects();
 	Audio->Cue(TEXT("Play"), .55f);
@@ -645,7 +648,10 @@ void AJiggaPawn::Finish()
 	const bool bCounts = !Game->bFailed && !IsPractice();
 	bNewBest = bCounts && Game->Score > Previous;
 	Best = bCounts ? FMath::Max(Previous, Game->Score) : Previous;
-	Audio->Cue(Game->bFailed ? TEXT("Failed") : bNewBest ? TEXT("Best") : TEXT("Finish"), .7f);
+	Audio->Tune(Game->bFailed ? TEXT("Lose") : bNewBest ? TEXT("Record") : TEXT("Win"), .85f);
+	for (int32 H = 0; H < 2; H++)
+		UE_LOG(LogJigga, Display, TEXT("%s controller: out of view %.1f s in %d spells, longest %.2f s, worked out from the elbow for %.1f s, moved up to %.2f m on return, %d of %d misses just then"), H ? TEXT("Right") : TEXT("Left"),
+			Sight[H].Out, Sight[H].Spells, Sight[H].Longest, Sight[H].Guessed, Sight[H].Jump, Sight[H].Missed, Sight[H].Misses);
 	GConfig->SetInt(Prefs, *BestKey(), Best, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
 	UE_LOG(LogJigga, Display, TEXT("Hits land %+.0f ms from the beat on average"), Game->Hits ? 1000 * Game->Late / Game->Hits : 0.);
@@ -735,13 +741,10 @@ void AJiggaPawn::FindHand(int32 H, FVector& Hand, FQuat& Turn)
 	const FVector Eye = Camera->GetComponentLocation();
 	const bool bSeen = Grips[H]->IsTracked() && Aims[H]->IsTracked();
 	const bool bView = bSeen && Grips[H]->CurrentTrackingStatus == ETrackingStatus::Tracked;
-	bSwept[H] = true;
 	if (bSeen)
 	{
 		Hand = Grips[H]->GetComponentLocation();
 		Turn = Aims[H]->GetComponentQuat();
-		// Back in view, its real place can be far from the guess. That jump isn't a swing.
-		if (bKnown[H] && (Away[H] > 0 || bView != bInView[H]) && FVector::Dist(Hand, Eye + HandFrom[H]) > 12) bSwept[H] = false;
 		if (Away[H] > 0.1f) UE_LOG(LogJigga, Display, TEXT("%s controller back after %.2f s"), H ? TEXT("Right") : TEXT("Left"), Away[H]);
 		Away[H] = 0;
 		bTracked[H] = bKnown[H] = true;
@@ -765,8 +768,26 @@ void AJiggaPawn::FindHand(int32 H, FVector& Hand, FQuat& Turn)
 		Away[H] += GetWorld()->GetDeltaSeconds();
 		bTracked[H] = bKnown[H] && Mode == EMode::Playing && Away[H] < (bTurning ? Guessing : Frozen);
 	}
+	// The cameras can't see hands that are low or far to the side. The gyroscope still can.
+	if (bSeen) HandFrom[H] = Hand - Eye;
+	const jigga::Vec Ahead = FromWorld(Turn.GetForwardVector() * 100);
+	const float Dt = GetWorld()->GetDeltaSeconds();
+	Hand = ToWorld(Arms[H].Find(FromWorld(Eye), FromWorld(Hand), Ahead, bView, Dt));
+	bSwept[H] = Arms[H].Jump < .8;
+	if (Mode == EMode::Playing && Game)
+	{
+		FView& Each = Sight[H];
+		if (!bView)
+		{
+			Each.Out += Dt;
+			Each.Spells += bInView[H];
+			Each.Longest = FMath::Max(Each.Longest, float(Arms[H].Unseen));
+			Each.Last = SongTime();
+			if (Arms[H].Guess > .5) Each.Guessed += Dt;
+		}
+		Each.Jump = FMath::Max(Each.Jump, float(Arms[H].Jump));
+	}
 	bInView[H] = bView;
-	HandFrom[H] = Hand - Eye;
 	Turned[H] = Turn;
 }
 
@@ -783,7 +804,7 @@ void AJiggaPawn::PoseSabers()
 			FindHand(H, Hand, Turn);
 			const FVector Along = Turn.RotateVector(Lean);
 			const FVector Base = Hand + Along * 10;
-			Blades[H] = { jigga::Hand(H), FromWorld(Base), FromWorld(Base + Along * SaberLength * 100) };
+			Blades[H] = { jigga::Hand(H), FromWorld(Base), FromWorld(Base + Along * SaberLength * 100), Arms[H].Loose };
 			// Attached to the grip, the saber also gets the headset's last-moment pose update.
 			Sabers[H]->SetWorldLocationAndRotation(Base, Along.ToOrientationQuat());
 		}
@@ -1018,6 +1039,7 @@ void AJiggaPawn::Tick(float Dt)
 	Super::Tick(Dt);
 	DemoAge += Dt;
 	Audio->Tick();
+	if (Mode != EMode::Results) Audio->EndTune();
 	if (!bCentered) Recenter();
 	ReadInput(Dt);
 	if (Pending.IsValid() && Pending.IsReady())
@@ -1127,6 +1149,12 @@ void AJiggaPawn::Tick(float Dt)
 		const jigga::Vec Head = FromWorld(Camera->GetComponentLocation());
 		for (const jigga::Event& Event : Game->Update(Time, Swings, &Head))
 		{
+			if (Event.Kind == jigga::Event::Block && !Event.bHit)
+			{
+				FView& Each = Sight[Event.Note.Side];
+				Each.Misses++;
+				Each.Missed += Time - Each.Last < .45;
+			}
 			if (Event.Kind == jigga::Event::Trail) UE_LOG(LogJigga, Display, TEXT("Ribbon %s, %.2f m away on average"), Event.bHit ? TEXT("held") : TEXT("let go"), Event.Delta);
 			React(Event, Time);
 		}
@@ -1156,6 +1184,19 @@ void AJiggaPawn::Tick(float Dt)
 	for (int32 H = 0; H < 2; H++) CubeSkins[H]->SetScalarParameterValue(TEXT("Pulse"), Pulse);
 	for (int32 I = 1; I < 3; I++) Arena[I]->SetScalarParameterValue(TEXT("Clock"), Mode == EMode::Playing || Mode == EMode::Paused ? Time : GetWorld()->GetTimeSeconds());
 	for (int32 I = 0; I < 3; I++) Arena[I]->SetScalarParameterValue(TEXT("Pulse"), Pulse);
+
+	// The world comes toward the player, faster during a streak. It changes speed gently, for comfort.
+	const float Wanted = Mode == EMode::Playing ? 4 + 1.5f * Heat + 2.5f * Blaze + 1.5f * BuildUp : Mode == EMode::Paused ? 0 : .8f;
+	Going = FMath::FInterpTo(Going, Wanted, Dt, Mode == EMode::Paused ? 4 : .8f);
+	Travelled = FMath::Fmod(Travelled + Going * Dt, FJiggaMesh::Stretch);
+	Arena[1]->SetScalarParameterValue(TEXT("Travel"), Travelled);
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Roadside); I++)
+	{
+		// The furthest stretch rises out of the ground as it comes near.
+		const double Off = (I - 1) * FJiggaMesh::Stretch - Travelled, Rise = FMath::Max(.001, 1 - FMath::SmoothStep(46., 74., Off + FJiggaMesh::Stretch / 2));
+		Roadside[I]->SetRelativeLocation(FVector(Off * 100, 0, -152 * (1 - Rise)));
+		Roadside[I]->SetRelativeScale3D(FVector(1, 1, Rise));
+	}
 
 	const bool bPlaying = Mode == EMode::Playing;
 	MenuCard->SetVisibility(!bPlaying);

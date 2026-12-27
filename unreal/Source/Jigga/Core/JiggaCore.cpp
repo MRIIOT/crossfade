@@ -603,7 +603,7 @@ double Length(const Blade& B) { return std::hypot(B.Tip.X - B.Base.X, B.Tip.Y - 
 struct Contact
 {
 	double Delta = std::numeric_limits<double>::infinity();
-	double Aside = Reach; // How far the cut passes from the centre
+	double Aside = 1; // How far the cut passes from the centre
 	bool bWrongWay = false;
 };
 Contact FindCut(const Note& N, const Blade& Before, const Blade& Now, double Start, double Dt)
@@ -611,6 +611,7 @@ Contact FindCut(const Note& N, const Blade& Before, const Blade& Now, double Sta
 	const double Target = (N.Time - Start) / Dt;
 	const double Earliest = std::max(0.0, Target - Window / Dt), Latest = std::min(1.0, Target + Window / Dt);
 	const int Steps = std::max(1, (int)std::ceil(std::max(Length(Before), Length(Now)) / 0.06));
+	const double Close = Reach + Now.Loose;
 	Contact Right, Wrong;
 	Wrong.bWrongWay = true;
 	// Measure from the block, turned to match it.
@@ -636,10 +637,10 @@ Contact FindCut(const Note& N, const Blade& Before, const Blade& Now, double Sta
 				From -= HitZ + N.Speed * (Start - N.Time);
 				Travel -= N.Speed * Dt;
 			}
-			if (std::abs(Travel) < 1e-8) bMiss = std::abs(From) > Reach;
+			if (std::abs(Travel) < 1e-8) bMiss = std::abs(From) > Close;
 			else
 			{
-				const double X = (-Reach - From) / Travel, Y = (Reach - From) / Travel;
+				const double X = (-Close - From) / Travel, Y = (Close - From) / Travel;
 				Enter = std::max(Enter, std::min(X, Y));
 				Exit = std::min(Exit, std::max(X, Y));
 				bMiss = Exit < Enter;
@@ -1054,7 +1055,7 @@ Vec Follow(const Note& N, double Time)
 	const double U = N.Hold > 0 ? std::clamp((Time - N.Time) / N.Hold, 0.0, 1.0) : 0;
 	// One curve, which leaves the way the first cut goes and arrives the way the next one does.
 	const Vec Out = Direction(N.Flow), In = Direction(N.EndFlow);
-	constexpr double Sweep = 1.1;
+	constexpr double Sweep = 1.5;
 	const double S = U * U * (3 - 2 * U), A = Sweep * U * (1 - U) * (1 - U), B = Sweep * U * U * (U - 1);
 	return { N.Position.X + (N.End.X - N.Position.X) * S + A * Out.X + B * In.X, N.Position.Y + (N.End.Y - N.Position.Y) * S + A * Out.Y + B * In.Y, HitZ };
 }
@@ -1153,6 +1154,21 @@ double Game::SwingBefore(const Blade& Now) const
 	return Most;
 }
 
+// How far a blade is from the nearest part of a ribbon. Any part of the blade may
+// touch it, wherever it passes the player.
+double FromRibbon(const Note& N, const Blade& B, double Time)
+{
+	double Least = 1e9;
+	for (int I = -6; I <= 7; I++)
+	{
+		const double When = std::clamp(Time + I * TrailPast / 6, N.Time, N.Time + N.Hold);
+		Vec On = Follow(N, When);
+		On.Z += N.Speed * (Time - When);
+		Least = std::min(Least, Distance(B, On));
+	}
+	return Least;
+}
+
 std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, const Vec* Head)
 {
 	std::vector<Event> Events;
@@ -1240,17 +1256,15 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 		const double Until = N.Time + N.Hold - TrailStop;
 		if (Time > N.Time + TrailStart && Time <= Until)
 		{
-			// Being a little early or late along it is fine.
 			for (const Blade& B : Blades)
 				if (B.Side == N.Side)
 				{
-					T.Off += Distance(B, Follow(N, Time));
+					T.Off += FromRibbon(N, B, Time);
 					T.Seen++;
 				}
 			for (const Blade& B : Blades)
 				if (B.Side == N.Side)
-					for (int Off = -2; Off <= 2; Off++)
-						T.Grip = std::max(T.Grip, std::clamp((TrailReach - Distance(B, Follow(N, Time + Off * 0.06))) / (TrailReach - TrailCore), 0.0, 1.0));
+					T.Grip = std::max(T.Grip, std::clamp((TrailReach - FromRibbon(N, B, Time)) / (TrailReach - TrailCore), 0.0, 1.0));
 			T.bOn = T.Grip > 0;
 			if (T.bOn && Dt < 0.125) T.Held += Dt;
 			for (; T.Held - T.Paid >= 0.1; T.Paid += 0.1) Score += 6 * Multiplier();

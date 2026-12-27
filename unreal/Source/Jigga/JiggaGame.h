@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/JiggaArm.h"
 #include "Async/Future.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
@@ -161,6 +162,10 @@ private:
 	float EdgeFlash = 0, BuildUp = 0;
 	int32 LastHit = 0;
 	float Bang = 0, Reward = 0; // The last big moment, and what a long streak has earned
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Roadside[4]; // Stretches of the way, one after another
+	double Travelled = 0;
+	float Going = 0, Blaze = 0; // Metres a second, and how far a long streak has gone
+	double Fired = -100;
 	float Heat = 0, Sweep = 0; // How far a streak has lit the world, and its latest wave
 	double LastCutTime = -100; // Of the last block cut, to notice both of a pair
 	FVector LastCutAt;
@@ -242,6 +247,9 @@ private:
 	bool bTracked[2] = {}; // Seen now, or lost so briefly that its place can be guessed
 	bool bSwept[2] = {};   // Whether it moved here from its last place, rather than jumping
 	bool bKnown[2] = {}, bInView[2] = {};
+	jigga::Arm Arms[2];
+	struct FView { float Out = 0, Longest = 0, Guessed = 0, Jump = 0; int32 Spells = 0, Missed = 0, Misses = 0; double Last = -100; };
+	FView Sight[2]; // What the headset could see of each controller during a song
 	float Away[2] = {};    // Seconds since the headset last had its position
 	FVector HandFrom[2];      // From the eyes to the hand
 	FQuat Turned[2];

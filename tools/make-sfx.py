@@ -1,10 +1,11 @@
-"""Create Jigga's sound effects with ElevenLabs, as 48 kHz mono WAV files.
+"""Create Jigga's sound effects and short tunes with ElevenLabs, as 48 kHz mono WAV files.
 
 python tools/make-sfx.py path/to/key.txt [name ...]
-Without names, makes only the sounds that are missing. Needs numpy.
+Without names, makes only the sounds that are missing. Needs numpy, and ffmpeg for tunes.
 The key is only sent to ElevenLabs. Never commit it.
 """
 import json
+import subprocess
 import sys
 import time
 import urllib.error
@@ -49,9 +50,13 @@ SOUNDS = {
     # Between songs
     'Pause': (0.6, 0.5, .55, 'Synth tape slowing to a stop, falling pitch, short'),
     'Resume': (0.6, 0.5, .55, 'Synth tape spinning up to speed, rising pitch, short'),
-    'Failed': (2.0, 1.9, .75, 'Power shutting down, energy core dying, falling synth drone'),
-    'Finish': (2.2, 2.2, .7, 'Triumphant short synthwave fanfare stinger, level complete'),
-    'Best': (2.0, 2.0, .7, 'Glittering celebratory synth arpeggio rising into a bright shimmer, new high score'),
+}
+SYNTHWAVE = 'Instrumental 1980s synthwave {} for a video game results screen. No vocals. Starts instantly on the downbeat with no intro. '
+# Name: (seconds, loudness, description). Each becomes a stereo pair of files, NameL and NameR.
+MUSIC = {
+    'Win': (16, .17, SYNTHWAVE.format('victory music') + '124 BPM, major key. Catchy soaring lead synth melody, warm analog arpeggios, driving synth bass, punchy gated drums with claps, lush pads. Triumphant and joyful. Ends on a big held major chord.'),
+    'Record': (20, .18, SYNTHWAVE.format('new high score celebration') + 'Opens with a crash. 128 BPM, major key. Euphoric layered melody, octave bass, full drums, tom fills, sparkling arpeggios, key lift near the end, enormous final chord.'),
+    'Lose': (10, .15, SYNTHWAVE.format('game over music') + '90 BPM, minor key, wistful short synth melody, soft bass and slow gated drums, encouraging, winding down to a gentle final chord.'),
 }
 RATE = 48000
 
@@ -63,7 +68,9 @@ def fetch(key, text, seconds):
     for attempt in range(4):
         try:
             with urllib.request.urlopen(request, timeout=90) as reply:
-                return np.frombuffer(reply.read(), '<i2').astype(np.float32) / 32768
+                sound = np.frombuffer(reply.read(), '<i2').astype(np.float32) / 32768
+                # It may answer in stereo.
+                return sound if len(sound) < 1.5 * seconds * RATE else sound[:len(sound) // 2 * 2].reshape(-1, 2).mean(1)
         except urllib.error.HTTPError as error:
             if error.code != 429 or attempt == 3:
                 raise RuntimeError(f'HTTP {error.code}: {error.read()[:300].decode(errors="replace")}')
@@ -92,7 +99,35 @@ def finish(name, sound, keep, peak):
     return sound * (peak / np.abs(sound).max())
 
 
+def compose(key, name):
+    seconds, _, text = MUSIC[name]
+    body = json.dumps({'prompt': text, 'music_length_ms': seconds * 1000, 'force_instrumental': True}).encode()
+    request = urllib.request.Request('https://api.elevenlabs.io/v1/music?output_format=mp3_44100_192', body, {'xi-api-key': key, 'Content-Type': 'application/json', 'User-Agent': 'sfx-tool'})
+    try:
+        with urllib.request.urlopen(request, timeout=180) as reply:
+            return master(name, reply.read())
+    except urllib.error.HTTPError as error:
+        return f'{name}: FAILED, HTTP {error.code}'
+
+
+def master(name, mp3):
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', '-', '-ac', '2', '-ar', str(RATE), '-f', 'f32le', '-'], input=mp3, capture_output=True, check=True).stdout
+    sound = np.frombuffer(raw, '<f4').reshape(-1, 2).astype(float)
+    # From the first note until the last has rung out.
+    heard = np.flatnonzero(np.abs(sound).max(1) > .02)
+    sound = sound[max(0, heard[0] - 48):heard[-1]].copy()
+    sound[-RATE // 2:] *= np.linspace(1, 0, RATE // 2)[:, None]
+    sound = np.tanh(sound * MUSIC[name][1] / np.sqrt((sound ** 2).mean()) / .9) * .9
+    for c in range(2):
+        with wave.open(str(OUT / f'{name}{"LR"[c]}.wav'), 'wb') as out:
+            out.setparams((1, 2, RATE, 0, 'NONE', ''))
+            out.writeframes((sound[:, c] * 32767).astype('<i2').tobytes())
+    return f'{name}: {len(sound) / RATE:.1f} s, peak {np.abs(sound).max():.2f}'
+
+
 def make(key, name):
+    if name in MUSIC:
+        return compose(key, name)
     seconds, keep, peak, text = SOUNDS[name]
     try:
         sound = finish(name, fetch(key, text, seconds), keep, peak)
@@ -109,8 +144,8 @@ def make(key, name):
 if __name__ == '__main__':
     key = Path(sys.argv[1]).read_text().strip()
     OUT.mkdir(parents=True, exist_ok=True)
-    names = sys.argv[2:] or [n for n in SOUNDS if not (OUT / f'{n}.wav').exists()]
-    with ThreadPoolExecutor(3) as pool:
+    names = sys.argv[2:] or [n for n in SOUNDS if not (OUT / f'{n}.wav').exists()] + [n for n in MUSIC if not (OUT / f'{n}L.wav').exists()]
+    with ThreadPoolExecutor(2) as pool:
         results = list(pool.map(lambda n: make(key, n), names))
     print('\n'.join(results))
     sys.exit(any('FAILED' in r for r in results))
