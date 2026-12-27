@@ -26,6 +26,8 @@ Move either thumbstick right or down for later songs and left or up for earlier 
 
 Select **Play** to stop the preview and open the modifiers. The song loads meanwhile, and the spinning ring follows decoding, rhythm analysis and playback preparation. Point at a dial to see what it does and pull the trigger to switch it, then select **Play** again to start. If the song is still loading, it starts as soon as it is ready. **Back** or B/Y returns to your library.
 
+The round arrow at the right turns between three pages. **Blocks** has arrows, scoring, doubles and speed. **Stage** has walls, bombs, energy, trails, the drop and memory. **Practice** slows the song down or starts it partway through, and lasts until you choose another song. **Reset** puts all three back.
+
 On pause, the ring around the record marks your position in the song. **Resume** continues there, **Restart** starts the level over, and **Songs** returns to your library.
 
 Tap the dial left of **Play** to cycle through **Easy**, **Normal** and **Hard**. Easy is as busy as Hard was before blocks had arrows, and best scores start again with the new scoring. The right dial cycles through **Left**, **Right** and **Both** for the sabers. The gear at the top right opens **Settings**. Adjust volume and beat delay with the minus and plus buttons. Select **Done** or press B/Y to return. If the cubes arrive early, increase the delay.
@@ -56,4 +58,4 @@ To remove a saved song, select its cover, choose **Delete**, then confirm. The p
 
 The beat detection and block patterns are in `unreal/Source/Jigga/Core`. Check changes with `pwsh tools/test-rhythm.ps1`. [How blocks follow the song](rhythm-analysis.md) explains them.
 
-The Orbit PNGs ship in `unreal/Content/MenuArt/Orbit`. To regenerate them from the project root, run `blender -b --factory-startup --python-exit-code 1 -P unreal/Scripts/orbit.py` with Blender 5.3. For desktop screenshots use `-JiggaDemo -JiggaShots -JiggaOrbit -JiggaTips` with a starter WAV and three test WAVs in `unreal/Saved/Music`. The last shot displays the deletion prompt and leaves the files intact.
+The Orbit PNGs ship in `unreal/Content/MenuArt/Orbit`. To regenerate them from the project root, run `blender -b --factory-startup --python-exit-code 1 -P unreal/Scripts/orbit.py` with Blender 5.3. To test on a PC, add `-JiggaDemo` with `-JiggaSong=` and the start of a file name in `unreal/Saved/Music`. `-JiggaLevel=0` to `2`, `-JiggaStart=0` to `3` and `-JiggaSlow=0` to `2` choose how it plays, `-JiggaFilm=1 -JiggaFilmName=test` takes a picture every second, `-JiggaClumsy` hits walls and bombs, and `-JiggaIdle` misses everything. For desktop screenshots use `-JiggaDemo -JiggaShots -JiggaOrbit -JiggaTips` with a starter WAV and three test WAVs in `unreal/Saved/Music`. The last shot displays the deletion prompt and leaves the files intact.

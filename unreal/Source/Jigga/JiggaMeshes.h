@@ -25,6 +25,8 @@ struct FJiggaMesh
 	/** Marks for the front of a block, 100 wide: a chevron pointing right, or a dot. */
 	static FJiggaMesh Arrow();
 	static FJiggaMesh Dot();
+	/** A spiked ball. */
+	static FJiggaMesh Bomb();
 	static FJiggaMesh Sky();
 	static FJiggaMesh Floor();
 	static FJiggaMesh Scenery();

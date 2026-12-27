@@ -1,4 +1,5 @@
 #include "JiggaAudio.h"
+#include "Core/JiggaStage.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
@@ -188,25 +189,18 @@ FString Decode(const FString& Path, std::vector<int16>& Out, int32& SampleRate)
 
 FJiggaAudio::FJiggaAudio()
 {
-	for (int32& Voice : Voices) Voice = -1;
-	// Two bands of decaying noise: a thump and a bright slice.
-	FRandomStream Random(7);
-	const int32 Count = Rate * 9 / 100;
-	CutSound.resize(Count);
-	std::vector<float> Noise(Count);
-	for (int32 I = 0; I < Count; I++) Noise[I] = Random.FRandRange(-1.f, 1.f) * FMath::Pow(1.f - float(I) / Count, 3.f);
-	const float Bands[2][2] = { { 510, 0.89f }, { 5100, 0.39f } };
-	for (const auto& Band : Bands)
+	TArray<FString> Files;
+	const FString Folder = FPaths::ProjectContentDir() / TEXT("Sfx");
+	IFileManager::Get().FindFiles(Files, *(Folder / TEXT("*.wav")), true, false);
+	for (const FString& File : Files)
 	{
-		const double W = 2 * Pi * Band[0] / Rate, Alpha = FMath::Sin(W) / (2 * 0.85), A0 = 1 + Alpha;
-		double X1 = 0, X2 = 0, Y1 = 0, Y2 = 0;
-		for (int32 I = 0; I < Count; I++)
-		{
-			const double Y = (Alpha * Noise[I] - Alpha * X2 + 2 * FMath::Cos(W) * Y1 - (1 - Alpha) * Y2) / A0;
-			X2 = X1; X1 = Noise[I]; Y2 = Y1; Y1 = Y;
-			CutSound[I] += float(Y) * Band[1];
-		}
+		// make-sfx.py writes 48 kHz mono after a plain 44-byte header.
+		TArray<uint8> Data;
+		if (!FFileHelper::LoadFileToArray(Data, *(Folder / File)) || Data.Num() <= 44) continue;
+		const int16* First = reinterpret_cast<const int16*>(&Data[44]);
+		Sounds.Add(FPaths::GetBaseFilename(File), MakeUnique<std::vector<int16>>(First, First + (Data.Num() - 44) / 2));
 	}
+	UE_LOG(LogJiggaAudio, Display, TEXT("Sound effects: %d"), Sounds.Num());
 	Open();
 }
 
@@ -368,7 +362,7 @@ void FJiggaAudio::Render(int16* Out, int32 Frames, int64 FirstFrame)
 {
 	FMemory::Memzero(Out, Frames * 2 * sizeof(int16));
 	std::lock_guard<std::mutex> Guard(Lock);
-	const float SongGain = Volume, CutGain = Volume * Effects * 32767;
+	const float SongGain = Volume, SoundGain = Volume * Effects;
 	if (Song)
 	{
 		if (!bAnchored)
@@ -381,14 +375,44 @@ void FJiggaAudio::Render(int16* Out, int32 Frames, int64 FirstFrame)
 			if (NextFrame >= 0 && NextFrame < Count)
 				for (int32 C = 0; C < 2; C++) Out[I * 2 + C] = int16(Song->Samples[NextFrame * 2 + C] * SongGain);
 	}
-	for (const int32 Wanted = CutRequests; CutsStarted < Wanted; CutsStarted++) Voices[CutsStarted % UE_ARRAY_COUNT(Voices)] = 0;
-	for (int32& Voice : Voices)
+	auto Add = [&](int32 I, float V) { for (int32 C = 0; C < 2; C++) Out[I * 2 + C] = int16(FMath::Clamp(Out[I * 2 + C] + V, -32768.f, 32767.f)); };
+	for (FVoice& Voice : Voices)
 	{
-		if (Voice < 0) continue;
-		for (int32 I = 0; I < Frames && Voice < int32(CutSound.size()); I++, Voice++)
-			for (int32 C = 0; C < 2; C++) Out[I * 2 + C] = int16(FMath::Clamp(Out[I * 2 + C] + CutSound[Voice] * CutGain, -32768.f, 32767.f));
-		if (Voice >= int32(CutSound.size())) Voice = -1;
+		if (!Voice.Sound) continue;
+		for (int32 I = 0; I < Frames && Voice.At < Voice.Sound->size(); I++) Add(I, (*Voice.Sound)[Voice.At++] * Voice.Gain * SoundGain);
+		if (Voice.At >= Voice.Sound->size()) Voice.Sound = nullptr;
 	}
+	if (const auto* Loop = Sounds.Find(TEXT("Trail")); Loop && (HumLevel > 0 || HumNow > 0.001f))
+		for (int32 I = 0; I < Frames; I++)
+		{
+			HumNow += (HumLevel - HumNow) * 0.001f;
+			Add(I, (**Loop)[HumAt++ % (*Loop)->size()] * HumNow * SoundGain);
+		}
+}
+
+void FJiggaAudio::Cue(const TCHAR* Name, float Gain, double From)
+{
+	const auto* Found = Sounds.Find(Name);
+	UE_LOG(LogJiggaAudio, Verbose, TEXT("Sound %s%s"), Name, Found ? TEXT("") : TEXT(" is missing"));
+	if (!Found) return;
+	std::lock_guard<std::mutex> Guard(Lock);
+	Voices[NextVoice++ % UE_ARRAY_COUNT(Voices)] = { Found->Get(), size_t(FMath::Max(0.0, From) * Rate), Gain };
+}
+
+std::shared_ptr<FJiggaTrack> FJiggaTrack::Slowed(double Factor) const
+{
+	auto Out = std::make_shared<FJiggaTrack>();
+	Out->Id = Id;
+	Out->Title = Title;
+	Out->Path = Path;
+	Out->SampleRate = SampleRate;
+	Out->Duration = Duration * Factor;
+	Out->Beat.Bpm = Beat.Bpm / Factor;
+	for (const double Time : Beat.Beats) Out->Beat.Beats.push_back(Time * Factor);
+	const double Start = FPlatformTime::Seconds();
+	Out->Samples = jigga::Stretch(Samples, Factor);
+	UE_LOG(LogJiggaAudio, Display, TEXT("Slowed '%s' %.2f times in %.1f s"), *Title, Factor, FPlatformTime::Seconds() - Start);
+	return Out;
 }
 
 double FJiggaAudio::SongTimeAt(double HostTime)

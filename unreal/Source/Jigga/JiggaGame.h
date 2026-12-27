@@ -5,6 +5,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
 #include "JiggaAudio.h"
+#include "JiggaLights.h"
 #include "JiggaPanel.h"
 #include "JiggaMusic.h"
 #include "JiggaGame.generated.h"
@@ -56,6 +57,17 @@ private:
 	void Quit();
 	void ShowCubes(double Time);
 	void Burst(const jigga::Note& Note, double Angle);
+	void React(const jigga::Event& Event, double Time);
+	void DrawEffects(double Time, float Dt);
+	void ResetEffects();
+	void Rumble(int32 Hand, float Strength, float Seconds);
+	void Press(const FJiggaCanvas::FButton& Button);
+	/** The song as it is being played, which practice may have slowed. */
+	const FJiggaTrack& Current() const { return PracticeSpeed && SlowTrack ? *SlowTrack : *Track; }
+	double Slowness() const { return PracticeSpeed == 0 ? 1 : PracticeSpeed == 1 ? 1.25 : 1 / .6; }
+	/** Metres a second. */
+	double Pace() const { const int32 P = Mods().Pace; return (P == 0 ? 4 : P == 1 ? 5 : 6.5) / Slowness(); }
+	bool IsPractice() const { return PracticeSpeed || PracticeStart; }
 	void DrawMenu();
 	void DrawHud(double Time);
 
@@ -112,6 +124,18 @@ private:
 	TArray<UProceduralMeshComponent*> Targets;
 	TArray<UMaterialInstanceDynamic*> TargetSkins;
 	FBurst Bursts[4];
+	FJiggaLights Lights;
+	TArray<UProceduralMeshComponent*> Bombs;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BeamSkins[2];
+	TArray<FVector> Trace[2]; // Where each blade was, tip then middle, newest first
+	float EdgeFlash = 0, BuildUp = 0;
+	FLinearColor EdgeColor;
+	double DropAt = -100;
+	int32 BuiltFor = -1, LastMultiplier = 1, MostLights = 0, LastOver = -1;
+	bool bLowEnergy = false;
+	int32 Page = 0, PracticeSpeed = 0, PracticeStart = 0, SlowIndex = 0, SlowJob = 0;
+	std::shared_ptr<FJiggaTrack> SlowTrack;
+	TFuture<std::shared_ptr<FJiggaTrack>> SlowPending;
 	int32 NextBurst = 0;
 	TSharedPtr<SJiggaPanel> MenuPanel, HudPanel;
 	FJiggaCanvas Menu;
@@ -145,7 +169,7 @@ private:
 	int32 ScrollDirection = 0;
 	bool bScrubbing = false;
 	bool bNewBest = false, bCentered = false, bReduced = false;
-	int32 Changes[3] = {}; // For each difficulty: modifiers switched from their usual state, one bit each, then steps of pace
+	int32 Changes[3] = {}; // For each difficulty: modifiers switched from their usual state, one bit each, with steps of pace in bits 5 and 6
 	FString PendingFile;
 	bool bStartWhenReady = false;
 	int32 Level = 0, Setup = 2; // Setup: 0 left hand, 1 right hand, 2 both
