@@ -109,6 +109,15 @@ float orbit = length(tilt * float2(1., 5.9));
 float ring = exp(-abs(orbit - .443) * 45.) * .28 + exp(-abs(orbit - .435) * 190.) * .64;
 ring += .78 * exp(-abs(orbit - .48) * 330.) + .32 * exp(-abs(orbit - .531) * 380.);
 col += facing * float3(1., .52, .27) * ring * (1. - step(0., tilt.y) * disc);
+// A streak lights curtains across the sky and wakes the planet, a little more on each beat.
+// It steps back as a drop lands, which is bright enough.
+float warm = Heat * .72 * (1. - .85 * Drop);
+float wave = Sweep * .8 * (1. - .85 * Drop);
+float curtain = exp(-abs(h - .36 - .16 * (vapor - .5)) * 7.) * smoothstep(.30, .62, mist + .2 * sin(a * 9. + vapor * 6.));
+col += lerp(float3(.05, .62, .66), float3(.72, .16, .80), saturate(h * 1.6 + .4 * sin(a * 3.))) * curtain * warm * (.75 + .25 * Pulse);
+col += facing * float3(1., .52, .27) * ring * (1. - step(0., tilt.y) * disc) * warm * (.5 + .4 * Pulse);
+col += float3(.95, .36, .30) * facing * exp(-abs(d) * 13.) * warm * (.22 + .22 * Pulse);
+col += float3(.45, .85, 1.) * facing * exp(-abs(d - (1. - Sweep) * 1.3) * 13.) * wave * step(0., d);
 // Darkens through a build-up, then opens up as the drop lands.
 col *= 1. - .45 * Charge + .6 * Drop;
 col += (t.noise(Noise, NoiseSampler, Parameters.SvPosition.xy) - .5) * .026;
@@ -142,6 +151,11 @@ col += float3(1., .46, .78) * t.neon(z - .85, .012) * step(x, 1.56);
 col *= 1. - .3 * Charge;
 col += float3(.25, .8, 1.) * Charge * (t.neon(x - 1.5, .03) + .5 * t.neon(x - .52, .012));
 col += float3(1., .42, .95) * Drop * exp(-abs(z - 2. - (1. - Drop) * 45.) * .4) * step(x, 40.);
+// Light runs along the rails toward the player during a streak.
+float run = pow(.5 + .5 * cos((z + Clock * 7.) * 1.35), 10.);
+col += lerp(float3(.2, .85, 1.), float3(1., .55, .25), step(p.x, 0.)) * Heat * (t.neon(x - 1.5, .03) * (.35 + 1.1 * run) + .5 * t.neon(x - .52, .010) * run);
+col += float3(.35, .12, .55) * Heat * step(x, 1.5) * (.25 + .35 * Pulse) * exp(-z * .06);
+col += float3(.45, .85, 1.) * Sweep * exp(-abs(z - 1. - (1. - Sweep) * 38.) * .55) * step(x, 40.);
 col *= .45 + .55 * smoothstep(-2., 3., z);
 return t.finish(col);
 '''
@@ -240,12 +254,15 @@ return pow(light, 2.2);
 '''
 
 
-def material(name, code, inputs, additive=False):
+def material(name, code, inputs, additive=False, cover=False):
     made = fresh(name, unreal.Material, unreal.MaterialFactoryNew())
     made.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
     made.set_editor_property('two_sided', True)
     if additive:
         made.set_editor_property('blend_mode', unreal.BlendMode.BLEND_ADDITIVE)
+    if cover:
+        # Adds light, and hides what is behind it by the vertex alpha.
+        made.set_editor_property('blend_mode', unreal.BlendMode.BLEND_ALPHA_COMPOSITE)
     node = lambda kind, y: edit.create_material_expression(made, kind, -700, y)
     custom = edit.create_material_expression(made, unreal.MaterialExpressionCustom, -300, 0)
     custom.set_editor_property('code', code.strip())
@@ -287,6 +304,9 @@ def material(name, code, inputs, additive=False):
             source.set_editor_property('parameter_name', key)
         assert edit.connect_material_expressions(source, '', custom, key), (name, key)
     assert edit.connect_material_property(custom, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    if cover:
+        alpha = node(unreal.MaterialExpressionVertexColor, 600)
+        assert edit.connect_material_property(alpha, 'A', unreal.MaterialProperty.MP_OPACITY)
     edit.recompile_material(made)
     assets.save_loaded_asset(made)
     unreal.log(f'Jigga: made {name}')
@@ -321,11 +341,11 @@ def make_input():
 
 make_input()
 noise = make_noise()
-material('M_Sky', SKY, ['P', 'Noise', 'Charge', 'Drop'])
-material('M_Track', TRACK, ['P', 'Clock', 'Pulse', 'Charge', 'Drop'])
+material('M_Sky', SKY, ['P', 'Noise', 'Pulse', 'Charge', 'Drop', 'Heat', 'Sweep'])
+material('M_Track', TRACK, ['P', 'Clock', 'Pulse', 'Charge', 'Drop', 'Heat', 'Sweep'])
 material('M_Cube', CUBE, ['P', 'N', 'W', 'V', 'Tint'])
 material('M_Mark', MARK, ['UV', 'Tint', 'Dot'], additive=True)
-material('M_Light', LIGHT, ['UV', 'Color'], additive=True)
+material('M_Light', LIGHT, ['UV', 'Color'], cover=True)
 material('M_Glow', GLOW, ['UV', 'Tint'], additive=True)
 material('M_Beam', BEAM, ['UV', 'Tint'], additive=True)
 material('M_Flat', 'return Tint.rgb;', ['Tint'], additive=True)

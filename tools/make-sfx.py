@@ -32,11 +32,7 @@ SOUNDS = {
     'Saved': (1.0, 1.0, .6, 'Cheerful short sparkling synth arpeggio, item collected'),
     'Delete': (0.6, 0.5, .6, 'Short digital dissolve, glitchy crumble falling in pitch'),
     'Error': (0.5, 0.4, .55, 'Short low double buzz, soft digital error tone'),
-    # In a song
-    'Cut1': (0.5, 0.24, .8, 'Very short sharp laser sword slicing through glass, punchy instant attack'),
-    'Cut2': (0.5, 0.24, .8, 'Very short energy blade slash with crisp electric snap, punchy instant attack'),
-    'Cut3': (0.5, 0.24, .8, 'Very short plasma blade cutting a crystal cube, tight, instant attack'),
-    'Perfect': (0.5, 0.4, .5, 'Very short bright crystalline sparkle ping, high pitched, instant attack'),
+    # In a song. make-cuts.py makes the sounds of a cut
     'Wrong': (0.5, 0.25, .6, 'Short dull metallic clank, energy blade bouncing off a shield'),
     'Miss': (0.5, 0.3, .55, 'Short soft low muffled whoosh and thud, a missed target'),
     'Bomb': (1.2, 1.1, .9, 'Punchy electric explosion with deep bass impact and crackling sparks'),

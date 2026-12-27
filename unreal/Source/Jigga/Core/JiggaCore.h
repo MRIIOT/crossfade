@@ -11,6 +11,7 @@ namespace jigga
 {
 constexpr double CubeSize = 0.36;
 constexpr double HitZ = -0.85;
+constexpr double SpeedRange = 0.14; // How far the music moves the blocks' speed
 constexpr double Lead = 2;
 constexpr double Window = 0.16;
 constexpr double BleepClear = 0.55; // Seconds without anything else around a censored word
@@ -90,7 +91,8 @@ Vec Direction(int Cut);
 struct Blade { Hand Side; Vec Base, Tip; };
 
 // Side is -1 to block the left half, 1 the right half or 0 for above.
-struct Wall { double From, To; int Side; };
+struct Wall { double From, To; int Side; double Speed = 4; };
+constexpr double TrailReach = 0.26; // How near its path a saber has to be
 constexpr double WallEdge = 0.06, WallBottom = -0.18, HeadSize = 0.08;
 struct Bomb { int Id; double Time; Vec Position; double Speed = 4; };
 constexpr double BombSize = 0.12;

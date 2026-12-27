@@ -8,6 +8,7 @@ class UMaterialInterface;
 /**
  * Every glowing effect, rebuilt each frame into one mesh. Sparks, rings, saber
  * trails and walls together cost the headset a single additive draw.
+ * Cover is how much a quad hides what is behind it.
  * Positions are in centimetres and colours in display RGB.
  */
 class FJiggaLights
@@ -21,7 +22,9 @@ public:
 	/** Move and draw the sparks and rings, then send everything to the screen. */
 	void End(float Dt);
 
-	void Quad(const FVector& A, const FVector& B, const FVector& C, const FVector& D, const FLinearColor& Color, ESoft Soft = Solid);
+	void Quad(const FVector& A, const FVector& B, const FVector& C, const FVector& D, const FLinearColor& Color, ESoft Soft = Solid, float Cover = 0);
+	/** A smooth glowing band through these points, turned to face the eyes and fading toward its end. */
+	void Band(TConstArrayView<FVector> Path, float Width, const FLinearColor& Color);
 	/** A glowing line that turns to face the eyes. */
 	void Line(const FVector& A, const FVector& B, float Width, const FLinearColor& Color);
 	void Glow(const FVector& At, float Size, const FLinearColor& Color);

@@ -20,9 +20,9 @@ struct Rules { double Count, Gap, Same, Pair, Pairs, OnBeat, Solo; int Parts, Ou
 const Rules& RulesFor(Difficulty Level)
 {
 	static const Rules All[3] = {
-		{ 8.8, 0.165, 0.36, 0.36, 0.16, 1.04, 0.3, 2, 0, 0 },
-		{ 12, 0.15, 0.32, 0.34, 0.18, 1.04, 0.27, 4, -1, 1 },
-		{ 17, 0.12, 0.24, 0.28, 0.22, 1, 0.21, 4, -1, 2 },
+		{ 8.8, 0.165, 0.36, 0.36, 0.20, 1.04, 0.3, 2, 0, 0 },
+		{ 12, 0.15, 0.32, 0.34, 0.23, 1.04, 0.27, 4, -1, 1 },
+		{ 17, 0.12, 0.24, 0.28, 0.26, 1, 0.21, 4, -1, 2 },
 	};
 	return All[(int)Level];
 }
@@ -143,13 +143,13 @@ struct Group
 
 // Choose the strongest steps that leave time to swing. A row may repeat, so
 // the space between its end and its start counts too.
-void Choose(Group& G, const Rules& R, int Spacing, double TempoScale)
+void Choose(Group& G, const Rules& R, int Spacing, double TempoScale, double Drive)
 {
 	const int Size = (int)G.Mean.size(), Row = 8 * R.Parts;
 	const double Level = Loudness(G.Mean);
 	G.Chosen.assign(Size, false);
 	if (Level < 0.06) return; // Silence
-	const double Busy = std::clamp(Level, 0.3, 1.5);
+	const double Busy = std::clamp(Level * Drive, 0.3, 1.5);
 	int Wanted = (int)std::floor(R.Count * TempoScale * Busy * Size / Row + 0.5);
 	// A quiet passage still has its own accents.
 	const double Floor = std::min(0.35, 0.8 * Level);
@@ -161,9 +161,18 @@ void Choose(Group& G, const Rules& R, int Spacing, double TempoScale)
 		Appeal[I] = G.Mean[I].Weight() * (G.Mean[I].Tick % R.Parts == 0 ? R.OnBeat : G.Mean[I].Tick % R.Parts * 2 == R.Parts ? 1 : 0.9);
 	}
 	std::stable_sort(Order.begin(), Order.end(), [&](int A, int B) { return Appeal[A] > Appeal[B]; });
-	for (int I : Order)
+	while (Wanted > 0 && !Order.empty())
 	{
-		if (Wanted <= 0) break;
+		// Blocks gather into runs, which leaves rests between them.
+		auto Pull = [&](int I)
+		{
+			for (int J : { I - Spacing, I + Spacing }) if (J >= 0 && J < Size && G.Chosen[J]) return (Drive > 1 ? 1.2 : 1.08) * Appeal[I];
+			return Appeal[I];
+		};
+		auto Best = Order.begin();
+		if (Spacing == 1 && Drive != 1) for (auto It = Order.begin(); It != Order.end(); ++It) if (Pull(*It) > Pull(*Best)) Best = It;
+		const int I = *Best;
+		Order.erase(Best);
 		if (G.Mean[I].Weight() < Floor) continue;
 		bool bNear = false;
 		for (int J = 0; J < Size; J++)
@@ -188,6 +197,55 @@ std::vector<Bar> SongBars(const Options& Setup, const std::vector<double>& Grid)
 	const size_t First = OpeningBeat(All, 2) * 2;
 	for (size_t I = First; I + 8 < All.size(); I += 8)
 		Out.push_back({ All[I].Time, All[I + 8].Time, Setup.Beat.Heard.Flux.empty() ? 1 : Loudness(Slots(All.begin() + I, All.begin() + I + 8)) });
+	return Out;
+}
+
+double Pacing::At(double Time) const
+{
+	if (Points.empty()) return 0;
+	const auto Next = std::lower_bound(Points.begin(), Points.end(), Time, [](const std::pair<double, double>& P, double T) { return P.first < T; });
+	if (Next == Points.begin()) return Points[0].second;
+	if (Next == Points.end()) return Points.back().second;
+	const auto Before = std::prev(Next);
+	return Before->second + (Next->second - Before->second) * (Time - Before->first) / (Next->first - Before->first);
+}
+
+Pacing SongPacing(const Options& Setup, const std::vector<double>& Grid)
+{
+	Pacing Out;
+	const std::vector<Bar> Bars = SongBars(Setup, Grid);
+	const auto& Level = Setup.Beat.Heard.Level;
+	if (Bars.size() < 8 || Level.empty()) return Out;
+	// How busy and how loud each bar is, against the rest of the song.
+	std::vector<double> Force(Bars.size());
+	for (int Way = 0; Way < 2; Way++)
+	{
+		std::vector<double> Each;
+		for (const Bar& B : Bars)
+		{
+			double Sum = B.Energy;
+			if (Way)
+			{
+				const size_t From = std::min(Level.size(), size_t(B.Time * SoundRate)), To = std::min(Level.size(), size_t(B.End * SoundRate));
+				Sum = 0;
+				for (size_t I = From; I < To; I++) Sum += Level[I];
+				Sum /= std::max<size_t>(1, To - From);
+			}
+			Each.push_back(Sum);
+		}
+		double Mean = 0, Spread = 0;
+		for (double V : Each) Mean += V / Each.size();
+		for (double V : Each) Spread += (V - Mean) * (V - Mean) / Each.size();
+		// A song that hardly changes shouldn't have its noise blown up.
+		Spread = std::max({ std::sqrt(Spread), 0.06 * Mean, 1e-9 });
+		for (size_t I = 0; I < Each.size(); I++) Force[I] += std::clamp((Each[I] - Mean) / Spread, -2.0, 2.0) / 2;
+	}
+	for (int I = 0; I < (int)Bars.size(); I++)
+	{
+		double Sum = 0, Weight = 0;
+		for (int J = std::max(0, I - 2); J <= std::min((int)Bars.size() - 1, I + 2); J++) { const double W = 3 - std::abs(I - J); Sum += W * Force[J]; Weight += W; }
+		Out.Points.push_back({ (Bars[I].Time + Bars[I].End) / 2, std::clamp(Sum / Weight, -1.0, 1.0) });
+	}
 	return Out;
 }
 
@@ -231,6 +289,15 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 	if (Part) Rows.emplace_back(All.begin(), All.begin() + Part);
 	for (size_t I = Part; I < All.size(); I += Row) Rows.emplace_back(All.begin() + I, All.begin() + std::min(I + Row, All.size()));
 
+	// Each eight bars start easy and end with a run, and louder parts of the
+	// song are busier. A phrase from memory has to repeat exactly, so it can't.
+	const Pacing Pace = Mods.bMemory ? Pacing() : SongPacing(Setup, Grid);
+	constexpr double Phrase[4] = { -0.30, 0, -0.10, 0.38 };
+	std::vector<double> Drives(Rows.size(), 1);
+	const int Opening = Part ? 1 : 0;
+	for (int I = Opening; I < (int)Rows.size() && !Pace.Points.empty(); I++)
+		Drives[I] = std::clamp(1 + Phrase[(I - Opening) % 4] + 0.35 * Pace.At((Rows[I][0].Time + Rows[I].back().Time) / 2), 0.5, 1.5);
+
 	std::vector<Group> Groups;
 	std::vector<std::pair<int, int>> Uses; // Group, and how often it came before
 	for (int I = 0; I < (int)Rows.size(); I++)
@@ -242,6 +309,7 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 			for (int G = 0; G < (int)Groups.size(); G++)
 			{
 				const Slots& First = Rows[Groups[G].Rows[0]];
+				if (std::abs(Drives[Groups[G].Rows[0]] - Drives[I]) > 0.15) continue;
 				if (First.size() != Row || Energy > Groups[G].Energy * 1.25 || Groups[G].Energy > Energy * 1.25) continue;
 				if (const double Value = Likeness(First, Rows[I]); Value > Best) { Best = Value; Match = G; }
 			}
@@ -266,7 +334,9 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 				for (int Each : G.Rows) Sum += Rows[Each][I].*Key;
 				G.Mean[I].*Key = Sum / G.Rows.size();
 			}
-		Choose(G, R, Spacing, std::sqrt(Row * Length / 4));
+		double Drive = 0;
+		for (int Each : G.Rows) Drive += Drives[Each] / G.Rows.size();
+		Choose(G, R, Spacing, std::sqrt(Row * Length / 4), Drive);
 	}
 
 	const std::vector<Drop> Drops = Mods.bDrop ? FindDrops(Setup, Grid) : std::vector<Drop>();

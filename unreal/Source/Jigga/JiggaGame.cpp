@@ -1114,13 +1114,11 @@ void AJiggaPawn::Tick(float Dt)
 	for (int32 H = 0; H < 2; H++)
 	{
 		LastBlades[H] = Blades[H];
-		if (Buzz[H] > 0 && (Buzz[H] -= Dt) <= 0)
-			if (APlayerController* Player = Cast<APlayerController>(GetController()))
-				Player->SetHapticsByValue(0, 0, H ? EControllerHand::Right : EControllerHand::Left);
 	}
 
 	ShowCubes(Time);
 	DrawEffects(Time, Dt);
+	SendRumble(Dt);
 	for (FBurst& Each : Bursts)
 	{
 		if (Each.Age > 0.33f) continue;
@@ -1135,7 +1133,7 @@ void AJiggaPawn::Tick(float Dt)
 	}
 	const float Pulse = Mode == EMode::Playing ? FMath::Exp(-FMath::Max(0.0, Time - Current().Beat.Beats[Beat]) * 9) : 0;
 	Arena[1]->SetScalarParameterValue(TEXT("Clock"), Mode == EMode::Playing || Mode == EMode::Paused ? Time : GetWorld()->GetTimeSeconds());
-	Arena[1]->SetScalarParameterValue(TEXT("Pulse"), Pulse);
+	for (int32 I = 0; I < 2; I++) Arena[I]->SetScalarParameterValue(TEXT("Pulse"), Pulse);
 
 	const bool bPlaying = Mode == EMode::Playing;
 	MenuCard->SetVisibility(!bPlaying);
@@ -1676,7 +1674,7 @@ void AJiggaPawn::DrawMenu()
 	for (int32 I = 0; I < Menu.Buttons.Num(); I++) if (Menu.Buttons[I].Area.IsInside(Pointer)) Over = I;
 	const bool bBusy = Mode == EMode::Loading;
 	const auto Stage = LoadStage.load();
-	if (Over != LastOver && Over >= 0) Audio->Cue(TEXT("Hover"), .3f);
+	if (Over != LastOver && Over >= 0) { Audio->Cue(TEXT("Hover"), .3f); Rumble(Pointing, .25f, .03f, 200); }
 	LastOver = Over;
 	const int32 Phase = bBusy && (!Track || SlowPending.IsValid() || !Waiting().IsEmpty()) ? int32(FMath::Fmod(FPlatformTime::Seconds(), 1.0) * 24) : 0;
 	if (Mode == EMode::Tapping)

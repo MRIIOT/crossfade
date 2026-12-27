@@ -610,7 +610,7 @@ void Test()
 						Pairs += N.Time == Last;
 						Last = N.Time;
 						Pointed += N.Cut != AnyWay;
-						Check(N.Speed == (M.Pace == 0 ? 4 : M.Pace == 1 ? 5 : 6.5), Name + ": wrong speed");
+						Check(std::abs(N.Speed / (M.Pace == 0 ? 4 : M.Pace == 1 ? 5 : 6.5) - 1) <= (Each.Heard.Flux.empty() ? 1e-9 : SpeedRange + 1e-9), Name + ": wrong speed");
 						bool bEighth = std::abs(N.Time - Grid.back()) < 0.001;
 						for (size_t I = 0; I + 1 < Grid.size(); I++) bEighth |= std::abs(N.Time - Grid[I]) < 0.001 || std::abs(N.Time - Grid[I] - (Grid[I + 1] - Grid[I]) * O.Beat.Swing) < 0.001;
 						Fine += !bEighth;

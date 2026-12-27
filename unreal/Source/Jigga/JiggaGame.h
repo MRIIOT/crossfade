@@ -61,13 +61,16 @@ private:
 	void React(const jigga::Event& Event, double Time);
 	void DrawEffects(double Time, float Dt);
 	void ResetEffects();
-	void Rumble(int32 Hand, float Strength, float Seconds);
+	/** Vibrate a controller, unless something stronger already does. */
+	void Rumble(int32 Hand, float Strength, float Seconds, float Hz = 160);
+	void SendRumble(float Dt);
+	/** Celebrate a streak: light sweeps out and both controllers kick. */
+	void Surge(float Strength);
 	void Press(const FJiggaCanvas::FButton& Button);
 	/** The song as it is being played, which practice may have slowed. */
 	const FJiggaTrack& Current() const { return PracticeSpeed && SlowTrack ? *SlowTrack : *Track; }
 	double Slowness() const { return PracticeSpeed == 0 ? 1 : PracticeSpeed == 1 ? 1.25 : 1 / .6; }
 	/** Metres a second. */
-	double Pace() const { const int32 P = Mods().Pace; return (P == 0 ? 4 : P == 1 ? 5 : 6.5) / Slowness(); }
 	bool IsPractice() const { return PracticeSpeed || PracticeStart; }
 	void DrawMenu();
 	void DrawHud(double Time);
@@ -154,6 +157,9 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BeamSkins[2];
 	TArray<FVector> Trace[2]; // Where each blade was, tip then middle, newest first
 	float EdgeFlash = 0, BuildUp = 0;
+	float Heat = 0, Sweep = 0; // How far a streak has lit the world, and its latest wave
+	double LastCutTime = -100; // Of the last block cut, to notice both of a pair
+	FVector LastCutAt;
 	FLinearColor EdgeColor;
 	double DropAt = -100;
 	int32 BuiltFor = -1, LastMultiplier = 1, MostLights = 0, LastOver = -1;
@@ -235,7 +241,11 @@ private:
 	float Away[2] = {};    // Seconds since the headset last had its position
 	FVector HandFrom[2];      // From the eyes to the hand
 	FQuat Turned[2];
-	float Lost = 0, Buzz[2] = {};
+	float Lost = 0;
+	struct FBuzz { float Strength = 0, Seconds = 0, Left = 0, Hz = 160; };
+	FBuzz Buzz[2];
+	float Humming[2] = {}, HummingHz[2] = {}; // Steady vibration, set again each frame
+	bool bBuzzing[2] = {};
 	enum EButton { LeftTrigger, RightTrigger, PauseButton, BackButton, MenuButton, ButtonCount };
 	UPROPERTY() TObjectPtr<UInputAction> Actions[ButtonCount];
 	bool bHeld[ButtonCount] = {};

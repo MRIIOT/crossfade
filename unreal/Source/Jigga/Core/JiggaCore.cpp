@@ -777,9 +777,11 @@ std::vector<Note> MakeNotes(const Options& Setup, const Doubles& Grid)
 			N.bCall = S.bCall;
 			N.bEcho = S.bEcho;
 			N.Hold = S.Hold;
-			// Carry on the way the cut went, ready for the next to swing back.
+			if (!N.Hold) continue;
+			// Carry on the way the cut went, then sweep across to whichever side has room.
 			const Vec Way = Direction(S.Cut);
-			if (N.Hold) N.End = { std::clamp(N.Position.X + Way.X * 0.16, -0.74, 0.74), std::clamp(N.Position.Y + Way.Y * 0.16, -0.63, -0.20), HitZ };
+			const double Lane = N.Position.X < 0 ? -1 : 1, Out = std::abs(N.Position.X);
+			N.End = { Lane * (Out < 0.5 ? 0.76 : 0.24), std::clamp(N.Position.Y + Way.Y * 0.14, -0.58, -0.24), HitZ };
 		}
 		return Notes;
 	}
@@ -877,12 +879,19 @@ Chart MakeLevel(const Options& Setup)
 	if (Mods.bDrop && !Setup.Beat.Heard.Flux.empty()) Out.Drops = FindDrops(Setup, Grid);
 	if (Mods.bBleeps) AddBleeps(Setup, Grid, Out.Drops, Out.Notes);
 	if (Grid.size() >= 10) AddStage(Setup, Grid, Out);
+	// Everything comes a little faster in the loud parts, and slower in the calm ones.
+	const double Usual = Mods.Pace == 0 ? 4 : Mods.Pace == 1 ? 5 : 6.5;
+	const Pacing Pace = Mods.bMemory ? Pacing() : SongPacing(Setup, Grid);
+	auto SpeedAt = [&](double Time) { return Usual * (1 + SpeedRange * Pace.At(Time)); };
+	for (Note& N : Out.Notes) { N.Speed = SpeedAt(N.Time); N.Position.Z = HitZ - N.Speed * Lead; }
+	for (Wall& W : Out.Walls) W.Speed = SpeedAt(W.From);
+	for (Bomb& B : Out.Bombs) { B.Speed = SpeedAt(B.Time); B.Position.Z = HitZ - B.Speed * Lead; }
 	for (Note& N : Out.Notes)
 	{
 		if (!Mods.bArrows) N.Cut = AnyWay;
 		N.Time *= Setup.Slow; N.Hold *= Setup.Slow; N.Speed /= Setup.Slow;
 	}
-	for (Wall& W : Out.Walls) { W.From *= Setup.Slow; W.To *= Setup.Slow; }
+	for (Wall& W : Out.Walls) { W.From *= Setup.Slow; W.To *= Setup.Slow; W.Speed /= Setup.Slow; }
 	for (Bomb& B : Out.Bombs) { B.Time *= Setup.Slow; B.Speed /= Setup.Slow; }
 	for (Drop& D : Out.Drops) { D.From *= Setup.Slow; D.Time *= Setup.Slow; D.To *= Setup.Slow; }
 	if (Setup.StartAt > 0)
@@ -909,8 +918,12 @@ std::vector<Note> MakeChart(const Options& Setup) { return MakeLevel(Setup).Note
 Vec Follow(const Note& N, double Time)
 {
 	const double U = N.Hold > 0 ? std::clamp((Time - N.Time) / N.Hold, 0.0, 1.0) : 0;
-	const double Bend = 0.09 * std::sin(PI2 / 2 * U) * (N.Position.X < 0 ? -1 : 1);
-	return { N.Position.X + (N.End.X - N.Position.X) * U + Bend, N.Position.Y + (N.End.Y - N.Position.Y) * U, HitZ };
+	// One smooth arch across the player, over a low block or under a high one.
+	const Vec Way = Direction(N.Flow), Span{ N.End.X - N.Position.X, N.End.Y - N.Position.Y };
+	const double Arch = (N.Position.Y + N.End.Y) / 2 < -0.41 ? 0.30 : -0.28, Round = std::sin(PI2 / 2 * U), S = U * U * (3 - 2 * U);
+	// Leave along the cut, unless that fights the arch.
+	const double Leave = U * (1 - U) * (1 - U) * (Way.Y * Arch < 0 ? 0 : 0.4);
+	return { N.Position.X + Span.X * S + Leave * Way.X, N.Position.Y + Span.Y * S + Leave * Way.Y + Arch * Round, HitZ };
 }
 
 Vec DodgeWell(const std::vector<Wall>& Walls, double Time)
@@ -1087,14 +1100,14 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 		const Note& N = T.Note;
 		T.bOn = false;
 		// The cut itself carries the blade past the start of the trail.
-		if (Time > N.Time + 0.2 && Time <= N.Time + N.Hold)
+		if (Time > N.Time + 0.25 && Time <= N.Time + N.Hold)
 		{
-			for (const Blade& B : Blades) if (B.Side == N.Side) T.bOn |= Distance(B, Follow(N, Time)) < 0.2;
+			for (const Blade& B : Blades) if (B.Side == N.Side) T.bOn |= Distance(B, Follow(N, Time)) < TrailReach;
 			if (T.bOn && Dt < 0.125) T.Held += Dt;
 			for (; T.Held - T.Paid >= 0.1; T.Paid += 0.1) Score += 6 * Multiplier();
 		}
 		if (Time <= N.Time + N.Hold) { I++; continue; }
-		const bool bHeld = T.Held >= 0.65 * (N.Hold - 0.2);
+		const bool bHeld = T.Held >= 0.5 * (N.Hold - 0.25);
 		(bHeld ? TrailsHeld : TrailsLost)++;
 		Spend(bHeld ? -0.03 : 0.03);
 		Event E;

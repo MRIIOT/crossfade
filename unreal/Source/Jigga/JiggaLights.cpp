@@ -22,14 +22,15 @@ void FJiggaLights::Clear()
 	for (FRing& R : Rings) R.Life = 0;
 }
 
-void FJiggaLights::Quad(const FVector& A, const FVector& B, const FVector& C, const FVector& D, const FLinearColor& Color, ESoft Soft)
+void FJiggaLights::Quad(const FVector& A, const FVector& B, const FVector& C, const FVector& D, const FLinearColor& Color, ESoft Soft, float Cover)
 {
 	if (Used == Most) return;
 	const int32 I = Used++ * 4;
 	Points[I] = A; Points[I + 1] = B; Points[I + 2] = C; Points[I + 3] = D;
 	const double L = Soft == Solid ? .5 : 0, H = Soft == Solid ? .5 : 1, V0 = Soft == Sprite ? 0 : .5, V1 = Soft == Sprite ? 1 : .5;
 	UVs[I] = FVector2D(L, V0); UVs[I + 1] = FVector2D(H, V0); UVs[I + 2] = FVector2D(H, V1); UVs[I + 3] = FVector2D(L, V1);
-	const FColor Tint = Color.GetClamped().ToFColor(false);
+	FColor Tint = Color.GetClamped().ToFColor(false);
+	Tint.A = uint8(255 * FMath::Clamp(Cover, 0.f, 1.f));
 	for (int32 J = 0; J < 4; J++) Colors[I + J] = Tint;
 }
 
@@ -37,6 +38,22 @@ void FJiggaLights::Line(const FVector& A, const FVector& B, float Width, const F
 {
 	const FVector Side = FVector::CrossProduct(B - A, Eye - (A + B) / 2).GetSafeNormal() * Width / 2;
 	Quad(A - Side, A + Side, B + Side, B - Side, Color, Ribbon);
+}
+
+void FJiggaLights::Band(TConstArrayView<FVector> Path, float Width, const FLinearColor& Color)
+{
+	// Neighbours share their corners, so that no joint shows.
+	auto Side = [&](int32 I)
+	{
+		const FVector Along = Path[FMath::Min(I + 1, Path.Num() - 1)] - Path[FMath::Max(I - 1, 0)];
+		const float Taper = FMath::Min(1.f, 3.f * (1 - float(I) / Path.Num()));
+		return FVector::CrossProduct(Along, Eye - Path[I]).GetSafeNormal() * Width / 2 * Taper;
+	};
+	for (int32 I = 0; I + 1 < Path.Num(); I++)
+	{
+		const FVector A = Side(I), B = Side(I + 1);
+		Quad(Path[I] - A, Path[I] + A, Path[I + 1] + B, Path[I + 1] - B, Color, Ribbon);
+	}
 }
 
 void FJiggaLights::Glow(const FVector& At, float Size, const FLinearColor& Color)

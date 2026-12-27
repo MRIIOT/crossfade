@@ -1,6 +1,7 @@
 #include "JiggaGame.h"
 #include "Camera/CameraComponent.h"
-#include "GameFramework/PlayerController.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/IInputInterface.h"
 #include "JiggaMeshes.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
@@ -14,18 +15,58 @@ const FLinearColor Danger(1, .16f, .26f), Barrier(1, .24f, .62f), White(.95f, .9
 FVector ToWorld(const jigga::Vec& P) { return ::ToWorld(P.X, P.Y, P.Z); }
 }
 
-void AJiggaPawn::Rumble(int32 Hand, float Strength, float Seconds)
+void AJiggaPawn::Rumble(int32 Hand, float Strength, float Seconds, float Hz)
 {
-	Buzz[Hand] = Seconds;
-	if (APlayerController* Player = Cast<APlayerController>(GetController()))
-		Player->SetHapticsByValue(.5f, Strength, Hand ? EControllerHand::Right : EControllerHand::Left);
+	FBuzz& Now = Buzz[Hand];
+	if (Now.Left > 0 && Now.Strength * Now.Left / Now.Seconds > Strength) return;
+	Now = { Strength, Seconds, Seconds, Hz };
+}
+
+void AJiggaPawn::SendRumble(float Dt)
+{
+	IInputInterface* Input = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetInputInterface() : nullptr;
+	for (int32 H = 0; H < 2; H++)
+	{
+		// Hit hard, hold for half of it, then fade.
+		FBuzz& Now = Buzz[H];
+		const float Pulse = Now.Left > 0 ? Now.Strength * FMath::Min(1.f, 2 * Now.Left / Now.Seconds) : 0;
+		const bool bPulse = Pulse >= Humming[H];
+		const float Power = FMath::Clamp(FMath::Max(Pulse, Humming[H]), 0.f, 1.f);
+		// Unreal's own call allows only 1 Hz, and one frame. So set the real pitch, every frame.
+		if (Input && (Power > .01f || bBuzzing[H]))
+		{
+			FHapticFeedbackValues Values;
+			Values.Amplitude = Power > .01f ? Power : 0;
+			Values.Frequency = Power > .01f ? (bPulse ? Now.Hz : HummingHz[H]) : 0;
+			Input->SetHapticFeedbackValues(0, int32(H ? EControllerHand::Right : EControllerHand::Left), Values);
+		}
+		bBuzzing[H] = Power > .01f;
+		Now.Left -= Dt;
+		Humming[H] = 0;
+	}
+}
+
+void AJiggaPawn::Surge(float Strength)
+{
+	Sweep = FMath::Max(Sweep, Strength);
+	for (int32 Side = 0; Side < 2; Side++) if (bTracked[Side]) Rumble(Side, .5f + .4f * Strength, .22f, 90);
+	Lights.Ring(::ToWorld(0, -1.48, -1.2), FVector::ForwardVector, FVector::RightVector, 700, .8f, 14, Neon[1]);
+	// Fountains of light along both rails.
+	for (int32 I = 0; I < int32(50 * Strength); I++)
+	{
+		const double Side = I % 2 ? 1 : -1;
+		Lights.Spark(::ToWorld(Side * 1.5, -1.45, -1.5 - I / 2 % 5 * 1.6), FVector(FMath::FRandRange(-40.f, 40.f), Side * FMath::FRandRange(-20.f, 90.f), FMath::FRandRange(300.f, 650.f)),
+			I % 5 ? Neon[I % 2] : White, FMath::FRandRange(.5f, 1.1f), 2.2f, 420);
+	}
 }
 
 void AJiggaPawn::ResetEffects()
 {
 	Lights.Clear();
 	for (TArray<FVector>& Each : Trace) Each.Reset();
-	EdgeFlash = 0;
+	EdgeFlash = Heat = Sweep = 0;
+	LastCutTime = -100;
+	for (FBuzz& Each : Buzz) Each = {};
 	DropAt = GlitchAt = -100;
 	LastBleep = 0;
 	BuiltFor = -1;
@@ -50,8 +91,8 @@ void AJiggaPawn::React(const jigga::Event& Event, double Time)
 		EdgeFlash = 1;
 		EdgeColor = bWall ? Barrier : Danger;
 		FeedbackUntil = Time + .8;
-		if (bWall) { Rumble(0, .7f, .16f); Rumble(1, .7f, .16f); return; }
-		Rumble(H, 1, .2f);
+		if (bWall) { Rumble(0, .9f, .25f, 70); Rumble(1, .9f, .25f, 70); return; }
+		Rumble(H, 1, .4f, 60);
 		Lights.Burst(At, 46, 520, Danger, .7f);
 		Lights.Ring(At, FVector::RightVector, FVector::UpVector, 260, .42f, 9, Danger);
 		Lights.Ring(At, FVector::RightVector, FVector::UpVector, 150, .5f, 5, FLinearColor(1, .6f, .3f));
@@ -60,6 +101,7 @@ void AJiggaPawn::React(const jigga::Event& Event, double Time)
 	if (Event.Kind == EKind::Trail)
 	{
 		Audio->Cue(Event.bHit ? TEXT("Held") : TEXT("Miss"), Event.bHit ? .45f : .3f);
+		Rumble(Event.Note.Side, Event.bHit ? .8f : .25f, Event.bHit ? .14f : .06f, Event.bHit ? 200 : 70);
 		if (Event.bHit) Lights.Burst(::ToWorld(Event.Note.End.X, Event.Note.End.Y, jigga::HitZ), 16, 230, Neon[Event.Note.Side], .45f);
 		return;
 	}
@@ -74,12 +116,12 @@ void AJiggaPawn::React(const jigga::Event& Event, double Time)
 			Audio->Cue(TEXT("Glitch"), .7f);
 			EdgeFlash = .7f;
 			EdgeColor = Barrier;
-			for (int32 Side = 0; Side < 2; Side++) if (bTracked[Side]) Rumble(Side, .8f, .18f);
+			for (int32 Side = 0; Side < 2; Side++) if (bTracked[Side]) Rumble(Side, .8f, .25f, 60);
 			return;
 		}
 		Feedback += FString::Printf(TEXT("  +%d"), Event.Points);
 		Audio->Cue(TEXT("Censor"), .75f);
-		for (int32 Side = 0; Side < 2; Side++) if (bTracked[Side]) Rumble(Side, 1, .14f);
+		for (int32 Side = 0; Side < 2; Side++) if (bTracked[Side]) Rumble(Side, 1, .22f, 200);
 		for (int32 I = 0; I < 3; I++) Lights.Ring(Middle, FVector::RightVector, FVector::UpVector, 230 + I * 170, .4f + I * .12f, 11 - I * 2, I == 1 ? White : Neon[I / 2]);
 		Lights.Burst(Middle, 60, 560, White, .6f);
 		// The word is struck out.
@@ -92,6 +134,7 @@ void AJiggaPawn::React(const jigga::Event& Event, double Time)
 	{
 		LastMultiplier = 1;
 		Audio->Cue(bWrong ? TEXT("Wrong") : TEXT("Miss"), .35f);
+		if (bTracked[Event.Note.Side]) Rumble(Event.Note.Side, .22f, .05f, 60);
 		return;
 	}
 	Feedback += FString::Printf(TEXT("  +%d"), Event.Points);
@@ -99,9 +142,22 @@ void AJiggaPawn::React(const jigga::Event& Event, double Time)
 	const FVector Swing = ToWorld(Blades[H].Tip) - ToWorld(LastBlades[H].Tip);
 	Burst(Event.Note, FMath::Atan2(Blades[H].Tip.Y - LastBlades[H].Tip.Y, Blades[H].Tip.X - LastBlades[H].Tip.X));
 	const TCHAR* Cuts[] = { TEXT("Cut1"), TEXT("Cut2"), TEXT("Cut3") };
-	Audio->Cue(bWrong ? TEXT("Wrong") : Cuts[FMath::RandHelper(3)], .42f);
-	if (bPerfect) Audio->Cue(TEXT("Perfect"), .3f);
-	Rumble(H, bPerfect ? .75f : .55f, .044f);
+	Audio->Cue(bWrong ? TEXT("Wrong") : Cuts[FMath::RandHelper(3)], bWrong ? .42f : .62f);
+	if (bPerfect) Audio->Cue(TEXT("Perfect"), .4f);
+	Rumble(H, bWrong ? .35f : bPerfect ? 1 : .75f, bPerfect ? .11f : .08f, bWrong ? 70 : bPerfect ? 130 : 160);
+	if (Event.Note.Time == LastCutTime && !Event.Note.Bleep)
+	{
+		// Both of a pair: one deep hit, with light between them.
+		Audio->Cue(TEXT("Double"), .7f);
+		for (int32 Side = 0; Side < 2; Side++) if (bTracked[Side]) Rumble(Side, 1, .17f, 80);
+		const FVector Middle = (At + LastCutAt) / 2;
+		Lights.Spark(Middle, (At - LastCutAt) * 7, White, .22f, 6, 0);
+		Lights.Spark(Middle, (LastCutAt - At) * 7, White, .22f, 6, 0);
+		for (int32 I = 0; I < 2; I++) Lights.Ring(Middle, FVector::RightVector, FVector::UpVector, 300 + I * 160, .38f, 9 - I * 3, Neon[I]);
+		Sweep = FMath::Max(Sweep, .35f);
+	}
+	LastCutTime = Event.Note.Time;
+	LastCutAt = At;
 
 	// Sparks fly the way the blade went, and better cuts throw more of them.
 	const FLinearColor Color = Neon[Event.Note.Side];
@@ -116,9 +172,17 @@ void AJiggaPawn::React(const jigga::Event& Event, double Time)
 		if (Now > LastMultiplier)
 		{
 			Audio->Cue(TEXT("Boost"), .4f);
+			Surge(.4f + .15f * Now);
 			for (int32 Side = 0; Side < 2; Side++) if (bTracked[Side]) Lights.Burst(ToWorld(Blades[Side].Tip), 14, 220, Neon[Side], .5f);
 		}
 		LastMultiplier = Now;
+	}
+	else if (Game->Combo >= 50 && Game->Combo % 25 == 0)
+	{
+		Audio->Cue(TEXT("Boost"), .45f);
+		Feedback = FString::Printf(TEXT("%d STREAK"), Game->Combo);
+		FeedbackUntil = Time + 1;
+		Surge(1);
 	}
 }
 
@@ -128,6 +192,10 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 	Lights.Begin(Eye);
 	const bool bPlaying = Mode == EMode::Playing && Game;
 	float Charge = 0, Drop = 0;
+	// The world warms up over a streak, and cools quickly when it ends.
+	const float Hot = bPlaying ? FMath::Clamp(Game->Combo / 40.f, 0.f, 1.f) : Mode == EMode::Paused ? Heat : 0;
+	Heat = FMath::FInterpTo(Heat, Hot, Dt, Hot > Heat ? 2.5f : 4.f);
+	Sweep = FMath::Max(0.f, Sweep - Dt / 1.1f);
 	int32 Balls = 0;
 	bool bHolding = false;
 	if (bPlaying)
@@ -148,6 +216,8 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 				DropAt = D.Time;
 				Audio->Cue(TEXT("Drop"), .7f);
 				EdgeFlash = .45f;
+				Sweep = 1;
+				for (int32 Side = 0; Side < 2; Side++) if (bTracked[Side]) Rumble(Side, 1, .6f, 55);
 				EdgeColor = FLinearColor(.35f, .7f, 1);
 				for (int32 J = 0; J < 3; J++)
 					Lights.Ring(::ToWorld(0, -1.48, -1.2), FVector::ForwardVector, FVector::RightVector, 420 + J * 260, .9f, 16, J % 2 ? Barrier : Neon[1]);
@@ -166,6 +236,29 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 				const FVector Foot = ::ToWorld((I % 2 ? 1 : -1) * 2.0, -1.5, -1.8 - I / 2 * 2.1);
 				Lights.Line(Foot, Foot + FVector(0, 0, 700), 26 + 40 * Drop, (I % 4 < 2 ? Neon[1] : Barrier) * Drop);
 			}
+		for (int32 H = 0; H < 2; H++) if (Charge > .05f && bTracked[H]) { Humming[H] = .3f * Charge; HummingHz[H] = 60 + 120 * Charge; }
+
+		// ---- Bars beside the track dance to the music during a streak
+		if (const jigga::Sounds& Heard = Current().Beat.Heard; Heat > .12f && Heard.Kick.size() && Heard.Flux.size())
+		{
+			// Slowed songs keep no sounds of their own, so this is always in song time.
+			auto Loud = [&](const std::vector<float>& From, double When)
+			{
+				float Most = 0;
+				for (int32 I = 0; I < 30; I++)
+					if (const int64 K = int64(When * jigga::SoundRate) - I; K >= 0 && K < int64(From.size())) Most = FMath::Max(Most, From[K] * (1 - I / 30.f));
+				return FMath::Clamp(Most / 4, 0.f, 1.f);
+			};
+			for (int32 I = 0; I < 9; I++)
+			{
+				const float Tall = (.12f + Loud(I % 2 ? Heard.Flux : Heard.Kick, Time - I * .05)) * Heat;
+				for (const double Side : { -1., 1. })
+				{
+					const FVector Foot = ::ToWorld(Side * 1.95, -1.45, -1.6 - I * 1.1);
+					Lights.Line(Foot, Foot + FVector(0, 0, 20 + 190 * Tall), 13, FMath::Lerp(Neon[Side > 0], Barrier, I / 9.f) * (.35f + .5f * Heat));
+				}
+			}
+		}
 		if (Charge > 0)
 			for (int32 H = 0; H < 2; H++)
 				if (bTracked[H] && (Setup == 2 || Setup == H) && FMath::FRand() < Dt * 90 * Charge)
@@ -178,7 +271,7 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 		// ---- Walls
 		for (const jigga::Wall& W : Game->Walls)
 		{
-			const double Near = FMath::Max(-150.0, Pace() * 100 * (W.From - Time)), Far = Pace() * 100 * (W.To - Time);
+			const double Near = FMath::Max(-150.0, W.Speed * 100 * (W.From - Time)), Far = W.Speed * 100 * (W.To - Time);
 			if (Far < -150 || W.From - Time > 2.4) continue;
 			const float Fade = FMath::Clamp((2.4 - (W.From - Time)) * 3, 0.0, 1.0);
 			// The corners of its face, in centimetres right and up.
@@ -186,11 +279,11 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 			const double B = W.Side ? -150 : jigga::WallBottom * 100, T = W.Side ? 60 : 85;
 			const FVector2D Corners[4] = { { L, B }, { R, B }, { R, T }, { L, T } };
 			auto At = [&](int32 I, double X) { return FVector(X, Corners[I % 4].X, Corners[I % 4].Y); };
-			const FLinearColor Glass = Barrier * (.3f * Fade), Edge = Barrier * Fade;
-			Lights.Quad(At(0, Near), At(1, Near), At(2, Near), At(3, Near), Glass);
+			const FLinearColor Glass = Barrier * (.42f * Fade), Edge = Barrier * Fade;
+			Lights.Quad(At(0, Near), At(1, Near), At(2, Near), At(3, Near), Glass, FJiggaLights::Solid, .5f * Fade);
 			for (int32 I = 0; I < 4; I++)
 			{
-				Lights.Quad(At(I, Near), At(I + 1, Near), At(I + 1, Far), At(I, Far), Glass * .7f);
+				Lights.Quad(At(I, Near), At(I + 1, Near), At(I + 1, Far), At(I, Far), Glass * .75f, FJiggaLights::Solid, .32f * Fade);
 				Lights.Line(At(I, Near), At(I + 1, Near), 7, Edge);
 				Lights.Line(At(I, Near), At(I, Far), 5, Edge);
 				Lights.Line(At(I, Far), At(I + 1, Far), 4, Edge * .7f);
@@ -266,21 +359,21 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 			if (To - From < .01) return;
 			const FLinearColor Color = Neon[N.Side] * (bOn ? 1.f : bActive ? .45f : .7f);
 			auto At = [&](double When) { const jigga::Vec P = jigga::Follow(N, When); return ::ToWorld(P.X, P.Y, FMath::Min(-.6, jigga::HitZ + N.Speed * (Time - When))); };
-			constexpr int32 Steps = 18;
-			FVector Last = At(From);
-			for (int32 I = 1; I <= Steps; I++)
-			{
-				const FVector Next = At(FMath::Lerp(From, To, double(I) / Steps)), Wide(0, 8, 0), Tall(0, 0, 8);
-				Lights.Quad(Last - Wide, Last + Wide, Next + Wide, Next - Wide, Color, FJiggaLights::Ribbon);
-				Lights.Quad(Last - Tall, Last + Tall, Next + Tall, Next - Tall, Color, FJiggaLights::Ribbon);
-				Lights.Line(Last, Next, 3, White * (bOn ? .9f : .35f));
-				Last = Next;
-			}
+			constexpr int32 Steps = 30;
+			FVector Path[Steps + 1];
+			for (int32 I = 0; I <= Steps; I++) Path[I] = At(FMath::Lerp(From, To, double(I) / Steps));
+			Lights.Band(Path, 34, Color * .5f);
+			Lights.Band(Path, 15, Color);
+			Lights.Band(Path, 5, White * (bOn ? 1.f : .55f));
+			Lights.Glow(Path[Steps], 24, Color);
+			// Show where the saber belongs until it gets there.
+			if (bActive) Lights.Glow(Path[0], bOn ? 46 : 30, bOn ? Neon[N.Side] : White * .6f);
 			if (!bOn) return;
 			bHolding = true;
-			Lights.Glow(At(From), 38, Neon[N.Side]);
+			const float Along = float(FMath::Clamp((Time - N.Time) / N.Hold, 0., 1.));
+			Humming[N.Side] = FMath::Max(Humming[N.Side], .3f + .35f * Along);
+			HummingHz[N.Side] = 90 + 110 * Along;
 			if (FMath::FRand() < Dt * 60) Lights.Spark(At(From), FMath::VRand() * 200, FMath::RandBool() ? White : Neon[N.Side], .3f, 1);
-			if (Buzz[N.Side] <= 0) Rumble(N.Side, .18f, .05f);
 		};
 		for (const jigga::Note& N : Game->Visible) if (N.Hold > 0 && !N.bEcho) Ribbon(N, false, false);
 		for (const jigga::Game::Trail& Each : Game->Trails) Ribbon(Each.Note, true, Each.bOn);
@@ -306,10 +399,15 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 		// ---- Running out of energy
 		if (Mods().bEnergy)
 		{
-			if (Game->Energy < .2 && !bLowEnergy) { bLowEnergy = true; Audio->Cue(TEXT("Low"), .5f); }
+			if (Game->Energy < .2 && !bLowEnergy) { bLowEnergy = true; Audio->Cue(TEXT("Low"), .5f); for (int32 Side = 0; Side < 2; Side++) if (bTracked[Side]) Rumble(Side, .5f, .3f, 50); }
 			else if (Game->Energy > .3) bLowEnergy = false;
 		}
-		if (Game->bInWall) { EdgeFlash = FMath::Max(EdgeFlash, .6f); EdgeColor = Barrier; }
+		if (Game->bInWall)
+		{
+			EdgeFlash = FMath::Max(EdgeFlash, .6f);
+			EdgeColor = Barrier;
+			for (int32 Side = 0; Side < 2; Side++) if (bTracked[Side]) { Humming[Side] = .55f; HummingHz[Side] = 60; }
+		}
 		else if (bLowEnergy && EdgeFlash < .22f) { EdgeFlash = .22f; EdgeColor = Danger; }
 	}
 	for (; Balls < Bombs.Num(); Balls++) Bombs[Balls]->SetVisibility(false);
@@ -347,7 +445,9 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 	{
 		Arena[I]->SetScalarParameterValue(TEXT("Charge"), Charge);
 		Arena[I]->SetScalarParameterValue(TEXT("Drop"), Drop);
-		BeamSkins[I]->SetVectorParameterValue(TEXT("Tint"), (I ? FLinearColor(.01f, .77f, 1) : FLinearColor(1, .23f, .035f)) * (1 + 1.2f * Charge + .8f * Drop));
+		Arena[I]->SetScalarParameterValue(TEXT("Heat"), Heat);
+		Arena[I]->SetScalarParameterValue(TEXT("Sweep"), Sweep);
+		BeamSkins[I]->SetVectorParameterValue(TEXT("Tint"), (I ? FLinearColor(.01f, .77f, 1) : FLinearColor(1, .23f, .035f)) * (1 + 1.2f * Charge + .8f * Drop + .5f * Heat));
 	}
 	BuildUp = Charge;
 }
