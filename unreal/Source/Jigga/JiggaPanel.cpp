@@ -90,7 +90,8 @@ int32 SJiggaPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, co
 		{
 			FSlateBrush Cover;
 			Cover.SetResourceObject(Art);
-			if (const auto* Texture = Cast<UTexture2D>(Art); Texture && Item.Size.X == Item.Size.Y && Texture->GetSizeX() != Texture->GetSizeY())
+			if (Item.UV.bIsValid) Cover.SetUVRegion(Item.UV);
+			else if (const auto* Texture = Cast<UTexture2D>(Art); Texture && Item.Size.X == Item.Size.Y && Texture->GetSizeX() != Texture->GetSizeY())
 			{
 				const FVector2f Pixels(Texture->GetSizeX(), Texture->GetSizeY());
 				const FVector2f Span(FMath::Min(Pixels.X, Pixels.Y));
