@@ -133,6 +133,8 @@ void AJiggaPawn::BeginPlay()
 		Actions[I] = LoadObject<UInputAction>(nullptr, *FString::Printf(TEXT("/Game/Jigga/%s.%s"), Names[I], Names[I]));
 		if (!Actions[I]) UE_LOG(LogJigga, Error, TEXT("Missing action %s. Run Scripts/make_content.py."), Names[I]);
 	}
+	ScrollAction = LoadObject<UInputAction>(nullptr, TEXT("/Game/Jigga/IA_Scroll.IA_Scroll"));
+	if (!ScrollAction) UE_LOG(LogJigga, Error, TEXT("Missing library scroll action"));
 	// A button missing here would never reach the game.
 	const TCHAR* Keys[] = { TEXT("Left_Trigger"), TEXT("Right_Trigger"), TEXT("Left_X"), TEXT("Right_A"), TEXT("Left_Y"), TEXT("Right_B"), TEXT("Left_Menu") };
 	const int32 Owners[] = { LeftTrigger, RightTrigger, PauseButton, PauseButton, BackButton, BackButton, MenuButton };
@@ -147,7 +149,17 @@ void AJiggaPawn::BeginPlay()
 		if (bFound) Bound++;
 		else UE_LOG(LogJigga, Error, TEXT("Button %s isn't mapped. Run Scripts/make_content.py."), *Wanted);
 	}
-	if (Mapping) for (const FEnhancedActionKeyMapping& Each : Mapping->GetMappings()) Blank += !Each.Action;
+	if (Mapping)
+	{
+		int32 Sticks = 0;
+		for (const FEnhancedActionKeyMapping& Each : Mapping->GetMappings())
+		{
+			Blank += !Each.Action;
+			if (ScrollAction && Each.Action == ScrollAction &&
+				(Each.Key == EKeys::OculusTouch_Left_Thumbstick_2D || Each.Key == EKeys::OculusTouch_Right_Thumbstick_2D)) Sticks++;
+		}
+		UE_LOG(LogJigga, Display, TEXT("Library sticks mapped: %d of 2"), Sticks);
+	}
 	UE_LOG(LogJigga, Display, TEXT("Buttons mapped: %d of %d, %d blank"), Bound, int32(UE_ARRAY_COUNT(Keys)), Blank);
 
 	Audio = MakeUnique<FJiggaAudio>();
@@ -174,34 +186,21 @@ void AJiggaPawn::BeginPlay()
 		Sabers[H]->SetupAttachment(Grips[H]);
 		Sabers[H]->RegisterComponent();
 		FJiggaMesh Hilt;
-		const FLinearColor Dark = Hex(0x14132a), Steel = Hex(0x85849e), Silver = Hex(0xe0ecff);
-		Hilt.AddCylinder(-23, -.1, 2, Dark);
-		Hilt.AddCylinder(-23.5, -21.5, 2.45, Steel);
-		Hilt.AddCylinder(-23.2, -22.5, 2.55, Paint[H]);
-		for (int32 I = 0; I < 7; I++)
-		{
-			const double X = -20.8 + I * 1.88;
-			Hilt.AddCylinder(X, X + 1.28, 2.18, Hex(0x353047));
-			Hilt.AddCylinder(X, X + .16, 2.22, Steel);
-		}
-		Hilt.AddCylinder(-8, -6.8, 2.58, Silver);
-		Hilt.AddCylinder(-6.8, -2, 2.66, Dark);
-		Hilt.AddCylinder(-6.4, -5.6, 2.72, Paint[H]);
-		Hilt.AddCylinder(-4.8, -4.45, 2.73, Silver);
-		Hilt.AddCylinder(-3.8, -2.2, 2.87, Steel);
-		Hilt.AddCylinder(-2.2, -1, 3.25, Dark);
-		Hilt.AddCylinder(-1.99, -1.39, 3.32, Paint[H]);
-		Hilt.AddCylinder(-1, -.5, 2.9, Silver);
-		Hilt.AddCylinder(-.5, 0, 2.5, Paint[H]);
+		const FLinearColor Dark = Hex(0x100d23), Metal = Hex(0x544b74);
+		Hilt.AddCylinder(-21, 0, 1.9, Dark);
+		Hilt.AddCylinder(-7.5, -0.5, 2.4, Metal);
+		Hilt.AddCylinder(-5.6, -1.8, 2.6, Dark);
+		Hilt.AddCylinder(-2.55, -1.85, 2.7, Paint[H]);
+		Hilt.AddCylinder(-1.25, -0.75, 2.7, FLinearColor::White);
+		for (int32 I = 0; I < 5; I++) Hilt.AddCylinder(-8.65 - I * 2.6, -8.15 - I * 2.6, 2.05, Metal);
 		AddMesh(Hilt, Vertex, Sabers[H]);
 		// A strip that turns to face the player, with room for its glow.
-		// Stretch the beam across its width only. The tip and collision segment stay fixed.
-		const double Pad = 13 * SaberRadius * 100, Width = Pad * 1.54, Long = SaberLength * 100;
+		const double Pad = 13 * SaberRadius * 100, Long = SaberLength * 100;
 		FJiggaMesh Strip;
-		Strip.Points = { FVector(-Pad, -Width, 0), FVector(-Pad, Width, 0), FVector(Long + Pad, Width, 0), FVector(Long + Pad, -Width, 0) };
+		Strip.Points = { FVector(-Pad, -Pad, 0), FVector(-Pad, Pad, 0), FVector(Long + Pad, Pad, 0), FVector(Long + Pad, -Pad, 0) };
 		Strip.UVs = { FVector2D(0, 0), FVector2D(1, 0), FVector2D(1, 1), FVector2D(0, 1) };
 		Strip.Triangles = { 0, 1, 2, 0, 2, 3 };
-		Beams[H] = AddMesh(Strip, Tinted(TEXT("M_Beam"), Tint[H] * 1.16f), Sabers[H]);
+		Beams[H] = AddMesh(Strip, Tinted(TEXT("M_Beam"), Tint[H]), Sabers[H]);
 		Beams[H]->SetTranslucentSortPriority(4);
 
 		FJiggaMesh Ray;
@@ -237,7 +236,7 @@ void AJiggaPawn::BeginPlay()
 	Nightfall = FImageUtils::ImportFileAsTexture2D(FPaths::ProjectContentDir() / TEXT("MenuArt/JiggaLogo.png"));
 	for (const TCHAR* Name : { TEXT("Vinyl"), TEXT("Halo"), TEXT("Sunset"), TEXT("Dial"), TEXT("Danger"),
 		TEXT("Level0"), TEXT("Level1"), TEXT("Level2"), TEXT("Hand0"), TEXT("Hand1"), TEXT("Hand2"),
-		TEXT("Wave0"), TEXT("Wave1"), TEXT("Wave2"), TEXT("Pin"), TEXT("Play"), TEXT("Gear"), TEXT("Power"), TEXT("Speaker"), TEXT("Bin") })
+		TEXT("Restart"), TEXT("Songs"), TEXT("Wave0"), TEXT("Wave1"), TEXT("Wave2"), TEXT("Pin"), TEXT("Play"), TEXT("Gear"), TEXT("Power"), TEXT("Speaker"), TEXT("Bin") })
 	{
 		const FString Path = FPaths::ProjectContentDir() / TEXT("MenuArt/Orbit") / (FString(Name) + TEXT(".png"));
 		UTexture2D* Asset = FImageUtils::ImportFileAsTexture2D(Path);
@@ -332,6 +331,7 @@ void AJiggaPawn::PrepareLevel()
 void AJiggaPawn::Start()
 {
 	if (!Track) return;
+	RememberPlayed();
 	jigga::Options Options;
 	Options.Duration = Track->Duration;
 	Options.Beat = Track->Beat;
@@ -385,7 +385,7 @@ void AJiggaPawn::Home()
 	Game.Reset();
 	Track.reset();
 	Mode = EMode::Menu;
-	Page = 0;
+	FirstSong = 0;
 	RefreshLibrary();
 	if (Songs.Num()) Select(Songs[0]);
 	else { Audio->Preview(); Selected.Empty(); Message = TEXT("Search for a song to get started"); }
@@ -420,9 +420,15 @@ void AJiggaPawn::ReadInput(float Dt)
 {
 	const APlayerController* Player = Cast<APlayerController>(GetController());
 	bTrigger = bPauseButton = bBackButton = false;
+	ScrollAxis = 0;
 	if (!Player) return;
 	const UEnhancedPlayerInput* Input = Cast<UEnhancedPlayerInput>(Player->PlayerInput);
 	if (!Input) return;
+	if (ScrollAction && Mode == EMode::Menu)
+	{
+		const FVector2D Stick = Input->GetActionValue(ScrollAction).Get<FVector2D>();
+		ScrollAxis = FMath::Abs(Stick.X) >= FMath::Abs(Stick.Y) ? Stick.X : -Stick.Y;
+	}
 	// OpenXR delivers presses to input actions. It never sends the raw keys.
 	bool bPressed[ButtonCount];
 	for (int32 I = 0; I < ButtonCount; I++)
@@ -545,6 +551,17 @@ void AJiggaPawn::PressButtons(float Dt)
 				: Button.Label == Step.Label) { Pointer = Button.Area.GetCenter(); Pointing = Step.Button; }
 	APlayerController* Player = Cast<APlayerController>(GetController());
 	UEnhancedPlayerInput* Input = Player ? Cast<UEnhancedPlayerInput>(Player->PlayerInput) : nullptr;
+	// Exercise both axes after startup, when shader loading cannot skip the input window.
+	if (Input && ScrollAction && Songs.Num() > 6 && (TestStep == 2 || TestStep == 3))
+	{
+		if (TestAge > .15f && TestAge < .3f)
+			Input->InjectInputForAction(ScrollAction, FInputActionValue(TestStep == 2 ? FVector2D(1,0) : FVector2D(0,1)));
+		if (TestAge > .6f && TestAge - Dt <= .6f)
+		{
+			UE_LOG(LogJigga, Display, TEXT("Library scroll test step %d, first song %d"), TestStep, FirstSong);
+			ensureAlways(FirstSong == (TestStep == 2 ? 1 : 0));
+		}
+	}
 	if (Input && TestAge > Step.Wait && TestAge < Step.Wait + 0.2f) Input->InjectInputForAction(Actions[Step.Button], FInputActionValue(true));
 	if (Mode == EMode::Playing && TestAge > Step.Wait - 0.1f && TestAge - Dt <= Step.Wait - 0.1f)
 	{
@@ -605,6 +622,7 @@ void AJiggaPawn::Tick(float Dt)
 	PoseSabers();
 	PointAtMenu();
 	if (bButtonTest) PressButtons(Dt);
+	ScrollLibrary(Dt);
 
 	if (Mode == EMode::Playing)
 	{
@@ -699,6 +717,7 @@ void AJiggaPawn::Tick(float Dt)
 	{
 		static int32 Shot = 0;
 		const double At[] = { 3.5, 9, 11.3, 14.2 };
+		if (Shot == 3 && Mode == EMode::Playing && FParse::Param(FCommandLine::Get(), TEXT("JiggaPauseShot"))) Pause();
 		if (FParse::Param(FCommandLine::Get(), TEXT("JiggaOrbit")))
 		{
 			if (Shot == 1) bSettings = true;
@@ -803,6 +822,69 @@ void AJiggaPawn::DrawHud(double Time)
 	HudPanel->Show(C);
 }
 
+void AJiggaPawn::DrawPause()
+{
+	auto& C = Menu;
+	const FLinearColor Glass(FColor(9, 7, 31, 247));
+	C.Box(112, 174, 1056, 328, FLinearColor(FColor(87, 99, 178)), 164);
+	C.Box(115, 177, 1050, 322, Glass, 161);
+
+	// Keep the label and record still. The outer arc tracks the audible pause point.
+	Record(278, 338, 266, Selected, false, false);
+	const double Progress = FMath::Clamp(PausedAt / Track->Duration, 0., 1.);
+	auto Point = [](double Fraction)
+	{
+		const double A = UE_TWO_PI * Fraction;
+		return FVector2f(278 + 150 * FMath::Sin(A), 338 - 150 * FMath::Cos(A));
+	};
+	for (int32 Layer = 0; Layer < 2; Layer++)
+	{
+		const double Portion = Layer ? Progress : 1.;
+		if (Portion <= 0) continue;
+		const int32 Steps = FMath::CeilToInt(120 * Portion);
+		TArray<FVector2f> Arc;
+		for (int32 I = 0; I <= Steps; I++) Arc.Add(Point(Portion * I / Steps));
+		C.Strokes.Add({ MoveTemp(Arc), Layer ? Ice : FLinearColor(FColor(67, 59, 112)), Layer ? 7.f : 4.f });
+	}
+	const FVector2f Marker = Point(Progress);
+	C.Box(Marker.X-9, Marker.Y-9, 18, 18, Ice, 9);
+
+	for (int32 X : {474, 487}) C.Box(X, 210, 8, 25, Ice, 3);
+	C.Text(TEXT("PAUSED"), 510, 222, 28, Ice, 0, 0);
+	C.Text(Clock(PausedAt) + TEXT("  /  ") + Clock(Track->Duration), 1065, 222, 27, White, 300, 2);
+	C.Text(Track->Title.Len() > 40 ? Track->Title.Left(37) + TEXT("...") : Track->Title, 470, 278, 52, White, 630, 0);
+	C.Text(FString::Printf(TEXT("%s   /   %s   /   %d BPM"), Levels[Level],
+		Setup == 2 ? TEXT("Dual sabers") : Setup ? TEXT("Right hand") : TEXT("Left hand"),
+		int32(FMath::RoundToInt(Track->Beat.Bpm))), 474, 330, 26, Muted, 610, 0);
+	C.Box(474, 360, 607, 2, FLinearColor(FColor(73, 73, 128)));
+	const FString Values[] = { Grouped(Game->Score), FString::Printf(TEXT("%d%%"), Game->Accuracy()), FString::FromInt(Game->Combo) };
+	const TCHAR* Labels[] = { TEXT("SCORE"), TEXT("ACCURACY"), TEXT("COMBO") };
+	for (int32 I = 0; I < 3; I++)
+	{
+		C.Text(Labels[I], 474 + I*214, 390, 21, Muted, 181, 0);
+		C.Text(Values[I], 474 + I*214, 435, 43, I ? White : Ice, 184, 0);
+	}
+
+	const double D = C.Hover(172, 516, 264, 186) ? 260 : 240;
+	C.Image(Orbit[TEXT("Play")], 308, 610, D*1.32, D);
+	C.Text(TEXT("Resume"), 276, 610, 32, White, 141);
+	C.Target(TEXT("Resume"), 304, 609, 264, 186, [this] { Resume(); });
+	auto Action = [&](int32 X, const TCHAR* Label, const TCHAR* Icon, TFunction<void()> Run)
+	{
+		const double Size = C.Hover(X-84, 520, 168, 192) ? 157 : 143;
+		C.Image(Orbit[TEXT("Dial")], X, 590, Size, Size);
+		C.Image(Orbit[Icon], X, 590, Size*.55, Size*.55);
+		C.Box(X-76, 654, 152, 48, Glass, 24);
+		C.Text(Label, X, 677, 27, White);
+		C.Target(Label, X, 616, 168, 192, MoveTemp(Run));
+	};
+	Action(554, TEXT("Restart"), TEXT("Restart"), [this] { Start(); });
+	Action(780, TEXT("Songs"), TEXT("Songs"), [this] { Home(); });
+	Action(1006, TEXT("Quit"), TEXT("Power"), [this] { Quit(); });
+	C.Box(328, 735, 624, 50, Glass, 25);
+	C.Text(TEXT("A / X    Resume          B / Y    Return to songs"), 640, 760, 24, Muted);
+}
+
 void AJiggaPawn::DrawMenu()
 {
 	const bool bBrowse = Mode == EMode::Menu || Mode == EMode::Loading;
@@ -812,7 +894,7 @@ void AJiggaPawn::DrawMenu()
 	const bool bBusy = Mode == EMode::Loading;
 	const auto Stage = LoadStage.load();
 	const int32 Phase = bBusy ? int32(FMath::Fmod(FPlatformTime::Seconds(), 1.0) * 24) : 0;
-	FString Key = FString::Printf(TEXT("%d|%d|%s|%d|%d|%d|%.0f|%.2f|%s|%d|%d|%d|%d|%d"), int32(Mode), Over, *Selected, Page, Level, Setup, DelayMs,
+	FString Key = FString::Printf(TEXT("%d|%d|%s|%d|%d|%d|%.0f|%.2f|%s|%d|%d|%d|%d|%d"), int32(Mode), Over, *Selected, FirstSong, Level, Setup, DelayMs,
 		Audio->Volume.load(), *Message, Track ? 1 : 0, Songs.Num(), Phase, int32(Stage), int32(bSettings));
 	Key += FString::Printf(TEXT("|%d|%d|%d|%d|%d|%lld|%lld|%d|%d|%s|%s"), bSearching, bDeleting,
 		SearchPageIndex, Choice, Results.Num(), Received, Total, bWaiting, bDownloading, *SearchText, *SearchError);
@@ -823,40 +905,37 @@ void AJiggaPawn::DrawMenu()
 	C.Buttons.Reset();
 	C.Strokes.Reset();
 	const double W = MenuPixels.X, H = MenuPixels.Y;
-	C.Logo = bBrowse && !bSearching ? Nightfall.Get() : nullptr;
+	C.Logo = (bBrowse || Mode == EMode::Paused) && !bSearching ? Nightfall.Get() : nullptr;
+	if (Mode == EMode::Paused)
+	{
+		DrawPause();
+		MenuPanel->Show(C);
+		return;
+	}
 	if (!C.Logo) C.Box(0, 0, W, H, FLinearColor(0.004f, 0.007f, 0.028f, 0.96f));
 	if (!bBrowse)
 	{
 		C.Box(0, 0, W * 0.24, 7, Ice);
 		C.Text(TEXT("JIGGA"), 48, 62, 66, White, 0, 0);
-		C.Text(Mode == EMode::Paused ? TEXT("PAUSED") : TEXT("RESULTS"), W - 48, 62, 38, Ice, 0, 2);
+		C.Text(TEXT("RESULTS"), W - 48, 62, 38, Ice, 0, 2);
 		C.Box(48, 112, W - 96, 3, FLinearColor(FColor(65, 70, 106)));
 
 		C.Text(Track->Title, W / 2, 180, 58, White, 1100);
 		C.Text(FString::Printf(TEXT("%s   /   %s   /   %d BPM   /   %s"), Levels[Level], Setup == 2 ? TEXT("Dual sabers") : Setup ? TEXT("Right hand") : TEXT("Left hand"),
-			int32(FMath::RoundToInt(Track->Beat.Bpm)), *(Mode == EMode::Paused ? Clock(PausedAt) + TEXT(" of ") + Clock(Track->Duration) : Clock(Track->Duration))), W / 2, 246, 32, Muted, 1100);
-		const bool bDone = Mode == EMode::Results;
-		const FString Values[] = { Grouped(Game->Score), FString::Printf(TEXT("%d%%"), Game->Accuracy()), FString::FromInt(bDone ? Game->MaxCombo : Game->Combo) };
-		const TCHAR* Labels[] = { TEXT("SCORE"), TEXT("ACCURACY"), bDone ? TEXT("BEST COMBO") : TEXT("COMBO") };
+			int32(FMath::RoundToInt(Track->Beat.Bpm)), *Clock(Track->Duration)), W / 2, 246, 32, Muted, 1100);
+		const FString Values[] = { Grouped(Game->Score), FString::Printf(TEXT("%d%%"), Game->Accuracy()), FString::FromInt(Game->MaxCombo) };
+		const TCHAR* Labels[] = { TEXT("SCORE"), TEXT("ACCURACY"), TEXT("BEST COMBO") };
 		for (int32 I = 0; I < 3; I++)
 		{
 			C.Text(Values[I], 250 + I * 390, 350, 76, I ? White : Ice, 360);
 			C.Text(Labels[I], 250 + I * 390, 420, 30, Muted);
 		}
-		if (bDone)
-		{
-			C.Text(FString::Printf(TEXT("%d perfect   %d great   %d good   %d missed"), Game->Perfect, Game->Great, Game->Good, Game->Misses), W / 2, 492, 32, White);
-			C.Text(bNewBest ? FString(TEXT("New best score!")) : TEXT("Best score  ") + Grouped(Best), W / 2, 542, 32, bNewBest ? Warm : Muted);
-		}
-		C.Button(90, 610, 380, 100, bDone ? TEXT("Play again") : TEXT("Resume"), 42, true, [this, bDone] { bDone ? Start() : Resume(); });
-		if (bDone) C.Button(490, 610, 460, 100, TEXT("Choose a song"), 40, false, [this] { Home(); });
-		else
-		{
-			C.Button(490, 610, 220, 100, TEXT("Restart"), 36, false, [this] { Start(); });
-			C.Button(730, 610, 220, 100, TEXT("Songs"), 36, false, [this] { Home(); });
-		}
+		C.Text(FString::Printf(TEXT("%d perfect   %d great   %d good   %d missed"), Game->Perfect, Game->Great, Game->Good, Game->Misses), W / 2, 492, 32, White);
+		C.Text(bNewBest ? FString(TEXT("New best score!")) : TEXT("Best score  ") + Grouped(Best), W / 2, 542, 32, bNewBest ? Warm : Muted);
+		C.Button(90, 610, 380, 100, TEXT("Play again"), 42, true, [this] { Start(); });
+		C.Button(490, 610, 460, 100, TEXT("Choose a song"), 40, false, [this] { Home(); });
 		C.Button(970, 610, 220, 100, TEXT("Quit"), 36, false, [this] { Quit(); });
-		C.Text(bDone ? TEXT("B / Y   Return to songs") : TEXT("A / X   Resume          B / Y   Return to songs"), W / 2, 754, 28, Muted);
+		C.Text(TEXT("B / Y   Return to songs"), W / 2, 754, 28, Muted);
 		MenuPanel->Show(C);
 		return;
 	}

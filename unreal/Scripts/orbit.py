@@ -121,6 +121,16 @@ def icon(name, mask):
 
 
 icon('Gear', (r>.31) & ((r<.66) | ((np.cos(8*a)>.3) & (r<.84))))
+# The stem and tapered head share a radius so the arrow follows the arc.
+start, shoulder, tip = -2.43, 2.51, 3.22
+phase = (a - start) % (2*np.pi) + start
+stem = (abs(r-.62) < .092) & (phase <= shoulder)
+head = (phase >= shoulder) & (abs(r-.62) < .315*(tip-phase)/(tip-shoulder))
+cap = np.hypot(x-.62*np.cos(start), y-.62*np.sin(start)) < .092
+icon('Restart', stem | head | cap)
+icon('Songs', ((x>-.40) & (x<.64) & (y>.44+.18*x) & (y<.74+.18*x))
+     | (segment((-.32,-.49),(-.32,.51))<.08) | (segment((.56,-.33),(.56,.68))<.08)
+     | (np.hypot(x+.51, (y+.49)*1.2)<.27) | (np.hypot(x-.37, (y+.33)*1.2)<.27))
 icon('Power', ((abs(r-.65)<.085) & ((abs(x)>.27) | (y<0))) | (segment((0,.1),(0,.87))<.09))
 icon('Bin', ((abs(x)<.47) & (y<.31) & (y>-.72) & ((abs(abs(x)-.18)>.055) | (y<-.56) | (y>.15)))
      | ((abs(x)<.6) & (abs(y-.48)<.08)) | ((abs(x)<.21) & (abs(y-.61)<.11)))

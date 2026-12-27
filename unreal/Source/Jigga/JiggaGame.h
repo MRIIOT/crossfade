@@ -67,7 +67,10 @@ private:
 	void Download();
 	void DrawSearch();
 	void DrawLibrary();
+	void ScrollLibrary(float Dt);
+	void RememberPlayed();
 	void DrawSettings();
+	void DrawPause();
 	void Record(double X, double Y, double Size, const FString& File, bool bActive, bool bHover);
 	void OrbitButton(double X, double Y, double Size, const FString& Label, const FString& Symbol, TFunction<void()> Action);
 	UPROPERTY() TMap<FString, TObjectPtr<UTexture2D>> Orbit;
@@ -132,7 +135,11 @@ private:
 	TMap<FString, TArray<uint8>> CoverBytes;
 	FString Selected, Message, Feedback;
 	double FeedbackUntil = 0, PausedAt = 0;
-	int32 Page = 0, Beat = 0, Best = 0;
+	int32 FirstSong = 0, Beat = 0, Best = 0;
+	UPROPERTY() TObjectPtr<UInputAction> ScrollAction;
+	float ScrollAxis = 0, RepeatDelay = 0;
+	int32 ScrollDirection = 0;
+	bool bScrubbing = false;
 	bool bNewBest = false, bCentered = false, bReduced = false;
 	int32 Level = 1, Setup = 2; // Setup: 0 left hand, 1 right hand, 2 both
 	float DelayMs = 0;

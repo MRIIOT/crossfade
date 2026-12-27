@@ -15,7 +15,8 @@
 
 namespace
 {
-constexpr int32 LibrarySize = 4, ResultSize = 4;
+constexpr int32 LibrarySize = 6, ResultSize = 4;
+constexpr double BarLeft = 150, BarWidth = 785, BarY = 475;
 const FLinearColor Cyan(FColor(82, 244, 255)), Snow(FColor(246, 250, 255)), Lilac(FColor(190, 196, 241));
 const FLinearColor Ink(FColor(16, 17, 46)), Violet(FColor(126, 95, 241));
 
@@ -59,6 +60,10 @@ void AJiggaPawn::RefreshLibrary(const FString& NewFile)
 		const FString Base = FPaths::GetBaseFilename(File);
 		if (Base.EndsWith(TEXT("]")) && Base.Contains(TEXT(" ["))) Order.AddUnique(File);
 	}
+	FString Last;
+	GConfig->GetString(TEXT("Jigga"), TEXT("LastPlayed"), Last, GGameUserSettingsIni);
+	if (Order.Remove(Last)) Order.Insert(Last, 0);
+	else if (!Last.IsEmpty() && Last != Pinned) GConfig->RemoveKey(TEXT("Jigga"), TEXT("LastPlayed"), GGameUserSettingsIni);
 	GConfig->SetArray(TEXT("Jigga"), TEXT("Downloads"), Order, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
 	Songs = MoveTemp(Order);
@@ -170,7 +175,7 @@ void AJiggaPawn::Download()
 			Selected.Empty(); // Do not restart the previous preview on the way out.
 			ToggleSearch();
 			RefreshLibrary(File);
-			Page = (Songs.Find(File) + 1) / LibrarySize;
+			FirstSong = 0;
 			Select(File);
 		});
 }
@@ -289,7 +294,8 @@ void AJiggaPawn::Record(double X, double Y, double Size, const FString& File, bo
 		Menu.Box(X-6, Y-6, 12, 12, Ink, 6);
 	}
 	Menu.Image(Orbit[TEXT("Vinyl")], X, Y, D, D, Snow, bActive);
-	if (bActive || bHover) Menu.Image(Orbit[TEXT("Halo")], X, Y, D*1.2, D*1.2, bHover ? Snow : Cyan);
+	if (bActive) Menu.Image(Orbit[TEXT("Halo")], X, Y, D*1.2, D*1.2, Cyan);
+	else if (bHover) Menu.Image(Orbit[TEXT("Halo")], X, Y, D*1.2, D*1.2, FLinearColor(1.f,.2f,1.f,.75f));
 	if (bAdd) Menu.Text(TEXT("+"), X, Y-4, D*.46, Snow);
 	else if (File == Pinned)
 	{
@@ -298,95 +304,149 @@ void AJiggaPawn::Record(double X, double Y, double Size, const FString& File, bo
 	}
 }
 
+void AJiggaPawn::RememberPlayed()
+{
+	if (Selected.IsEmpty()) return;
+	// Persist only after successful level preparation. Browsing never moves records.
+	GConfig->SetString(TEXT("Jigga"), TEXT("LastPlayed"), *Selected, GGameUserSettingsIni);
+	if (Selected != Pinned)
+	{
+		TArray<FString> Order;
+		GConfig->GetArray(TEXT("Jigga"), TEXT("Downloads"), Order, GGameUserSettingsIni);
+		Order.Remove(Selected);
+		Order.Insert(Selected, 0);
+		GConfig->SetArray(TEXT("Jigga"), TEXT("Downloads"), Order, GGameUserSettingsIni);
+	}
+}
+
+void AJiggaPawn::ScrollLibrary(float Dt)
+{
+	const int32 MaxFirst = Songs.Num() - LibrarySize;
+	if (Mode != EMode::Menu || bSettings || bSearching || bDeleting || MaxFirst <= 0)
+	{
+		bScrubbing = false;
+		ScrollDirection = 0;
+		return;
+	}
+	const bool bBar = Pointer.X >= 106 && Pointer.X <= 1174 && FMath::Abs(Pointer.Y-BarY) <= 35;
+	const bool bPressed = bTrigger && bBar;
+	if (bPressed) bScrubbing = true;
+	else if (!bHeld[Pointing]) bScrubbing = false;
+	int32 Next = FirstSong;
+	if (bScrubbing)
+	{
+		bTrigger = false;
+		ScrollDirection = 0;
+		if (Pointer.X >= 0)
+			Next = FMath::RoundToInt32((Pointer.X-BarLeft) * MaxFirst / BarWidth);
+	}
+	else
+	{
+		const float Speed = FMath::Abs(ScrollAxis);
+		const int32 Direction = Speed < .42f ? 0 : ScrollAxis > 0 ? 1 : -1;
+		RepeatDelay -= Dt;
+		if (Direction && (Direction != ScrollDirection || RepeatDelay <= 0))
+		{
+			Next += Direction;
+			RepeatDelay = Direction == ScrollDirection ? FMath::Lerp(.30f, .075f, FMath::Clamp((Speed-.42f)/.58f,0.f,1.f)) : .33f;
+		}
+		ScrollDirection = Direction;
+	}
+	Next = FMath::Clamp(Next, 0, MaxFirst);
+	if (Next == FirstSong || bTrigger) return;
+	FirstSong = Next;
+	// Retain overlapping artwork and bound memory during long scrolls.
+	if (Covers.Num() > 3 * LibrarySize) ClearCovers();
+}
+
 void AJiggaPawn::DrawLibrary()
 {
 	auto& C = Menu;
-	OrbitButton(78, 76, 88, TEXT("Settings"), TEXT("Gear"), [this] { bDeleting = false; bSettings = true; });
-	OrbitButton(1202, 76, 88, TEXT("Quit"), TEXT("Power"), [this] { Quit(); });
+	// Keep search accessible from every scroll position without using a song slot.
+	const bool bAddHover = C.Hover(26, 28, 282, 110);
+	Record(85, 83, 102, {}, false, bAddHover);
+	C.Box(135, 53, 174, 60, Ink, 30);
+	C.Text(TEXT("Add Music"), 221, 83, 28, bAddHover ? Cyan : Snow);
+	C.Target(TEXT("Add Music"), 167, 83, 282, 110, [this] { ToggleSearch(); });
+	OrbitButton(1062, 81, 88, TEXT("Settings"), TEXT("Gear"), [this] { bDeleting = false; bSettings = true; });
+	OrbitButton(1200, 81, 88, TEXT("Quit"), TEXT("Power"), [this] { Quit(); });
+
+	const int32 Count = FMath::Min(LibrarySize, Songs.Num()-FirstSong);
+	for (int32 I = 0; I < Count; I++)
+	{
+		const FString File = Songs[FirstSong + I];
+		const FString Title = FJiggaAudio::TitleOf(File);
+		const bool bActive = File == Selected;
+		const int32 X = 640 + (2 * I + 1 - Count) * 103;
+		const bool bHover = C.Hover(X-101, 170, 202, 258);
+		Record(X, 274, 190, File, bActive, bHover);
+		C.Box(X-100, 377, 200, 50, Ink, 25);
+		C.Marquee(Title, X, 402, 26, bActive || bHover ? Cyan : Snow, 181);
+		C.Target(Title, X, 299, 202, 258, [this, File] { bDeleting = false; Select(File); });
+	}
+	if (Songs.Num() > LibrarySize)
+	{
+		const double Fraction = double(FirstSong) / (Songs.Num()-LibrarySize);
+		const double X = BarLeft + Fraction*BarWidth;
+		C.Box(106, BarY-29, 1068, 58, Ink, 29);
+		C.Box(BarLeft, BarY-4, BarWidth, 8, Violet, 4);
+		if (Fraction > 0) C.Box(BarLeft, BarY-4, BarWidth*Fraction, 8, Cyan, 4);
+		C.Box(X-19, BarY-19, 38, 38, Cyan, 19);
+		C.Box(X-10, BarY-10, 20, 20, Snow, 10);
+		C.Text(FString::Printf(TEXT("%d - %d / %d"), FirstSong + 1, FirstSong + Count, Songs.Num()), 1063, BarY, 24, Snow, 180);
+	}
+
 	const TCHAR* Difficulties[] = { TEXT("Easy"), TEXT("Normal"), TEXT("Hard") };
 	const TCHAR* Hands[] = { TEXT("Left"), TEXT("Right"), TEXT("Both") };
 	for (int32 I = 0; I < 2; I++)
 	{
-		const int32 X = I ? 1148 : 132;
-		const bool bHover = C.Hover(X-122, 223, 244, 244);
-		const double D = bHover ? 301 : 278;
-		C.Image(Orbit[TEXT("Dial")], X, 345, D, D);
+		const int32 X = I ? 1020 : 260;
+		const bool bHover = C.Hover(X-120, 527, 240, 240);
+		const double D = bHover ? 288 : 270;
+		C.Image(Orbit[TEXT("Dial")], X, 647, D, D);
 		const FString Symbol = FString::Printf(TEXT("%s%d"), I ? TEXT("Hand") : TEXT("Level"), I ? Setup : Level);
-		const double Span = (I ? 150 : 220) * (bHover ? 1.07 : 1.);
-		C.Image(Orbit[Symbol], X, I ? 311 : 345, Span, Span);
+		const double Span = (I ? 144 : 208) * (bHover ? 1.06 : 1.);
+		C.Image(Orbit[Symbol], X, I ? 612 : 647, Span, Span);
 		const FString Label = I ? TEXT("SABERS") : TEXT("DIFFICULTY");
-		C.Text(Label, X, 381, 21, Lilac);
-		C.Text(I ? Hands[Setup] : Difficulties[Level], X, 421, 37, Snow);
-		C.Target(Label, X, 345, 244, 244, [this, I]
+		C.Text(Label, X, 679, 21, Lilac);
+		C.Text(I ? Hands[Setup] : Difficulties[Level], X, 718, 35, Snow);
+		C.Target(Label, X, 647, 240, 240, [this, I]
 		{
 			int32& Value = I ? Setup : Level;
 			Value = (Value + 1) % 3;
 			SavePrefs();
 		});
 	}
-
-	const int32 Pages = FMath::DivideAndRoundUp(Songs.Num() + 1, LibrarySize);
-	const int32 Count = FMath::Min(LibrarySize, Songs.Num() + 1 - Page * LibrarySize);
-	for (int32 I = 0; I < Count; I++)
-	{
-		const int32 Index = Page * LibrarySize + I - 1;
-		const FString File = Index < 0 ? FString() : Songs[Index];
-		const FString Title = Index < 0 ? TEXT("Add Music") : FJiggaAudio::TitleOf(File);
-		const bool bActive = Index >= 0 && File == Selected;
-		const int32 X = 640 + (2 * I + 1 - Count) * 94;
-		const bool bHover = C.Hover(X-93, 227, 186, 235);
-		Record(X, 326, 176, File, bActive, bHover);
-		C.Box(X-92, 420, 184, 44, FLinearColor(.005f,.003f,.026f,.85f), 22);
-		C.Text(ShortLabel(Title, 18), X, 442, 26, bActive || bHover ? Cyan : Snow, 171);
-		C.Target(Title, X, 345, 186, 236, [this, File]
-		{
-			bDeleting = false;
-			if (File.IsEmpty()) ToggleSearch();
-			else Select(File);
-		});
-	}
-	if (Pages > 1)
-	{
-		C.Box(565, 494, 150, 58, Ink, 29);
-		C.Text(FString::Printf(TEXT("%d / %d"), Page + 1, Pages), 640, 523, 34, Snow);
-		auto Turn = [&](int32 Step)
-		{
-			const FString Label = Step < 0 ? TEXT("<") : TEXT(">");
-			TFunction<void()> Action;
-			if (Page + Step >= 0 && Page + Step < Pages)
-				Action = [this, Step] { Page += Step; ClearCovers(); bDeleting = false; };
-			OrbitButton(640 + Step * 122, 523, 78, Label, Label, MoveTemp(Action));
-		};
-		Turn(-1);
-		Turn(1);
-	}
-	if (Selected.IsEmpty()) { C.Text(Message, 640, 650, 32, Snow, 860); return; }
+	if (Selected.IsEmpty()) { C.Text(Message, 640, 645, 29, Snow, 488); return; }
 	const FString Name = FJiggaAudio::TitleOf(Selected);
 	if (bDeleting)
 	{
-		C.Box(226, 573, 828, 210, Ink, 66);
-		C.Text(TEXT("Delete ") + ShortLabel(Name, 36) + TEXT(" from Quest?"), 640, 623, 31, Snow, 754);
-		C.Button(344, 669, 267, 83, TEXT("Cancel"), 30, true, [this] { bDeleting = false; });
-		C.Button(667, 669, 267, 83, TEXT("Delete"), 30, false, [this] { DeleteSong(); });
+		C.Box(392, 546, 496, 198, Ink, 56);
+		C.Marquee(TEXT("Delete ") + Name + TEXT(" from Quest?"), 640, 598, 29, Snow, 456);
+		C.Button(410, 642, 222, 80, TEXT("Cancel"), 28, true, [this] { bDeleting = false; });
+		C.Button(650, 642, 218, 80, TEXT("Delete"), 28, false, [this] { DeleteSong(); });
 		return;
 	}
 	const bool bRemovable = Selected != Pinned;
-	const double X = bRemovable ? 533 : 640;
-	const double D = C.Hover(X-119, 590, 218, 166) ? 252 : 234;
-	C.Image(Orbit[TEXT("Play")], X, 671, D*1.19, D);
-	C.Text(TEXT("PLAY"), X-25, 671, 39, Snow);
-	C.Target(TEXT("PLAY"), X-10, 673, 218, 166, [this] { PrepareLevel(); });
+	const double X = bRemovable ? 545 : 640;
+	const double D = C.Hover(X-119, 558, 218, 166) ? 244 : 225;
+	C.Image(Orbit[TEXT("Play")], X, 641, D*1.19, D);
+	C.Text(TEXT("PLAY"), X-23, 641, 39, Snow);
+	C.Target(TEXT("PLAY"), X-10, 641, 218, 166, [this] { PrepareLevel(); });
 	if (bRemovable)
 	{
-		const double Size = C.Hover(706, 598, 148, 148) ? 186 : 166;
-		C.Image(Orbit[TEXT("Danger")], 780, 672, Size, Size);
-		C.Image(Orbit[TEXT("Bin")], 780, 652, 73, 73);
-		C.Text(TEXT("Delete"), 780, 704, 26, Snow);
-		C.Target(TEXT("Delete"), 780, 672, 148, 148, [this] { bDeleting = true; });
+		const double Size = C.Hover(706, 568, 148, 148) ? 186 : 166;
+		C.Image(Orbit[TEXT("Danger")], 780, 642, Size, Size);
+		C.Image(Orbit[TEXT("Bin")], 780, 622, 73, 73);
+		C.Text(TEXT("Delete"), 780, 674, 26, Snow);
+		C.Target(TEXT("Delete"), 780, 642, 148, 148, [this] { bDeleting = true; });
 	}
-	if (!Message.IsEmpty()) C.Text(Message, 640, 777, 24, Snow, 980);
-	else if (Name.Len() > 18 || (Songs.Find(Selected)+1)/LibrarySize != Page)
-		C.Text(ShortLabel(Name, 62), 640, 778, 26, Snow, 990);
+	if (!Message.IsEmpty()) C.Text(Message, 640, 775, 24, Snow, 940);
+	else if (Songs.Find(Selected) < FirstSong || Songs.Find(Selected) >= FirstSong + Count)
+	{
+		C.Box(395, 743, 490, 50, Ink, 25);
+		C.Marquee(Name, 640, 768, 25, Cyan, 455);
+	}
 }
 
 void AJiggaPawn::DrawSettings()
@@ -396,7 +456,7 @@ void AJiggaPawn::DrawSettings()
 	if (!Selected.IsEmpty()) Record(230, 370, 312, Selected, true, false);
 	C.Box(52, 531, 356, 93, Ink, 46);
 	C.Text(TEXT("PREVIEW"), 230, 556, 23, Cyan);
-	C.Text(Selected.IsEmpty() ? TEXT("No song") : ShortLabel(FJiggaAudio::TitleOf(Selected), 26), 230, 595, 32, Snow, 344);
+	C.Marquee(Selected.IsEmpty() ? TEXT("No song") : FJiggaAudio::TitleOf(Selected), 230, 595, 32, Snow, 344);
 
 	for (int32 I = 0; I < 2; I++)
 	{

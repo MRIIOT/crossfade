@@ -265,17 +265,21 @@ def make_input():
         'IA_Menu': ['OculusTouch_Left_Menu_Click'],
         'IA_Pause': ['OculusTouch_Left_X_Click', 'OculusTouch_Right_A_Click'],
         'IA_Back': ['OculusTouch_Left_Y_Click', 'OculusTouch_Right_B_Click'],
+        'IA_Scroll': ['OculusTouch_Left_Thumbstick_2D', 'OculusTouch_Right_Thumbstick_2D'],
     }.items():
         action = fresh(name, unreal.InputAction, unreal.InputAction_Factory())
         # OpenXR needs a different description for each action.
         action.set_editor_property('action_description', name[3:])
+        if name == 'IA_Scroll':
+            action.set_editor_property('value_type', unreal.InputActionValueType.AXIS2D)
         assets.save_loaded_asset(action)
         for key_name in keys:
             key = unreal.Key()
             key.import_text(key_name)
             mapping = context.map_key(action, key)
             assert mapping.get_editor_property('action') == action, key_name
-    assets.save_loaded_asset(context)
+    # map_key does not always mark a preloaded context dirty.
+    assert assets.save_loaded_asset(context, only_if_is_dirty=False)
     unreal.log('Jigga: made controller mappings')
 
 

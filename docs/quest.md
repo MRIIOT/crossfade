@@ -18,13 +18,17 @@ Open **Jigga** from the app library under **Unknown Sources**. Add `-Content` af
 
 ## Orbit menu
 
-[Library](menu/orbit/library.jpg) · [Settings](menu/orbit/settings.jpg) · [Saved song](menu/orbit/selected.jpg) · [Delete confirmation](menu/orbit/delete.jpg)
+[Library](menu/orbit/library.jpg) · [Settings](menu/orbit/settings.jpg) · [Saved song](menu/orbit/selected.jpg) · [Delete confirmation](menu/orbit/delete.jpg) · [Pause](menu/orbit/pause.jpg)
 
-Orbit shows up to four records at a time. **+ Add Music** opens search. **Can I Get A** is pinned beside it and previews automatically. Aim the white center of either laser ring at another record and pull the trigger to preview it. The orange ring follows your left hand and cyan follows your right. Use the arrows below the records for more songs.
+Orbit shows up to six songs at a time. **Add Music** at the top left opens search. **Can I Get A** is pinned first and previews automatically. Aim the white center of either laser ring at another record and pull the trigger to preview it. The orange ring follows your left hand and cyan follows your right. Long titles scroll automatically.
+
+Move either thumbstick right or down for later songs and left or up for earlier ones. Hold the stick farther to scroll faster. For large libraries, point and press anywhere along the bar below the records or drag it with the trigger held. Starting a level moves that song just after **Can I Get A**. Previewing leaves the order alone.
 
 Select **Play** to stop the preview and prepare the level. The spinning ring follows decoding, rhythm analysis and playback preparation. The level starts automatically from the beginning.
 
-Tap the left dial to cycle through **Easy**, **Normal** and **Hard**. The right dial cycles through **Left**, **Right** and **Both** for the sabers. The gear at the top left opens **Settings**. Adjust volume and beat delay with the minus and plus buttons. Select **Done** or press B/Y to return. If the cubes arrive early, increase the delay.
+On pause, the ring around the record marks your position in the song. **Resume** continues there, **Restart** starts the level over, and **Songs** returns to your library.
+
+Tap the dial left of **Play** to cycle through **Easy**, **Normal** and **Hard**. The right dial cycles through **Left**, **Right** and **Both** for the sabers. The gear at the top right opens **Settings**. Adjust volume and beat delay with the minus and plus buttons. Select **Done** or press B/Y to return. If the cubes arrive early, increase the delay.
 
 | Control | Action |
 |---|---|
@@ -39,7 +43,7 @@ Tap the left dial to cycle through **Easy**, **Normal** and **Hard**. The right 
 
 The APK contains no music. The build script with `-Install` copies the original **Can I Get A** file from `og_sounds` if present. It leaves saved songs in place. The Quest grid shows that starter and songs saved through search.
 
-Select **+ Add Music** and use the controller keyboard. Results update after a short pause. Choose a cover, verify the title, then choose **Save to Quest** for music you have permission to download. B/Y backs out or cancels a transfer. Saved tracks appear newest first after the starter. Artwork stays available offline once loaded.
+Select **Add Music** and use the controller keyboard. Results update after a short pause. Choose a cover, verify the title, then choose **Save to Quest** for music you have permission to download. B/Y backs out or cancels a transfer. New downloads appear after the pinned and last played records. Artwork stays available offline once loaded.
 
 To remove a saved song, select its cover, choose **Delete**, then confirm. The pinned song has no delete button. Uninstalling the app removes the library.
 

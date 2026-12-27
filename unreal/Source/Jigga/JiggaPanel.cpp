@@ -26,6 +26,35 @@ void FJiggaCanvas::Text(const FString& Value, double X, double Y, float Height, 
 	Items.Add({ true, FVector2D(X, Y), FVector2D(MaxWidth, 0), Value, Height, Color, Align });
 }
 
+void FJiggaCanvas::Marquee(const FString& Title, double X, double Y, float Height, FLinearColor Tint, double Width)
+{
+	Text(Title, X, Y, Height, Tint, Width);
+	Items.Last().bMarquee = true;
+}
+
+void SJiggaPanel::Show(const FJiggaCanvas& Canvas)
+{
+	// Hover and artwork changes must not rewind a title.
+	bool bNewTitles = false;
+	bAnimated = false;
+	for (int32 I = 0; I < Canvas.Items.Num(); I++)
+	{
+		const auto& Item = Canvas.Items[I];
+		bAnimated |= Item.bSpin || Item.bMarquee;
+		if (Item.bMarquee && (!Items.IsValidIndex(I) || Items[I].Text != Item.Text)) bNewTitles = true;
+	}
+	if (bNewTitles) TitleStart = FPlatformTime::Seconds();
+	LogoBrush.SetResourceObject(Canvas.Logo);
+	Items = Canvas.Items;
+	Strokes = Canvas.Strokes;
+	Invalidate(EInvalidateWidgetReason::Paint);
+}
+
+void SJiggaPanel::Tick(const FGeometry&, double, float)
+{
+	if (bAnimated) Invalidate(EInvalidateWidgetReason::Paint);
+}
+
 void FJiggaCanvas::Button(double X, double Y, double W, double H, const FString& Label, float Height, bool bActive, TFunction<void()> Action, int32 Align)
 {
 	const bool bHover = Action && Hover(X, Y, W, H);
@@ -92,11 +121,26 @@ int32 SJiggaPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, co
 		{
 			Font = FCoreStyle::GetDefaultFontStyle("Bold", FMath::RoundToInt(Height * 0.75f));
 			Extent = FVector2D(Measure->Measure(Item.Text, Font));
-			if (Item.Size.X <= 0 || Extent.X <= Item.Size.X || Height < 16) break;
+			if (Item.bMarquee || Item.Size.X <= 0 || Extent.X <= Item.Size.X || Height < 16) break;
 			Height *= 0.94f;
 		}
-		const FVector2D At(Item.At.X - Extent.X * Item.Align / 2, Item.At.Y - Extent.Y / 2);
+		FVector2D At(Item.At.X - Extent.X * Item.Align / 2, Item.At.Y - Extent.Y / 2);
+		const double Overflow = Extent.X - Item.Size.X;
+		const bool bScroll = Item.bMarquee && Overflow > 0;
+		if (bScroll)
+		{
+			const double Travel = Overflow / 41.;
+			const double HalfCycle = 1.4 + Travel;
+			const double Time = FMath::Fmod(FPlatformTime::Seconds() - TitleStart, 2. * HalfCycle);
+			const double Forward = FMath::Clamp(Time - 1.4, 0., Travel);
+			const double Back = FMath::Clamp(Time - HalfCycle - 1.4, 0., Travel);
+			const double Left = Item.At.X - Item.Size.X / 2;
+			At.X = Left - (Forward - Back) * 41.;
+			Out.PushClip(FSlateClippingZone(Geometry.ToPaintGeometry(FVector2f(Item.Size.X, Extent.Y + 6),
+				FSlateLayoutTransform(FVector2f(Left, At.Y - 3)))));
+		}
 		FSlateDrawElement::MakeText(Out, Layer, Geometry.ToPaintGeometry(FVector2f(Extent), FSlateLayoutTransform(FVector2f(At))), Item.Text, Font, ESlateDrawEffect::None, Item.Color);
+		if (bScroll) Out.PopClip();
 	}
 	const FLinearColor Hand[] = { FLinearColor(FColor(255, 118, 34)), FLinearColor(FColor(35, 235, 255)) };
 	const FLinearColor Dark(FColor(6, 9, 28));
