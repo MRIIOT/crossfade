@@ -7,6 +7,9 @@
 
 namespace jigga
 {
+// Keeps blocks from touching, and the arrow of each in sight behind the ones before it.
+void Arrange(const Options& Setup, Chart& Out);
+
 // Adds walls and bombs to a chart, and moves blocks out of the walls.
 void AddStage(const Options& Setup, const std::vector<double>& Grid, Chart& Out);
 

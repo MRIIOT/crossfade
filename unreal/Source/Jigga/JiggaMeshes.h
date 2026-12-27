@@ -22,14 +22,26 @@ struct FJiggaMesh
 	/** A square of the given half size facing -X, centred on the origin. */
 	static FJiggaMesh Card(float HalfWidth, float HalfHeight);
 	static FJiggaMesh Brackets();
-	/** Marks for the front of a block, 100 wide: a chevron pointing right, or a dot. */
-	static FJiggaMesh Arrow();
-	static FJiggaMesh Dot();
+	/** The front of a block, 100 wide, for M_Mark to draw an arrow or a dot on. */
+	static FJiggaMesh Mark();
 	/** A spiked ball. */
 	static FJiggaMesh Bomb();
 	static FJiggaMesh Sky();
 	static FJiggaMesh Floor();
-	static FJiggaMesh Scenery();
+	// World is 0 for Nightfall, 1 for Neon City, 2 for Aurora, 3 for Deep Reef or 4 for Sky Temple.
+	static FJiggaMesh Scenery(int32 World);
+	// What stands beside the way. It repeats after this many metres.
+	static constexpr double Stretch = 30;
+	static FJiggaMesh Roadside(int32 World);
+	// All but Nightfall, in JiggaWorlds.cpp.
+	static FJiggaMesh Skyline();
+	static FJiggaMesh Street();
+	static FJiggaMesh Range();
+	static FJiggaMesh Valley();
+	static FJiggaMesh Abyss();
+	static FJiggaMesh Reef();
+	static FJiggaMesh Heavens();
+	static FJiggaMesh Temple();
 };
 
 /** Convert metres (x right, y up, z back) to Unreal's centimetres. */

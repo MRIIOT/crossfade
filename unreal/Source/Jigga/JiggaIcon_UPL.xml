@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The app's square icon, and a wide one for launchers that show a banner. tools/make-icon.sh makes both. -->
+    <resourceCopies>
+        <copyFile src="$S(PluginDir)/../../Art/Icon/icon.png" dst="$S(BuildDir)/res/drawable/icon.png" force="true"/>
+        <copyFile src="$S(PluginDir)/../../Art/Icon/icon.png" dst="$S(BuildDir)/res/drawable-ldpi/icon.png" force="true"/>
+        <copyFile src="$S(PluginDir)/../../Art/Icon/icon.png" dst="$S(BuildDir)/res/drawable-mdpi/icon.png" force="true"/>
+        <copyFile src="$S(PluginDir)/../../Art/Icon/icon.png" dst="$S(BuildDir)/res/drawable-hdpi/icon.png" force="true"/>
+        <copyFile src="$S(PluginDir)/../../Art/Icon/icon.png" dst="$S(BuildDir)/res/drawable-xhdpi/icon.png" force="true"/>
+        <copyFile src="$S(PluginDir)/../../Art/Icon/banner.png" dst="$S(BuildDir)/res/drawable-nodpi/banner.png" force="true"/>
+    </resourceCopies>
+    <androidManifestUpdates>
+        <addAttribute tag="application" name="android:banner" value="@drawable/banner"/>
+    </androidManifestUpdates>
+</root>

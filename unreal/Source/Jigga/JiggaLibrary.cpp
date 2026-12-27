@@ -13,12 +13,14 @@
 #include <unistd.h>
 #endif
 
+extern FLinearColor BladeTint[2]; // The player's saber colors
 DEFINE_LOG_CATEGORY_STATIC(LogJiggaLibrary, Display, All);
 
+extern FLinearColor BladeTint[2];
 namespace
 {
 constexpr int32 LibrarySize = 6, ResultSize = 4;
-constexpr double BarLeft = 150, BarWidth = 785, BarY = 475;
+constexpr double BarLeft = 386, BarWidth = 549, BarY = 475;
 const FLinearColor Cyan(FColor(82, 244, 255)), Snow(FColor(246, 250, 255)), Lilac(FColor(190, 196, 241));
 const FLinearColor Ink(FColor(16, 17, 46)), Violet(FColor(126, 95, 241));
 
@@ -74,6 +76,7 @@ void AJiggaPawn::RefreshLibrary(const FString& NewFile)
 	// The desktop test harness uses local WAV fixtures.
 	for (const FString& File : Files) Songs.AddUnique(File);
 #endif
+	SortSongs();
 	ClearCovers();
 }
 
@@ -96,6 +99,7 @@ void AJiggaPawn::DeleteSong()
 		return;
 	}
 	IFileManager::Get().Delete(*ArtPath(Selected));
+	ForgetSong(Selected);
 	FJiggaWords::Forget(Selected);
 	FJiggaAudio::Forget(Selected);
 	Tune = {};
@@ -185,7 +189,7 @@ void AJiggaPawn::Download()
 	bDownloading = true;
 	SearchError.Reset();
 	Music->Fetch(Match.Id, [this](int64 Bytes, int64 Size) { Received = Bytes; Total = Size; },
-		[this, Url = Match.Thumb](FString File, FString Error)
+		[this, Url = Match.Thumb, Channel = Match.Artist](FString File, FString Error)
 		{
 			bDownloading = false;
 			Choice = INDEX_NONE;
@@ -200,8 +204,9 @@ void AJiggaPawn::Download()
 			}
 			Selected.Empty(); // Do not restart the previous preview on the way out.
 			ToggleSearch();
+			NameArtist(File, Channel);
 			RefreshLibrary(File);
-			FirstSong = 0;
+			FirstSong = FMath::Clamp(Songs.Find(File) - 2, 0, FMath::Max(0, Songs.Num() - LibrarySize));
 			Select(File);
 		});
 }
@@ -332,6 +337,15 @@ void AJiggaPawn::RememberPlayed()
 
 void AJiggaPawn::ScrollLibrary(float Dt)
 {
+	if (Mode == EMode::Menu && bBrowsing)
+	{
+		// The stick turns pages.
+		const int32 Way = FMath::Abs(ScrollAxis) < .5f ? 0 : ScrollAxis > 0 ? 1 : -1;
+		RepeatDelay -= Dt;
+		if (Way && (Way != ScrollDirection || RepeatDelay <= 0)) { TurnPage(Way); RepeatDelay = .4f; }
+		ScrollDirection = Way;
+		return;
+	}
 	const int32 MaxFirst = Songs.Num() - LibrarySize;
 	if (Mode != EMode::Menu || bSettings || bSearching || bDeleting || MaxFirst <= 0)
 	{
@@ -339,7 +353,7 @@ void AJiggaPawn::ScrollLibrary(float Dt)
 		ScrollDirection = 0;
 		return;
 	}
-	const bool bBar = Pointer.X >= 106 && Pointer.X <= 1174 && FMath::Abs(Pointer.Y-BarY) <= 35;
+	const bool bBar = Pointer.X >= 342 && Pointer.X <= 1174 && FMath::Abs(Pointer.Y-BarY) <= 35;
 	const bool bPressed = bTrigger && bBar;
 	if (bPressed) bScrubbing = true;
 	else if (!bHeld[Pointing]) bScrubbing = false;
@@ -420,11 +434,22 @@ void AJiggaPawn::DrawLibrary()
 		C.Marquee(Title, X, 402, 26, bActive || bHover ? Cyan : Snow, 181);
 		C.Target(Title, X, 299, 202, 258, [this, File] { bDeleting = false; Select(File); });
 	}
+	if (Songs.Num() > 1)
+	{
+		// Alone in the middle until there are enough songs to need a scroll bar beside it.
+		const double X = Songs.Num() > LibrarySize ? 216 : 640;
+		const bool bHover = C.Hover(X - 110, BarY - 33, 220, 66);
+		C.Box(X - 110, BarY - 33, 220, 66, bHover ? Snow : Cyan, 33);
+		C.Box(X - 107, BarY - 30, 214, 60, bHover ? Violet : Ink, 30);
+		C.Image(Orbit[TEXT("Songs")], X - 70, BarY, 40, 40);
+		C.Text(TEXT("All songs"), X + 22, BarY, 28, Snow);
+		C.Target(TEXT("All songs"), X, BarY, 220, 66, [this] { OpenBrowser(true); });
+	}
 	if (Songs.Num() > LibrarySize)
 	{
 		const double Fraction = double(FirstSong) / (Songs.Num()-LibrarySize);
 		const double X = BarLeft + Fraction*BarWidth;
-		C.Box(106, BarY-29, 1068, 58, Ink, 29);
+		C.Box(342, BarY-29, 832, 58, Ink, 29);
 		C.Box(BarLeft, BarY-4, BarWidth, 8, Violet, 4);
 		if (Fraction > 0) C.Box(BarLeft, BarY-4, BarWidth*Fraction, 8, Cyan, 4);
 		C.Box(X-19, BarY-19, 38, 38, Cyan, 19);
@@ -719,7 +744,31 @@ void AJiggaPawn::DrawSettingsTab()
 		C.Target(Name, X, 726, W, H, MoveTemp(Run));
 	};
 	Pill(640, 350, 92, TEXT("Done"), TEXT("DONE"), 37, [this] { bSettings = false; });
-	Pill(1046, 290, 70, bModelPage ? TEXT("Sound") : TEXT("Models"), bModelPage ? TEXT("SOUND") : TEXT("VOICE & WORDS"), 27, [this] { bModelPage = !bModelPage; });
+	if (!bLookPage) Pill(234, 290, 70, TEXT("Look"), TEXT("WORLD & COLORS"), 27, [this] { bLookPage = true; });
+	if (bLookPage) Pill(1046, 290, 70, TEXT("Sound"), TEXT("SOUND"), 27, [this] { bLookPage = bModelPage = false; });
+	else Pill(1046, 290, 70, bModelPage ? TEXT("Sound") : TEXT("Models"), bModelPage ? TEXT("SOUND") : TEXT("VOICE & WORDS"), 27, [this] { bModelPage = !bModelPage; });
+}
+
+/** Choose the world around the player, and a color for each saber and its blocks. */
+void AJiggaPawn::DrawLooks()
+{
+	auto& C = Menu;
+	C.Text(TEXT("WORLD & COLORS"), 640, 173, 42, Snow);
+	const TCHAR* Detail = TEXT("Blocks match the saber that cuts them");
+	if (Dial(640, 400, TEXT("World"), TEXT("WORLD"), World ? TEXT("Pin") : TEXT("More"), 60, true, WorldName(), true, [this] { World = (World + 1) % (WorldCount + 1); if (World) Travel(World - 1); SavePrefs(); }))
+		Detail = World ? TEXT("Every song is played here") : TEXT("A different world for every song");
+	for (int32 H = 0; H < 2; H++)
+	{
+		const double X = H ? 950 : 330;
+		if (Dial(X, 400, H ? TEXT("Right saber") : TEXT("Left saber"), H ? TEXT("RIGHT SABER") : TEXT("LEFT SABER"), nullptr, 0, true, DyeName(H), true, [this, H] { DyeSaber(H); SavePrefs(); }))
+			Detail = TEXT("Pull the trigger for the next color");
+		C.Box(X - 28, 335, 56, 56, Snow, 16);
+		const FLinearColor& Color = BladeTint[H];
+		C.Box(X - 24, 339, 48, 48, FLinearColor(FMath::Pow(Color.R, 2.2f), FMath::Pow(Color.G, 2.2f), FMath::Pow(Color.B, 2.2f)), 13);
+	}
+	C.Box(330, 572, 620, 44, Ink, 22);
+	C.Text(Detail, 640, 594, 24, Snow, 590);
+	DrawSettingsTab();
 }
 
 /** Choose the speech and voice models, and what each is used for. */
@@ -987,7 +1036,7 @@ void AJiggaPawn::DrawConsole(double Time)
 	C.Items.Reset();
 	C.Buttons.Reset();
 	C.Strokes.Reset();
-	const FLinearColor Glass(FColor(9, 7, 31, 238)), Dim(FColor(84, 79, 128)), Orange(FColor(255, 150, 92)), Pink(FColor(255, 66, 176));
+	const FLinearColor Glass(FColor(9, 7, 31, 238)), Dim(FColor(84, 79, 128)), Pink(FColor(255, 66, 176));
 	const double Now = Time / Slowness();
 	C.Box(0, 0, 1280, 560, Violet, 46);
 	C.Box(3, 3, 1274, 554, Glass, 43);
@@ -1010,7 +1059,7 @@ void AJiggaPawn::DrawConsole(double Time)
 		if (T < From + .08 || T > To - .08) continue;
 		const bool bHeard = I < TuneClear.size() && TuneClear[I] >= 1.2;
 		const double Pop = T <= Now ? FMath::Max(0., 1 - (Now - T) * 5) : 0, Size = 32 + 12 * Pop, X = At(T), Y = N.Side ? 92 : 46;
-		C.Box(X - Size / 2, Y - Size / 2, Size, Size, Pop > 0 ? Snow : N.Side ? Cyan : Orange, 8);
+		C.Box(X - Size / 2, Y - Size / 2, Size, Size, Pop > 0 ? Snow : BladeTint[N.Side].GetClamped(), 8);
 		if (!bHeard) C.Box(X - Size / 2 + 4, Y - Size / 2 + 4, Size - 8, Size - 8, Glass, 5);
 	}
 	for (auto Cut = Game->Cuts.rbegin(); Cut != Game->Cuts.rend() && Cut->Time / Slowness() > From; ++Cut)

@@ -350,6 +350,17 @@ TArray<FString> FJiggaAudio::FindSongs()
 	return Files;
 }
 
+int64 FJiggaAudio::AddedAt(const FString& File)
+{
+	const FString Path = MusicFolder() / File;
+#if PLATFORM_ANDROID
+	struct stat Info;
+	return stat(TCHAR_TO_UTF8(*Path), &Info) ? 0 : int64(Info.st_mtime);
+#else
+	return IFileManager::Get().GetTimeStamp(*Path).ToUnixTimestamp();
+#endif
+}
+
 FString FJiggaAudio::TitleOf(const FString& File)
 {
 	FString Title = FPaths::GetBaseFilename(File);
@@ -383,7 +394,7 @@ static jigga::Tempo AnalyzeStereo(const std::vector<int16>& PCM, int32 SampleRat
 namespace
 {
 // Change this whenever beat detection does, so that songs are heard again.
-constexpr uint32 BeatVersion = 0x4a420001;
+constexpr uint32 BeatVersion = 0x4a420002;
 
 struct FBeatHead
 {
@@ -442,6 +453,7 @@ void SaveBeat(const FJiggaTrack& Track, int32 SampleRate)
 	Put(Out, Track.Found.Heard.Kick);
 	Put(Out, Track.Found.Heard.Snare);
 	Put(Out, Track.Found.Heard.Level);
+	Put(Out, Track.Found.Heard.Voice);
 	// Swap the finished file in, so that half of one is never read.
 	const FString File = BeatFile(Track.Id), Part = File + TEXT(".part");
 	if (FFileHelper::SaveArrayToFile(Out, *Part)) IFileManager::Get().Move(*File, *Part);
@@ -458,7 +470,7 @@ bool LoadBeat(FJiggaTrack& Track, FBeatHead& Head)
 	Beat.Offset = Head.Offset;
 	Beat.Swing = Head.Swing;
 	int64 At = sizeof Head;
-	return Take(In, At, Beat.Beats) && Take(In, At, Beat.Heard.Flux) && Take(In, At, Beat.Heard.Kick) && Take(In, At, Beat.Heard.Snare) && Take(In, At, Beat.Heard.Level);
+	return Take(In, At, Beat.Beats) && Take(In, At, Beat.Heard.Flux) && Take(In, At, Beat.Heard.Kick) && Take(In, At, Beat.Heard.Snare) && Take(In, At, Beat.Heard.Level) && Take(In, At, Beat.Heard.Voice);
 }
 
 /** Use the beats the player has tapped for this song, if any. */
@@ -780,7 +792,8 @@ void FJiggaAudio::Stop()
 
 void FJiggaAudio::Render(int16* Out, int32 Frames, int64 FirstFrame)
 {
-	FMemory::Memzero(Out, Frames * 2 * sizeof(int16));
+	static thread_local std::vector<float> Mix;
+	Mix.assign(size_t(Frames) * 2, 0.f);
 	std::lock_guard<std::mutex> Guard(Lock);
 	const float SongGain = Volume, SoundGain = Volume * Effects;
 	if (Song)
@@ -808,37 +821,88 @@ void FJiggaAudio::Render(int16* Out, int32 Frames, int64 FirstFrame)
 				for (int64 I = FMath::Max<int64>(0, First - NextFrame); I < Frames && NextFrame + I < First + Length; I++)
 				{
 					const float T = float(NextFrame + I - First) / Rate;
-					const int16 V = int16(9000 * SongGain * FMath::Exp(-T * 110) * FMath::Sin(2 * Pi * 1900 * T));
-					Out[I * 2] = Out[I * 2 + 1] = V;
+					const float V = (9000 * SongGain * FMath::Exp(-T * 110) * FMath::Sin(2 * Pi * 1900 * T));
+					Mix[I * 2] = Mix[I * 2 + 1] = V;
 				}
 			}
 		}
 		for (int32 I = 0; I < Frames; I++, NextFrame++)
+		{
+			// Dips within 3 ms and swells back over a tenth of a second.
+			if (DuckWait > 0 && --DuckWait == 0) Ducked = FMath::Max(Ducked, DuckNext);
+			DuckNow += (Ducked - DuckNow) * (Ducked > DuckNow ? .007f : .0006f);
+			Ducked *= .9995f;
 			if (NextFrame >= 0 && NextFrame < Count)
-				for (int32 C = 0; C < 2; C++) Out[I * 2 + C] = int16(FMath::Clamp(Out[I * 2 + C] + Song->Samples[NextFrame * 2 + C] * SongGain, -32768.f, 32767.f));
+				for (int32 C = 0; C < 2; C++) Mix[I * 2 + C] += Song->Samples[NextFrame * 2 + C] * SongGain * (1 - DuckNow);
+		}
 	}
-	auto Add = [&](int32 I, float V) { for (int32 C = 0; C < 2; C++) Out[I * 2 + C] = int16(FMath::Clamp(Out[I * 2 + C] + V, -32768.f, 32767.f)); };
+	const float TuneStart = TuneNow, TuneStep = bTune ? 0 : 1 / (.4f * Rate);
+	TuneNow = FMath::Max(0.f, TuneNow - TuneStep * Frames);
 	for (FVoice& Voice : Voices)
 	{
 		if (!Voice.Sound) continue;
-		for (int32 I = 0; I < Frames && Voice.At < Voice.Sound->size(); I++) Add(I, (*Voice.Sound)[Voice.At++] * Voice.Gain * SoundGain);
-		if (Voice.At >= Voice.Sound->size()) Voice.Sound = nullptr;
+		if (Voice.bTune && TuneStart <= 0) { Voice = {}; continue; }
+		const std::vector<int16>& From = *Voice.Sound;
+		const int32 First = int32(FMath::Min<int64>(Voice.Wait, Frames));
+		Voice.Wait -= First;
+		for (int32 I = First; I < Frames && Voice.At + 1 < From.size(); I++, Voice.At += Voice.Pitch)
+		{
+			const size_t K = size_t(Voice.At);
+			const float V = FMath::Lerp(float(From[K]), float(From[K + 1]), float(Voice.At - K)) * SoundGain * (Voice.bTune ? FMath::Max(0.f, TuneStart - TuneStep * I) : 1);
+			for (int32 C = 0; C < 2; C++) Mix[I * 2 + C] += V * Voice.Gain[C];
+		}
+		if (Voice.At + 1 >= From.size()) Voice.Sound = nullptr;
 	}
 	if (const auto* Loop = Sounds.Find(TEXT("Trail")); Loop && (HumLevel > 0 || HumNow > 0.001f))
 		for (int32 I = 0; I < Frames; I++)
 		{
 			HumNow += (HumLevel - HumNow) * 0.001f;
-			Add(I, (**Loop)[HumAt++ % (*Loop)->size()] * HumNow * SoundGain);
+			const float V = (**Loop)[HumAt++ % (*Loop)->size()] * HumNow * SoundGain;
+			for (int32 C = 0; C < 2; C++) Mix[I * 2 + C] += V;
 		}
+	// Round off the loudest peaks. Clipping them flat would crackle, and swallow the hits.
+	for (int32 I = 0; I < Frames * 2; I++)
+	{
+		const float V = Mix[I] / 32768, Size = FMath::Abs(V);
+		constexpr float Knee = .8f;
+		Out[I] = int16(32767 * (Size <= Knee ? V : FMath::Sign(V) * (Knee + (1 - Knee) * FMath::Tanh((Size - Knee) / (1 - Knee)))));
+	}
 }
 
-void FJiggaAudio::Cue(const TCHAR* Name, float Gain, double From)
+int64 FJiggaAudio::Until(double Beat) const
+{
+	if (Beat < 0 || !Song) return 0;
+	// Never long: only a cut's few hundredths of a second.
+	const int64 Wait = int64(Beat * Rate) - NextFrame;
+	return Wait > 0 && Wait < Rate / 4 ? Wait : 0;
+}
+
+void FJiggaAudio::Duck(float Depth, double Beat)
+{
+	std::lock_guard<std::mutex> Guard(Lock);
+	DuckNext = FMath::Max(DuckWait > 0 ? DuckNext : 0, Depth);
+	DuckWait = FMath::Max<int64>(1, Until(Beat));
+}
+
+void FJiggaAudio::Cue(const TCHAR* Name, float Gain, double From, float Pan, float Pitch, double Beat)
 {
 	const auto* Found = Sounds.Find(Name);
 	UE_LOG(LogJiggaAudio, Verbose, TEXT("Sound %s%s"), Name, Found ? TEXT("") : TEXT(" is missing"));
 	if (!Found) return;
 	std::lock_guard<std::mutex> Guard(Lock);
-	Voices[NextVoice++ % UE_ARRAY_COUNT(Voices)] = { Found->Get(), size_t(FMath::Max(0.0, From) * Rate), Gain };
+	Voices[NextVoice++ % UE_ARRAY_COUNT(Voices)] = { Found->Get(), FMath::Max(0.0, From) * Rate, { Gain * FMath::Min(1.f, 1 - Pan), Gain * FMath::Min(1.f, 1 + Pan) }, Pitch, Until(Beat) };
+}
+
+void FJiggaAudio::Tune(const TCHAR* Name, float Gain)
+{
+	const auto* Left = Sounds.Find(FString(Name) + TEXT("L"));
+	const auto* Right = Sounds.Find(FString(Name) + TEXT("R"));
+	if (!Left || !Right) { UE_LOG(LogJiggaAudio, Warning, TEXT("Tune %s is missing"), Name); return; }
+	std::lock_guard<std::mutex> Guard(Lock);
+	for (FVoice& Each : Voices) if (Each.bTune) Each = {};
+	for (int32 C = 0; C < 2; C++) Voices[NextVoice++ % UE_ARRAY_COUNT(Voices)] = { (C ? Right : Left)->Get(), 0, { C ? 0 : Gain, C ? Gain : 0 }, 1, 0, true };
+	TuneNow = 1;
+	bTune = true;
 }
 
 std::shared_ptr<FJiggaTrack> FJiggaTrack::Slowed(double Factor) const

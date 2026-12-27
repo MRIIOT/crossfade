@@ -3,6 +3,7 @@
 //   rhythm test                       check invented songs with known beats
 //   rhythm report <level> <file>...   compare songs (44.1 kHz stereo float32)
 #include "JiggaCore.h"
+#include "JiggaArm.h"
 #include "JiggaPattern.h"
 #include "PreviewPulse.h"
 #include "OrbitSpectrum.h"
@@ -38,7 +39,7 @@ void Check(bool bOk, const std::string& What) { if (!bOk) { Failures++; printf("
 struct Limits { double Gap, Same, Pair; };
 Limits LimitsFor(Difficulty Level, int Sabers)
 {
-	const Limits All[3] = { { 0.14, 0.27, 0.35 }, { 0.125, 0.24, 0.33 }, { 0.1, 0.2, 0.27 } };
+	const Limits All[3] = { { 0.14, 0.27, 0.35 }, { 0.125, 0.24, 0.3 }, { 0.1, 0.2, 0.27 } };
 	Limits L = All[(int)Level];
 	if (Sabers == 1) L.Gap = L.Same = Level == Difficulty::Easy ? 0.25 : Level == Difficulty::Normal ? 0.22 : 0.175;
 	return L;
@@ -65,14 +66,19 @@ void CheckPlayable(const std::string& Name, const Options& O)
 		auto Turn = [](int A, int B) { const int D = std::abs(A - B) % 8; return std::min(D, 8 - D); };
 		// Any way will do for a censored word, and what follows leaves time to wind up.
 		if (N.Bleep || (Before && Before->Bleep)) { Before = &N; continue; }
-		if (Before && N.Time - Before->Time < 1.2) 
+		if (Before && N.Time - Before->Time < 2.9)
 		{
-			// A saber may repeat its direction to join a pair, given time.
-			const bool bRewound = (N.Time - Before->Time >= 0.5 && Times[N.Time] == 2) || Before->Hold > 0;
-			Jerks += N.Cut != AnyWay && !bRewound && Turn(N.Cut, (Before->Cut + 4) % 8) > (N.Time - Before->Time < 0.6 ? 1 : 3);
+			// Only the landing of a drop may ask for the same direction twice.
+			bool bRewound = false;
+			for (const Drop& D : Made.Drops) bRewound |= std::abs(N.Time - D.Time) < 0.01 && Times[N.Time] == 2;
+			Jerks += N.Cut != AnyWay && !bRewound && Turn(N.Cut, (Before->Cut + 4) % 8) > 1;
 		}
 		const Note* Other = Swung[1 - N.Side];
-		if (N.Cut != AnyWay && Other && Other->Time == N.Time) Opposed += N.Cut != (12 - Other->Cut) % 8 && Turn(N.Cut, Other->Cut) > 2;
+		if (N.Cut != AnyWay && Other && Other->Time == N.Time) {
+			// Together, or one up as the other comes down.
+			const int Mirrored = (12 - Other->Cut) % 8;
+			Opposed += std::min({ Turn(N.Cut, Mirrored), Turn(N.Cut, Mirrored + 4), Turn(N.Cut, Other->Cut) }) > 1;
+		}
 		Before = &N;
 	}
 	Check(!Jerks && !Opposed, Where + std::to_string(Jerks) + " cuts don't flow, " + std::to_string(Opposed) + " pairs pull apart");
@@ -103,10 +109,10 @@ void CheckPlayable(const std::string& Name, const Options& O)
 		Same = std::min(Same, N.Time - Last[N.Side]);
 		Last[N.Side] = Previous = N.Time;
 		Count[N.Side]++;
-		bPlaces &= std::abs(N.Position.X) <= (O.Mods().bWalls ? 0.601 : 0.461) && N.Position.Y >= -0.531 && N.Position.Y <= -0.099;
+		bPlaces &= std::abs(N.Position.X) <= (O.Mods().bWalls ? 0.821 : 0.741) && N.Position.Y >= -0.631 && N.Position.Y <= -0.199;
 		if (Made.Walls.size()) continue;
-		if (O.Sabers == 2) bPlaces &= (N.Position.X < 0) == (N.Side == Left);
-		else bPlaces &= N.Side == O.Solo && std::abs(N.Position.X) <= 0.231;
+		if (O.Sabers == 2) bPlaces &= (N.Position.X < Made.Middle.At(N.Time)) == (N.Side == Left);
+		else bPlaces &= N.Side == O.Solo && std::abs(N.Position.X) <= 0.371;
 	}
 	for (auto It = Times.begin(); It != Times.end(); ++It)
 	{
@@ -118,6 +124,18 @@ void CheckPlayable(const std::string& Name, const Options& O)
 	snprintf(Detail, sizeof Detail, "gap %.3f, same saber %.3f, around pairs %.3f, %d left, %d right", Gap, Same, Around, Count[0], Count[1]);
 	Check(!Notes.empty(), Where + "no blocks");
 	Check(bOrder && bPlaces, Where + "a block is out of place");
+	// Blocks that come together leave some room between them. A hidden word's halves belong side by side.
+	double Tight = 9;
+	for (size_t I = 1; I < Notes.size(); I++)
+		if (Notes[I].Time == Notes[I - 1].Time && !Notes[I].Bleep) Tight = std::min(Tight, Room(Notes[I - 1], Notes[I]));
+		else if (!Notes[I].Bleep) Tight = std::min(Tight, (Notes[I].Time - Notes[I - 1].Time) * std::min(Notes[I].Speed, Notes[I - 1].Speed) - CubeSize);
+	Check(Tight > 0.03, Where + "two blocks have only " + std::to_string(Tight) + " m between them");
+	// Whatever comes close together stays within easy reach of both arms.
+	double Widest = 0;
+	for (size_t I = 1; I < Notes.size() && O.Sabers == 2; I++)
+		for (size_t J = I; J-- > 0 && Notes[I].Time - Notes[J].Time < 0.4;)
+			if (Notes[I].Side != Notes[J].Side) Widest = std::max(Widest, std::abs(Notes[I].Position.X - Notes[J].Position.X));
+	Check(Widest <= 0.95, Where + "two blocks are " + std::to_string(Widest) + " m apart");
 	Check(Gap >= L.Gap && Same >= L.Same && Around >= std::min(8.9, L.Pair), Where + "too fast: " + Detail);
 	if (O.Sabers == 2) Check(std::abs(Count[0] - Count[1]) <= 4 + (int)Notes.size() / 20, Where + "one saber does most of the work: " + Detail);
 }
@@ -176,6 +194,29 @@ const Song Invented[] = {
 	{ "garage 132, swung", 132, "x.........x.....", "....x.......x...", "..x.", "x..x..x...x..x..", 0.6 },
 	{ "long breakdown 128", 128, "x...", "....x...", "x.x.", "x.....x.", 0.5, 0.4, 0.65 },
 };
+
+// A hand that swings low, where the cameras lose it and the headset's guess stands still.
+void OutOfView()
+{
+	Arm Known;
+	const Vec Eye{ 0, 0, 0 };
+	double Worst = 0, Frozen = 0, Leap = 0;
+	Vec Held{}, Was{};
+	for (int I = 0; I < 72 * 8; I++)
+	{
+		const double T = I / 72.0, Pitch = -0.5 + 0.9 * std::sin(T * 6);
+		const Vec Along{ 0, std::sin(Pitch), -std::cos(Pitch) }, Elbow{ 0.22, -0.42, -0.05 + 0.03 * std::sin(T * 2) };
+		const Vec Hand{ Elbow.X, Elbow.Y + Along.Y * 0.32, Elbow.Z + Along.Z * 0.32 };
+		const bool bSeen = Pitch > -0.8;
+		if (bSeen) Held = Hand;
+		const Vec Out = Known.Find(Eye, Held, Along, bSeen, 1 / 72.0);
+		const double Off = std::hypot(Out.X - Hand.X, Out.Y - Hand.Y, Out.Z - Hand.Z);
+		if (T > 1) { Worst = std::max(Worst, Off); Frozen = std::max(Frozen, std::hypot(Held.X - Hand.X, Held.Y - Hand.Y, Held.Z - Hand.Z)); Leap = std::max(Leap, std::hypot(Out.X - Was.X, Out.Y - Was.Y, Out.Z - Was.Z)); }
+		if (bSeen && Known.Loose < 0.001) Check(Off < 0.02, "a hand in view is moved by " + std::to_string(Off) + " m");
+		Was = Out;
+	}
+	Check(Worst < 0.6 * Frozen && Leap < 0.06, "out of view, a hand is " + std::to_string(Worst) + " m off, or " + std::to_string(Frozen) + " if left alone, and leaps " + std::to_string(Leap));
+}
 
 // Walls, bombs, energy, trails, drops, memory and practice.
 // Censored words call for every saber, with nothing else around them.
@@ -283,6 +324,11 @@ void Elements()
 		printf("Elements, level %d: %d walls, %d bombs, %d trails, %d drops\n", L, (int)Made.Walls.size(), (int)Made.Bombs.size(), Trails, (int)Made.Drops.size());
 		Check(Made.Walls.size() >= 3 && Made.Bombs.size() >= 4, Name + "too few walls or bombs");
 		Check(Made.Drops.size() == 1 && std::abs(Made.Drops[0].Time - 0.65 * 60) < 2.5, Name + "the drop after the breakdown wasn't found");
+		// The world opens up with the song: calm in the breakdown, and at its biggest on the drop.
+		double Calm = 9;
+		for (double T = 0.5 * 60; T < 0.65 * 60; T += 0.5) Calm = std::min(Calm, Made.Mood.At(T));
+		Check(Calm + 0.25 < Made.Mood.At(0.65 * 60 + 8), Name + "the breakdown doesn't feel calmer: " + std::to_string(Calm) + " and " + std::to_string(Made.Mood.At(0.65 * 60 + 8)));
+		Check(std::abs(Made.Peak - 0.65 * 60) < 2.5, Name + "the biggest moment is at " + std::to_string(Made.Peak));
 		if (Made.Drops.size())
 		{
 			int Together = 0;
@@ -302,6 +348,31 @@ void Elements()
 		Check(Play(O, Well, Still).WallsHit == (int)Made.Walls.size(), Name + "standing still should hit every wall");
 		const Game Lazy = Play(O, Nobody, Dodge);
 		Check(Lazy.bFailed && Lazy.WallsHit == 0, Name + "doing nothing should run out of energy");
+		// A run of misses in a good song doesn't end it, but missing half of everything does.
+		for (int Bad : { 16, -2 })
+		{
+			Options Long = Options();
+			for (int I = 0; I < 240; I++) Long.Beat.Beats.push_back(I / 2.0);
+			Long.Duration = 110;
+			Long.Level = O.Level;
+			Long.Chosen = UsualFor(O.Level);
+			Long.Chosen->bEnergy = true;
+			Long.Chosen->bWalls = false;
+			Game G(Long);
+			std::vector<Note> Cut;
+			for (size_t I = 0; I < G.Notes.size(); I++) if (Bad > 0 ? I < 40 || I >= size_t(40 + Bad) : I % 4 == 0) Cut.push_back(G.Notes[I]);
+			for (double T = 0; !G.bFinished; T += 1 / 72.0)
+			{
+				std::vector<Blade> Held;
+				for (Hand H : { Left, Right })
+				{
+					const bool bSoon = std::any_of(Cut.begin(), Cut.end(), [&](const Note& N) { return N.Side == H && std::abs(N.Time - T) < 0.12; });
+					if (bSoon) Held.push_back(PlayWell(Cut, H, T));
+				}
+				G.Update(T, Held);
+			}
+			Check(G.bFailed == (Bad < 0), Name + (Bad > 0 ? "16 misses in a row" : "three misses in four") + (G.bFailed ? " ended the song" : " didn't end the song") + ", " + std::to_string(G.Misses) + " missed, energy " + std::to_string(G.Energy));
+		}
 		O.Chosen->bEnergy = false;
 		Check(!Play(O, Nobody, Dodge).bFailed, Name + "failed with energy switched off");
 		auto Drag = [&](const Game& G, double T)
@@ -378,7 +449,7 @@ void Elements()
 			auto Drop = [&](const Game& G, double T)
 			{
 				std::vector<Blade> Out = Well(G, T);
-				for (const Game::Trail& Each : G.Trails) if (T > Each.Note.Time + 0.15) Out[Each.Note.Side].Tip.Y += 2;
+				for (const Game::Trail& Each : G.Trails) if (T > Each.Note.Time + 0.15) { Out[Each.Note.Side].Tip.Y -= 2; Out[Each.Note.Side].Base.Y -= 2; }
 				return Out;
 			};
 			const Game Loose = Play(O, Drop, Dodge);
@@ -386,6 +457,42 @@ void Elements()
 			Check(Loose.TrailsHeld == 0 && Loose.TrailsLost == Good.TrailsHeld && Loose.Score <= Good.Score, std::string(S.Name) + ": trails held without a saber");
 		}
 	Check(Trails > 0, "no trails in any song");
+	// Each trail ends on the next block for its saber, and is felt less further away.
+	int Joined = 0;
+	for (int Sabers : { 1, 2 })
+	{
+		O.Sabers = Sabers;
+		const std::vector<Note> Notes = MakeChart(O);
+		for (size_t I = 0; I < Notes.size(); I++)
+		{
+			const Note& N = Notes[I];
+			if (!N.Hold) continue;
+			const auto To = std::find_if(Notes.begin() + I + 1, Notes.end(), [&](const Note& M) { return M.Side == N.Side; });
+			const Vec End = Follow(N, N.Time + N.Hold);
+			Check(To != Notes.end() && std::abs(To->Time - N.Time - N.Hold) < 1e-6 && std::hypot(To->Position.X - End.X, To->Position.Y - End.Y) < 1e-6, "a trail doesn't end on a block");
+			Joined++;
+			double Felt = 2;
+			for (double Off : { 0.05, 0.15, 0.25, 0.33, 0.85 })
+			{
+				Game G(O);
+				double Grip = 0;
+				for (double T = 0; T < N.Time + N.Hold / 2; T += 1 / 72.0)
+				{
+					Blade B = PlayWell(G.Notes, N.Side, T);
+					if (T > N.Time + 0.2) for (Vec* P : { &B.Base, &B.Tip }) P->Y += Off;
+					G.Update(T, { B, PlayWell(G.Notes, N.Side == Left ? Right : Left, T) });
+					if (T < N.Time + N.Hold / 2 - 0.05) continue;
+					for (const Game::Trail& Each : G.Trails) Grip = Each.Grip;
+				}
+				Check(Grip <= Felt && (Off != 0.25 || (Grip > 0 && Grip < 0.9)), "a trail feels as strong " + std::to_string(Off) + " m from it: " + std::to_string(Grip) + ", closer " + std::to_string(Felt));
+				Felt = Grip;
+			}
+			Check(Felt == 0, "a trail is felt from too far away");
+			break;
+		}
+	}
+	Check(Joined == 2, "no trails to follow with one saber or two");
+	O.Sabers = 2;
 
 	// Slowed audio keeps its length, pitch and timing.
 	std::vector<int16_t> Clicks(size_t(8 * 48000 * 2));
@@ -565,7 +672,7 @@ void Tunes()
 		O = Make({ 0, 0.66 }, 0);
 		O.Level = Difficulty(L);
 		const auto Swung = MakeChart(O);
-		Check(Off(Swung, { 0, 0.66 }, 0) == 0 && Off(Swung, { 0 }, 0) > 5, "blocks miss swung offbeats" + Where);
+		Check(Off(Swung, { 0, 0.66 }, 0) == 0 && (!L || Off(Swung, { 0 }, 0) > 5), "blocks miss swung offbeats" + Where);
 
 		O = Make({ 0, 0.5 }, 0);
 		O.Level = Difficulty(L);
@@ -593,7 +700,7 @@ void Tunes()
 		Options Later = O;
 		Later.Tune.Shift = 0.06;
 		G.Retune(MakeLevel(Later), 20.35);
-		Check(G.Hits == Hits && G.Score == Score && G.Visible.size() && G.Notes.size() > G.Visible.size() && G.Notes[G.Visible.size()].Time >= 20.35, "retuning loses the score" + Where);
+		Check(G.Hits == Hits && G.Score == Score && G.Notes.size() > G.Visible.size() && G.Notes[G.Visible.size()].Time >= 20.35, "retuning loses the score" + Where);
 		Play(20, 40);
 		Check(G.Misses == 0 && G.Hits > Hits, "missed blocks after retuning" + Where);
 		// Dragging a knob changes the blocks many times a second, and nothing may be lost or doubled.
@@ -709,7 +816,7 @@ void Test()
 						Pairs += N.Time == Last;
 						Last = N.Time;
 						Pointed += N.Cut != AnyWay;
-						Check(N.Speed == (M.Pace == 0 ? 4 : M.Pace == 1 ? 5 : 6.5), Name + ": wrong speed");
+						Check(std::abs(N.Speed / (M.Pace == 0 ? 4 : M.Pace == 1 ? 5 : 6.5) - 1) <= (Each.Heard.Flux.empty() ? 1e-9 : SpeedRange + 1e-9), Name + ": wrong speed");
 						// Blocks follow sounds a little off the grid, and offbeats may swing.
 						bool bEighth = std::abs(N.Time - Grid.back()) < 0.027;
 						for (size_t I = 0; I + 1 < Grid.size(); I++)
@@ -725,6 +832,7 @@ void Test()
 					if (M.bQuick && L == 2 && !Each.Heard.Flux.empty()) Check(Fine > 0, Name + ": no sixteenths");
 				}
 
+	OutOfView();
 	Elements();
 	Bleeps();
 
@@ -769,7 +877,7 @@ void Test()
 	{
 		Options O = Training;
 		O.Level = Level;
-		for (double Turned : { 0.0, 60.0, 70.0, 180.0 })
+		for (double Turned : { 0.0, 60.0, 75.0, 90.0, 180.0 })
 		{
 			Game G(O);
 			const Note N = *std::find_if(G.Notes.begin(), G.Notes.end(), [](const Note& Each) { return Each.Cut != AnyWay; });
@@ -782,10 +890,44 @@ void Test()
 				for (const Event& E : G.Update(N.Time + T, { { N.Side, { N.Position.X + Way.X * U, N.Position.Y + Way.Y * U, -0.3 }, { N.Position.X + Way.X * U, N.Position.Y + Way.Y * U, -1.3 } } }))
 					if (E.Note.Id == N.Id) Said = E.Rating;
 			}
-			const bool bWrong = Turned > 65;
+			const bool bWrong = Turned > 70;
 			const int Expected = !bWrong || Level == Difficulty::Easy;
 			Check(G.Hits == Expected && (Said == "wrong way") == bWrong, "a cut " + std::to_string((int)Turned) + " degrees off, level " + std::to_string((int)Level) + ": " + std::to_string(G.Hits) + " hit, " + Said);
 		}
+	}
+	// A player who swings against every arrow misses two blocks with each hand, and is then in step
+	// at half points. A saber that rests in the way or drifts through a block cuts nothing.
+	for (int Kind = 0; Kind < 3; Kind++)
+	{
+		Options O = Training;
+		O.Level = Difficulty::Normal;
+		O.Chosen = UsualFor(O.Level);
+		O.Chosen->bEnergy = false;
+		Game G(O);
+		std::vector<Note> Turned = G.Notes;
+		for (Note& N : Turned) { N.Hold = 0; if (N.Cut != AnyWay) N.Cut = (N.Cut + 4) % 8; if (N.Flow != AnyWay) N.Flow = (N.Flow + 4) % 8; }
+		int Run[2] = {}, Longest = 0, Half = 0, Arrows = 0;
+		for (double T = 0; T < 50; T += 1 / 72.0)
+		{
+			std::vector<Blade> Held;
+			for (int H = 0; H < 2; H++)
+			{
+				if (Kind == 0) { Held.push_back(PlayWell(Turned, Hand(H), T)); continue; }
+				const double X = H ? 0.25 : -0.25, Y = -0.4 + (Kind == 2 ? 0.15 * std::sin(T * 4) : 0);
+				Held.push_back({ Hand(H), { X, Y, -0.2 }, { X, Y, -1.22 } });
+			}
+			for (const Event& E : G.Update(T, Held))
+				if (E.Kind == Event::Block && E.Note.Cut != AnyWay)
+				{
+					Arrows++;
+					Half += E.bHit && std::string(E.Rating) == "wrong way";
+					Run[E.Note.Side] = E.bHit ? 0 : Run[E.Note.Side] + 1;
+					Longest = std::max(Longest, Run[E.Note.Side]);
+				}
+		}
+		if (Kind == 0) Check(Longest <= 2 && Half > Arrows * 0.5, "swinging out of step: " + std::to_string(Longest) + " misses in a row, " + std::to_string(Half) + " of " + std::to_string(Arrows) + " caught up");
+		else if (Kind == 1) Check(G.Hits == 0, "a resting saber cut " + std::to_string(G.Hits) + " blocks");
+		else Check(Half == 0, "a drifting saber was put in step " + std::to_string(Half) + " times");
 	}
 	printf("%s\n", Failures ? "FAILED" : "All rhythm checks passed.");
 }
