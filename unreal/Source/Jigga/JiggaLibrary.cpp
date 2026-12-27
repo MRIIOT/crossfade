@@ -13,7 +13,7 @@
 #include <unistd.h>
 #endif
 
-extern FLinearColor Neon[2]; // The player's saber colors
+extern FLinearColor BladeTint[2]; // The player's saber colors
 DEFINE_LOG_CATEGORY_STATIC(LogJiggaLibrary, Display, All);
 
 extern FLinearColor BladeTint[2];
@@ -1059,7 +1059,7 @@ void AJiggaPawn::DrawConsole(double Time)
 		if (T < From + .08 || T > To - .08) continue;
 		const bool bHeard = I < TuneClear.size() && TuneClear[I] >= 1.2;
 		const double Pop = T <= Now ? FMath::Max(0., 1 - (Now - T) * 5) : 0, Size = 32 + 12 * Pop, X = At(T), Y = N.Side ? 92 : 46;
-		C.Box(X - Size / 2, Y - Size / 2, Size, Size, Pop > 0 ? Snow : FMath::Lerp(Neon[N.Side].GetClamped(), Snow, .15f), 8);
+		C.Box(X - Size / 2, Y - Size / 2, Size, Size, Pop > 0 ? Snow : BladeTint[N.Side].GetClamped(), 8);
 		if (!bHeard) C.Box(X - Size / 2 + 4, Y - Size / 2 + 4, Size - 8, Size - 8, Glass, 5);
 	}
 	for (auto Cut = Game->Cuts.rbegin(); Cut != Game->Cuts.rend() && Cut->Time / Slowness() > From; ++Cut)
