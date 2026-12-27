@@ -32,6 +32,8 @@ public:
 		SLATE_ARGUMENT(FVector2D, Size)
 	SLATE_END_ARGS()
 
+	/** How wide a line of text is drawn. */
+	static double WidthOf(const FString& Text, float Height);
 	void Construct(const FArguments& Args) { Size = Args._Size; }
 	void Show(const FJiggaCanvas& Canvas);
 	void SetTips(FVector2D Left, FVector2D Right);

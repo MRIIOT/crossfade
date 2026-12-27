@@ -1,0 +1,134 @@
+#include "JiggaClean.h"
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+
+namespace jigga
+{
+namespace
+{
+constexpr double Pi = 3.14159265358979323846;
+}
+
+bool IsSwear(const std::string& Text)
+{
+	std::string W;
+	bool bStarred = false, bSound = false;
+	for (const char C : Text)
+	{
+		if (std::isalpha(static_cast<unsigned char>(C))) W += char(std::tolower(static_cast<unsigned char>(C)));
+		else if (C == '*') (W.empty() ? bSound : bStarred) = true;
+	}
+	if (bSound) return false; // "*music*" describes a sound
+	// The model sometimes censors a word itself, as in "f***".
+	if (bStarred) return true;
+	// These can be anywhere in a word: "motherfuckers", "bullshit".
+	for (const char* Part : { "fuck", "fuckin", "shit", "bitch", "nigga", "nigger", "cunt", "asshole", "dickhead", "pussy", "whore", "faggot", "goddamn", "motherf", "jackass", "dumbass", "badass" })
+		if (W.find(Part) != std::string::npos) return true;
+	// These have to be the whole word: "class", "Dickens" and "hello" are fine.
+	for (const char* Whole : { "ass", "asses", "dick", "dicks", "cock", "cocks", "damn", "damned", "dammit", "hoe", "hoes", "slut", "sluts", "bastard", "bastards",
+		"fag", "fags", "tits", "titties", "piss", "pissed", "pissing", "prick", "pricks", "wanker", "twat", "niggas", "bih", "biatch", "fuk", "fck", "sht" })
+		if (W == Whole) return true;
+	return false;
+}
+
+std::string Shown(const std::string& Text, bool bClean)
+{
+	const size_t From = Text.find_first_not_of(' ');
+	std::string Out = From == std::string::npos ? std::string() : Text.substr(From);
+	std::string Low;
+	for (const char C : Out) Low += char(std::tolower(static_cast<unsigned char>(C)));
+	const bool bSlur = Low.find("nigg") != std::string::npos || Low.find("fag") == 0;
+	if (!bSlur && !(bClean && IsSwear(Out))) return Out;
+	bool bFirst = true;
+	for (char& C : Out)
+		if (std::isalpha(static_cast<unsigned char>(C)))
+		{
+			if (!bFirst) C = '*';
+			bFirst = false;
+		}
+	return Out;
+}
+
+std::vector<std::pair<size_t, size_t>> LyricLines(const std::vector<Word>& Words)
+{
+	std::vector<std::pair<size_t, size_t>> Lines;
+	size_t Letters = 0;
+	for (size_t I = 0; I < Words.size(); I++)
+	{
+		bool bNew = Lines.empty();
+		if (!bNew)
+		{
+			const std::string& Before = Words[I - 1].Text;
+			const bool bStop = !Before.empty() && std::string(".?!").find(Before.back()) != std::string::npos;
+			bNew = Words[I].Start - Words[I - 1].End > 0.8 || Letters + Words[I].Text.size() > 34 || (bStop && I - Lines.back().first >= 3);
+		}
+		if (bNew) { Lines.push_back({ I, I }); Letters = 0; }
+		Lines.back().second = I + 1;
+		Letters += Words[I].Text.size();
+	}
+	return Lines;
+}
+
+std::vector<Span> SwearSpans(const std::vector<Word>& Words)
+{
+	std::vector<Span> Out;
+	for (const Word& W : Words)
+	{
+		if (!IsSwear(W.Text)) continue;
+		// Times from the model are only good to about a tenth of a second.
+		Span Next{ std::max(0.0, W.Start - 0.16), std::max(W.End, W.Start + 0.22) + 0.12 };
+		Next.End = std::min(Next.End, W.Start + 1.6);
+		Out.push_back(Next);
+	}
+	std::sort(Out.begin(), Out.end(), [](const Span& A, const Span& B) { return A.Start < B.Start; });
+	std::vector<Span> Joined;
+	for (const Span& Each : Out)
+		if (!Joined.empty() && Each.Start < Joined.back().End + 0.08) Joined.back().End = std::max(Joined.back().End, Each.End);
+		else Joined.push_back(Each);
+	return Joined;
+}
+
+void Mute(std::vector<int16_t>& Stereo, int Rate, const Span& Where)
+{
+	const int64_t Count = int64_t(Stereo.size() / 2);
+	const int64_t From = std::clamp<int64_t>(int64_t(Where.Start * Rate), 0, Count), To = std::clamp<int64_t>(int64_t(Where.End * Rate), 0, Count);
+	const double Fade = Rate / 50.0;
+	for (int64_t I = From; I < To; I++)
+		for (int64_t C = 0; C < 2; C++)
+			Stereo[size_t(I * 2 + C)] = int16_t(Stereo[size_t(I * 2 + C)] * (1 - std::clamp(double(std::min(I - From, To - I)) / Fade, 0.0, 1.0)));
+}
+
+std::vector<float> ForListening(const std::vector<int16_t>& Stereo, int Rate, double Start, double End)
+{
+	const int64_t Count = int64_t(Stereo.size() / 2);
+	const size_t OutCount = size_t(std::max(0.0, End - Start) * 16000 + 0.5);
+	std::vector<float> Out(OutCount);
+	// A windowed sinc that keeps what is below 7.6 kHz.
+	const double Step = Rate / 16000.0, Cutoff = 0.95 / Step;
+	const int Reach = int(8 * Step), Taps = 2 * Reach + 1;
+	constexpr int Phases = 32;
+	std::vector<float> Table(size_t((Phases + 1) * Taps));
+	for (int P = 0; P <= Phases; P++)
+		for (int T = 0; T < Taps; T++)
+		{
+			const double X = T - Reach - double(P) / Phases;
+			const double Sinc = std::abs(X) < 1e-9 ? Cutoff : std::sin(Pi * X * Cutoff) / (Pi * X);
+			Table[size_t(P * Taps + T)] = float(Sinc * (0.5 + 0.5 * std::cos(Pi * std::clamp(X / (Reach + 1), -1.0, 1.0))));
+		}
+	for (size_t I = 0; I < OutCount; I++)
+	{
+		const double At = Start * Rate + double(I) * Step;
+		const int64_t Base = int64_t(At);
+		const float* Kernel = &Table[size_t(int((At - double(Base)) * Phases + 0.5) * Taps)];
+		float Sum = 0;
+		for (int T = 0; T < Taps; T++)
+		{
+			const int64_t From = Base + T - Reach;
+			if (From >= 0 && From < Count) Sum += Kernel[T] * (float(Stereo[size_t(From * 2)]) + float(Stereo[size_t(From * 2 + 1)]));
+		}
+		Out[I] = Sum / 65536.f;
+	}
+	return Out;
+}
+}

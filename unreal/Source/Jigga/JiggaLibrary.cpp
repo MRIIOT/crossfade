@@ -81,6 +81,7 @@ void AJiggaPawn::DeleteSong()
 	if (Pending.IsValid() || Selected == Pinned || !Songs.Contains(Selected) ||
 		Selected != FPaths::GetCleanFilename(Selected)) return;
 	Audio->Preview();
+	if (PrepStop && PrepFile == Selected) *PrepStop = true;
 	const FString Path = FJiggaAudio::MusicFolder() / Selected;
 #if PLATFORM_ANDROID
 	const bool bRemoved = unlink(TCHAR_TO_UTF8(*Path)) == 0;
@@ -93,6 +94,8 @@ void AJiggaPawn::DeleteSong()
 		return;
 	}
 	IFileManager::Get().Delete(*ArtPath(Selected));
+	FJiggaWords::Forget(Selected);
+	FJiggaAudio::Forget(Selected);
 	IFileManager::Get().Delete(*(ArtPath(Selected) + TEXT(".url")));
 	Home();
 }
@@ -461,6 +464,22 @@ void AJiggaPawn::DrawLibrary()
 	}
 }
 
+bool AJiggaPawn::Dial(double X, double Y, const TCHAR* Name, const TCHAR* Label, const TCHAR* Icon, double IconSize, bool bOn, const TCHAR* Value, bool bUsable, TFunction<void()> Run)
+{
+	auto& C = Menu;
+	const double Reach = 196;
+	const FLinearColor Dim(FColor(108, 104, 146));
+	const bool bOver = C.Hover(X - Reach / 2, Y - Reach / 2, Reach, Reach);
+	const double Size = bOver && bUsable ? 238 : 222;
+	C.Box(X - 88, Y - 88, 176, 176, Ink, 88);
+	C.Image(Orbit[TEXT("Dial")], X, Y, Size, Size, bOn || (bOver && bUsable) ? Snow : Dim);
+	if (Icon) C.Image(Orbit[Icon], X, Y - 37, IconSize, IconSize, !bUsable ? Dim.CopyWithNewOpacity(.55f) : bOn ? Cyan : Dim);
+	C.Text(Label, X, Y + 22, 18, bUsable ? Lilac : Dim, 160);
+	C.Text(Value ? Value : bOn ? TEXT("On") : TEXT("Off"), X, Y + 53, 30, bOn || (Value && bUsable) ? Snow : Dim, 124);
+	if (bUsable) C.Target(Name, X, Y, Reach, Reach, MoveTemp(Run));
+	return bOver;
+}
+
 /** Shown after Play, while the song loads behind it. */
 void AJiggaPawn::DrawModifiers()
 {
@@ -477,6 +496,7 @@ void AJiggaPawn::DrawModifiers()
 	const TCHAR* Paces[] = { TEXT("Slow"), TEXT("Medium"), TEXT("Fast") };
 	const TCHAR* Speeds[] = { TEXT("100%"), TEXT("80%"), TEXT("60%") };
 	const TCHAR* Starts[] = { TEXT("Start"), TEXT("25%"), TEXT("50%"), TEXT("75%") };
+	const bool bTapFixed = Track && Track->Beat.Beats != Track->Found.Beats;
 	const TCHAR* Gauges[] = { TEXT("Level0"), TEXT("Level1"), TEXT("Level2") };
 	const TArray<FDial> Pages[] = {
 		{
@@ -498,42 +518,37 @@ void AJiggaPawn::DrawModifiers()
 		{
 			{ TEXT("Song speed"), TEXT("SONG SPEED"), TEXT("Slow it down to learn it"), TEXT("Slow"), 62, PracticeSpeed > 0, -2, Speeds[PracticeSpeed] },
 			{ TEXT("Start from"), TEXT("START FROM"), TEXT("Skip ahead to a harder part"), TEXT("Start"), 58, PracticeStart > 0, -3, Starts[PracticeStart] },
+			{ TEXT("Tap the beat"), TEXT("TAP THE BEAT"), TEXT("Blocks feel off? Show it the beat"), TEXT("Tap"), 74, bTapFixed, -4, bTapFixed ? TEXT("Tapped") : TEXT("Auto"), Track && Track->bWhole },
 		} };
 	const TCHAR* Detail = nullptr;
 	const TArray<FDial>& Shown = Pages[Page];
 	for (int32 I = 0; I < Shown.Num(); I++)
 	{
 		const FDial& Dial = Shown[I];
-		const bool bPair = Shown.Num() == 2;
-		const double X = bPair ? 677 + I * 235 : 560 + I % 3 * 235, Y = bPair ? 387 : 280 + I / 3 * 214, Reach = 196;
-		const bool bOver = C.Hover(X - Reach / 2, Y - Reach / 2, Reach, Reach);
-		const double Size = bOver && Dial.bUsable ? 238 : 222;
-		const FLinearColor Tint = !Dial.bUsable ? Dim.CopyWithNewOpacity(.55f) : Dial.bOn ? Cyan : Dim;
-		if (bOver) Detail = Dial.Detail;
-		C.Box(X - 88, Y - 88, 176, 176, Ink, 88);
-		C.Image(Orbit[TEXT("Dial")], X, Y, Size, Size, Dial.bOn || (bOver && Dial.bUsable) ? Snow : Dim);
+		const bool bRow = Shown.Num() == 3;
+		const double X = 560 + I % 3 * 235, Y = bRow ? 387 : 280 + I / 3 * 214;
+		// The gauge spans its dial, and the sabers have their own colours.
+		const bool bOwn = !Dial.Icon || Dial.Bit == -1 || Dial.Bit == 4;
+		if (this->Dial(X, Y, Dial.Name, Dial.Label, bOwn ? nullptr : Dial.Icon, Dial.Size, Dial.bOn, Dial.Value, Dial.bUsable, [this, Bit = Dial.Bit]
+		{
+			int32& Each = Changes[Level];
+			if (Bit >= 0) Each ^= 1 << Bit;
+			else if (Bit == -1) Each = (Each & ~(3 << 5)) | ((Each >> 5 & 3) + 1) % 3 << 5;
+			else if (Bit == -2) PracticeSpeed = (PracticeSpeed + 1) % 3;
+			else if (Bit == -3) PracticeStart = (PracticeStart + 1) % 4;
+			else { BeginTapping(StartsAt()); return; }
+			SavePrefs();
+		})) Detail = Dial.Detail;
 		const double Top = Y - 37;
+		const FLinearColor Tint = !Dial.bUsable ? Dim.CopyWithNewOpacity(.55f) : Dial.bOn ? Cyan : Dim;
 		if (!Dial.Icon)
 		{
 			// The right way, and a crossed out wrong one.
 			C.Image(Orbit[TEXT("Arrow")], X - 25, Top, 54, 54, Tint);
 			C.Image(Orbit[TEXT("Cross")], X + 27, Top, 44, 44, Dial.bOn ? Pink : Tint);
 		}
-		// The gauge spans its dial, and the sabers have their own colours.
 		else if (Dial.Bit == -1) C.Image(Orbit[Dial.Icon], X, Y, Dial.Size, Dial.Size);
-		else C.Image(Orbit[Dial.Icon], X, Top, Dial.Size, Dial.Size, Dial.Bit == 4 && Dial.bOn ? Snow : Tint);
-		C.Text(Dial.Label, X, Y + 22, 18, Dial.bUsable ? Lilac : Dim, 160);
-		C.Text(Dial.Value ? Dial.Value : Dial.bOn ? TEXT("On") : TEXT("Off"), X, Y + 53, 30, Dial.bOn || Dial.Value ? Snow : Dim, 124);
-		if (!Dial.bUsable) continue;
-		C.Target(Dial.Name, X, Y, Reach, Reach, [this, Bit = Dial.Bit]
-		{
-			int32& Each = Changes[Level];
-			if (Bit >= 0) Each ^= 1 << Bit;
-			else if (Bit == -1) Each = (Each & ~(3 << 5)) | ((Each >> 5 & 3) + 1) % 3 << 5;
-			else if (Bit == -2) PracticeSpeed = (PracticeSpeed + 1) % 3;
-			else PracticeStart = (PracticeStart + 1) % 4;
-			SavePrefs();
-		});
+		else if (bOwn) C.Image(Orbit[Dial.Icon], X, Top, Dial.Size, Dial.Size, Dial.bOn ? Snow : Tint);
 	}
 	{
 		const TCHAR* Names[] = { TEXT("Stage"), TEXT("Practice"), TEXT("Blocks") };
@@ -557,7 +572,7 @@ void AJiggaPawn::DrawModifiers()
 	};
 	Action(146, TEXT("Back"), TEXT("Back"), [this]
 	{
-		Track.reset();
+		DropTrack();
 		Mode = EMode::Menu;
 		Select(Selected);
 	});
@@ -566,7 +581,9 @@ void AJiggaPawn::DrawModifiers()
 	// One line for the loading progress, or for what the dial being pointed at does.
 	C.Box(442, 650, 440, 76, Ink, 38);
 	const auto Stage = LoadStage.load();
-	const bool bBusy = !Track || SlowPending.IsValid();
+	const FString Wait = Track ? Waiting() : FString();
+	const FString Trouble = Words ? Words->Problem() : FString();
+	const bool bBusy = !Track || SlowPending.IsValid() || !Wait.IsEmpty();
 	if (bBusy)
 	{
 		// The spinner animates independently. Only worker milestones change the label.
@@ -577,7 +594,7 @@ void AJiggaPawn::DrawModifiers()
 			C.Box(479 + 20 * FMath::Cos(Angle), 684 + 20 * FMath::Sin(Angle), 8, 8, FLinearColor(0.04f, 0.94f, 1.f, FMath::Square(1.f - J / 21.f)), 4);
 		}
 	}
-	const FString Status = Detail ? Detail : SlowPending.IsValid() ? TEXT("Slowing the song down...") : Track ? TEXT("Ready when you are") : bStartWhenReady ? TEXT("Starting when ready...")
+	const FString Status = Detail ? Detail : SlowPending.IsValid() ? TEXT("Slowing the song down...") : !Wait.IsEmpty() ? *Wait : !Trouble.IsEmpty() ? *Trouble : Track && Words && Words->IsLearning() && !Words->IsDone() ? TEXT("Ready. Learns words as you play") : Track ? TEXT("Ready when you are") : bStartWhenReady ? TEXT("Starting when ready...")
 		: Pending.IsValid() && PendingFile != Selected ? TEXT("Waiting...") : Stage == FJiggaAudio::EStage::Decode ? TEXT("Decoding audio...")
 		: Stage == FJiggaAudio::EStage::Analyze ? TEXT("Analyzing rhythm...") : TEXT("Preparing playback...");
 	C.Text(Status, bBusy ? 688 : 662, 688, 27, !bBusy && !Detail ? Cyan : Snow, bBusy ? 344 : 400);
@@ -642,13 +659,125 @@ void AJiggaPawn::DrawSettings()
 			});
 		}
 	}
+	DrawSettingsTab();
 	C.Box(866, 640, 328, 44, Ink, 22);
 	C.Text(TEXT("Raise if cubes are early"), 1030, 662, 23, Snow);
-	const bool bHover = C.Hover(465, 680, 350, 92);
-	C.Box(465, 680, 350, 92, bHover ? Snow : Cyan, 46);
-	C.Box(468, 683, 344, 86, bHover ? Violet : Ink, 43);
-	C.Text(TEXT("DONE"), 640, 726, 37, Snow);
-	C.Target(TEXT("Done"), 640, 726, 350, 92, [this] { bSettings = false; });
+}
+
+/** Done, and a way to the other page of settings. */
+void AJiggaPawn::DrawSettingsTab()
+{
+	auto& C = Menu;
+	auto Pill = [&](double X, double W, double H, const TCHAR* Name, const FString& Label, double Size, TFunction<void()> Run)
+	{
+		const bool bHover = C.Hover(X - W / 2, 726 - H / 2, W, H);
+		C.Box(X - W / 2, 726 - H / 2, W, H, bHover ? Snow : Cyan, H / 2);
+		C.Box(X - W / 2 + 3, 726 - H / 2 + 3, W - 6, H - 6, bHover ? Violet : Ink, H / 2 - 3);
+		C.Text(Label, X, 726, Size, Snow);
+		C.Target(Name, X, 726, W, H, MoveTemp(Run));
+	};
+	Pill(640, 350, 92, TEXT("Done"), TEXT("DONE"), 37, [this] { bSettings = false; });
+	Pill(1046, 290, 70, bModelPage ? TEXT("Sound") : TEXT("Models"), bModelPage ? TEXT("SOUND") : TEXT("VOICE & WORDS"), 27, [this] { bModelPage = !bModelPage; });
+}
+
+/** Choose the speech and voice models, and what each is used for. */
+void AJiggaPawn::DrawModels()
+{
+	auto& C = Menu;
+	C.Text(TEXT("VOICE & WORDS"), 640, 173, 42, Snow);
+	const bool bWords = FJiggaWords::HasWordModel(1) && FJiggaWords::HasWordModel(2), bVoice = FJiggaWords::HasVoiceModel();
+	const TCHAR* WordNames[] = { TEXT("Off"), TEXT("Fast"), TEXT("Accurate") };
+	const TCHAR* SwearNames[] = { TEXT("Play"), TEXT("Cut voice"), TEXT("Mute") };
+	const TCHAR* Detail = TEXT("Each model unlocks the dials beside it");
+	auto Changed = [this]
+	{
+		SavePrefs();
+		PreviewSelected();
+	};
+	// Each row is a model, then what it unlocks.
+	for (int32 Row = 0; Row < 2; Row++) C.Box(330, (Row ? 520 : 315) - 3, Row ? 310 : 620, 6, (Row ? Models.Voice : Models.Words) ? Violet : Ink, 3);
+	if (Dial(330, 315, TEXT("Word model"), TEXT("WORD MODEL"), TEXT("Words"), 66, Models.Words > 0, bWords ? WordNames[Models.Words] : TEXT("Missing"), bWords,
+		[this, Changed] { Models.Words = (Models.Words + 1) % 3; Changed(); }))
+		Detail = Models.Words == 1 ? TEXT("Hears the words quickly, and misses some") : Models.Words ? TEXT("Hears more words, and takes longer") : TEXT("Turn on for lyrics and the swear filter");
+	if (Dial(640, 315, TEXT("Lyrics"), TEXT("LYRICS"), TEXT("Lyrics"), 62, Models.HasLyrics(), nullptr, Models.Words > 0, [this, Changed] { Models.bLyrics = !Models.bLyrics; Changed(); }))
+		Detail = Models.Words ? TEXT("Shows the words, once a song has been learned") : TEXT("Needs a word model");
+	if (Dial(950, 315, TEXT("Swear words"), TEXT("SWEAR WORDS"), TEXT("Swears"), 84, Models.Filter() > 0, SwearNames[Models.Filter()], Models.Words > 0,
+		[this, Changed] { Models.Swears = Models.Filter() == 0 ? (Models.Voice ? 1 : 2) : Models.Filter() == 1 ? 2 : 0; Changed(); }))
+		Detail = !Models.Words ? TEXT("Needs a word model") : Models.Filter() == 1 ? TEXT("Keeps the music. Works once a song is learned") : Models.Filter() ? TEXT("Silences all. Works once a song is learned")
+			: Models.Voice ? TEXT("Choose how to hide swear words") : TEXT("Mute swearing. A voice model keeps the music");
+	if (Dial(330, 520, TEXT("Voice model"), TEXT("VOICE MODEL"), TEXT("Voice"), 70, Models.Voice > 0, !bVoice ? TEXT("Missing") : Models.Voice ? TEXT("Spleeter") : TEXT("Off"), bVoice,
+		[this, Changed] { Models.Voice = !Models.Voice; Changed(); }))
+		Detail = Models.Voice ? TEXT("Splits the voice from the music") : TEXT("Turn on for karaoke and cleaner swear cuts");
+	if (Dial(640, 520, TEXT("Karaoke"), TEXT("KARAOKE"), TEXT("Mic"), 64, Models.HasKaraoke(), nullptr, Models.Voice > 0, [this, Changed] { Models.bKaraoke = !Models.bKaraoke; Changed(); }))
+		Detail = Models.Voice ? TEXT("Takes the singer out, so you can sing") : TEXT("Needs a voice model");
+	C.Box(330, 632, 620, 44, Ink, 22);
+	C.Text(Detail, 640, 654, 24, Snow, 590);
+	DrawSettingsTab();
+}
+
+/** Pull the trigger on the beat. The ring shows each tap, then the beat it gave. */
+void AJiggaPawn::DrawTapping()
+{
+	auto& C = Menu;
+	C.Items.Reset();
+	C.Buttons.Reset();
+	C.Strokes.Reset();
+	C.Logo = Nightfall.Get();
+	const double Time = Audio->SongTimeAt(FJiggaAudio::HostNow()) - DelayMs * .001;
+	double Since = 9;
+	if (bTapped)
+	{
+		const auto Next = std::upper_bound(Track->Beat.Beats.begin(), Track->Beat.Beats.end(), Time);
+		if (Next != Track->Beat.Beats.begin()) Since = Time - *(Next - 1);
+	}
+	else if (Taps.size()) Since = Time - Taps.back();
+	const double Pulse = FMath::Exp(-FMath::Max(0., Since) * 7);
+	C.Text(TEXT("TAP THE BEAT"), 640, 205, 46, Snow);
+	C.Marquee(Track->Title, 640, 252, 27, Lilac, 620);
+	const double D = 292 + 34 * Pulse;
+	C.Box(640 - 118, 415 - 118, 236, 236, Ink, 118);
+	C.Image(Orbit[TEXT("Dial")], 640, 415, D, D, FMath::Lerp(FLinearColor(FColor(150, 146, 190)), Snow, float(Pulse)));
+	auto Arc = [&](double To, const FLinearColor& Color, float Width)
+	{
+		if (To <= 0) return;
+		TArray<FVector2f> Points;
+		for (int32 I = 0; I <= 48; I++)
+		{
+			const double A = UE_TWO_PI * To * I / 48;
+			Points.Add(FVector2f(640 + 100 * FMath::Sin(A), 415 - 100 * FMath::Cos(A)));
+		}
+		C.Strokes.Add({ MoveTemp(Points), Color, Width });
+	};
+	Arc(1, FLinearColor(FColor(63, 56, 104)), 7);
+	Arc(double(Taps.size()) / jigga::TapsWanted, Cyan, 7);
+	C.Text(bTapped ? FString::FromInt(FMath::RoundToInt(Track->Beat.Bpm)) : FString::Printf(TEXT("%d"), int32(Taps.size())), 640, 400, 66, Snow);
+	C.Text(bTapped ? TEXT("BPM") : *FString::Printf(TEXT("OF %d"), jigga::TapsWanted), 640, 452, 24, Lilac);
+	C.Box(310, 572, 660, 50, Ink, 25);
+	C.Text(!TapNews.IsEmpty() ? TapNews : FString(TEXT("Pull the trigger on every beat")), 640, 597, 29, bTapped ? Cyan : Snow, 630);
+	auto Action = [&](double X, const TCHAR* Label, const TCHAR* Icon, TFunction<void()> Run)
+	{
+		const double Size = C.Hover(X - 80, 640, 160, 158) ? 134 : 121;
+		C.Image(Orbit[TEXT("Dial")], X, 698, Size, Size);
+		C.Image(Orbit[Icon], X, 698, Size * .5, Size * .5);
+		C.Box(X - 76, 750, 152, 42, Ink, 21);
+		C.Text(Label, X, 770, 24, Snow, 144);
+		C.Target(Label, X, 719, 160, 158, MoveTemp(Run));
+	};
+	Action(355, TEXT("Done"), TEXT("Back"), [this] { Audio->Stop(); Audio->SetClicks({}); Mode = EMode::Loading; });
+	Action(545, TEXT("Try again"), TEXT("Restart"), [this] { BeginTapping(TapFrom); });
+	Action(735, TEXT("Skip ahead"), TEXT("Start"), [this] { BeginTapping(FMath::Fmod(TapFrom + Track->Duration / 8, Track->Duration * .9)); });
+	Action(925, TEXT("Automatic"), TEXT("Quick"), [this]
+	{
+		Track->Tap({});
+		SlowTrack.reset();
+		SlowIndex = 0;
+		bTapped = true;
+		Taps.clear();
+		TapNews = TEXT("Back to the beat the game found");
+		Audio->SetClicks(Track->Beat.Beats);
+	});
+	MenuPanel->Show(C);
+	MenuKey.Empty();
 }
 
 void AJiggaPawn::DrawSearch()

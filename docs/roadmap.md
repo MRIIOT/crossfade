@@ -14,6 +14,12 @@ each change. "Tested" means checked on a PC, unless it says headset.
 | Practice | Tested | Slower song, or start partway through |
 | Special effects | Tested | Sparks, rings, saber trails, build-up, drop, bombs and walls. One mesh, rebuilt each frame |
 | Sound effects | Tested | 31 sounds from ElevenLabs for menus and play. Levels still need checking by ear |
+| Lyrics | Tested | Whisper finds the words. Fast or accurate model, chosen in settings |
+| Learning | Tested | The first play learns the words in the background, so no play waits for a model |
+| Fast loading | Tested | Saves each song's beat and decodes the rest while playing |
+| Swear filter | Tested | Cuts the voice or mutes. Misses some words |
+| Karaoke | Tested | Spleeter takes the singer out |
+| Tap the beat | Tested | 16 taps correct a song's beat, and are remembered |
 
 ## Still to check on the headset
 
@@ -21,11 +27,15 @@ each change. "Tested" means checked on a PC, unless it says headset.
 - Frame rate during a drop
 - Sound levels against the music
 - Following a trail with a real arm
+- How karaoke and cut words sound
+- Tapping the beat by hand, on a song that feels off
 
 ## Ideas
 
 - Vanishing arrows, mirror, small blocks, wide
 - One miss ends it
+- Blocks that land on sung words
+- Listening again after the filter, to catch words it missed
 - An arena that changes with each song
 - Drums that drop out when you miss
 - Songs sent from a PC over Wi-Fi

@@ -34,6 +34,12 @@ void FJiggaCanvas::Marquee(const FString& Title, double X, double Y, float Heigh
 	Items.Last().bMarquee = true;
 }
 
+double SJiggaPanel::WidthOf(const FString& Text, float Height)
+{
+	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	return Measure->Measure(Text, FCoreStyle::GetDefaultFontStyle("Bold", FMath::RoundToInt(Height * 0.75f))).X;
+}
+
 void SJiggaPanel::Show(const FJiggaCanvas& Canvas)
 {
 	// Hover and artwork changes must not rewind a title.

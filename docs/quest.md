@@ -14,6 +14,8 @@ The game is an Unreal Engine 5.9 project in `unreal/`. It opens straight into VR
 pwsh tools/build-native.ps1 -Install
 ```
 
+To include lyrics, the swear filter and karaoke, first run `pwsh tools/get-models.ps1`. It fetches and checks the pinned Whisper and Spleeter models and ONNX Runtime, then builds whisper.cpp with NDK 27, CMake and Visual Studio's C++ tools. The results are ignored by Git.
+
 Open **Jigga** from the app library under **Unknown Sources**. Add `-Content` after editing the shaders in `unreal/Scripts/make_content.py`, and `-Configuration Shipping` for a build without logging.
 
 ## Orbit menu
@@ -24,9 +26,9 @@ Orbit shows up to six songs at a time. **Add Music** at the top left opens searc
 
 Move either thumbstick right or down for later songs and left or up for earlier ones. Hold the stick farther to scroll faster. For large libraries, point and press anywhere along the bar below the records or drag it with the trigger held. Starting a level moves that song just after **Can I Get A**. Previewing leaves the order alone.
 
-Select **Play** to stop the preview and open the modifiers. The song loads meanwhile, and the spinning ring follows decoding, rhythm analysis and playback preparation. Point at a dial to see what it does and pull the trigger to switch it, then select **Play** again to start. If the song is still loading, it starts as soon as it is ready. **Back** or B/Y returns to your library.
+Select **Play** to stop the preview and open the modifiers. The song loads meanwhile, and the spinning ring follows its progress. A song whose beat is already saved is ready almost at once. Point at a dial to see what it does and pull the trigger to switch it, then select **Play** again to start. If the song is still loading, it starts as soon as it is ready. **Back** or B/Y returns to your library.
 
-The round arrow at the right turns between three pages. **Blocks** has arrows, scoring, doubles and speed. **Stage** has walls, bombs, energy, trails, the drop and memory. **Practice** slows the song down or starts it partway through, and lasts until you choose another song. **Reset** puts all three back.
+The round arrow at the right turns between three pages. **Blocks** has arrows, scoring, doubles and speed. **Stage** has walls, bombs, energy, trails, the drop and memory. **Practice** slows the song down, starts it partway through or lets you tap the beat, and lasts until you choose another song. **Reset** puts all three back.
 
 On pause, the ring around the record marks your position in the song. **Resume** continues there, **Restart** starts the level over, and **Songs** returns to your library.
 
@@ -58,8 +60,12 @@ To remove a saved song, select its cover, choose **Delete**, then confirm. The p
 
 Run the Windows game with `-JiggaDemo -JiggaShots -JiggaScreens` to capture [Search](menu/orbit/search.jpg), [Save to Quest](menu/orbit/ready-to-download.jpg), [the gameplay HUD](menu/orbit/hud.jpg), and [Results](menu/orbit/results.jpg). The game writes `orbit1.png` through `orbit4.png` in `unreal/Saved` and exits. The tour uses sample search results, local artwork and the training track. It skips the network and forces a new best score for the final screenshot.
 
+## Test on the headset
+
+In a development build, a file named `demo.txt` in `/sdcard/Android/data/com.jigga.game/files` makes the game play itself. It can hold the same options as the command line, such as `-JiggaSong="Can" -JiggaLyrics=1`. Delete it afterwards.
+
 ## Change the rhythm
 
 The beat detection and block patterns are in `unreal/Source/Jigga/Core`. Check changes with `pwsh tools/test-rhythm.ps1`. [How blocks follow the song](rhythm-analysis.md) explains them.
 
-The Orbit PNGs ship in `unreal/Content/MenuArt/Orbit`. To regenerate them from the project root, run `blender -b --factory-startup --python-exit-code 1 -P unreal/Scripts/orbit.py` with Blender 5.3. To test on a PC, add `-JiggaDemo` with `-JiggaSong=` and the start of a file name in `unreal/Saved/Music`. `-JiggaLevel=0` to `2`, `-JiggaStart=0` to `3` and `-JiggaSlow=0` to `2` choose how it plays, `-JiggaFilm=1 -JiggaFilmName=test` takes a picture every second, `-JiggaClumsy` hits walls and bombs, and `-JiggaIdle` misses everything. For desktop screenshots use `-JiggaDemo -JiggaShots -JiggaOrbit -JiggaTips` with a starter WAV and three test WAVs in `unreal/Saved/Music`. The last shot displays the deletion prompt and leaves the files intact.
+The Orbit PNGs ship in `unreal/Content/MenuArt/Orbit`. To regenerate them from the project root, run `blender -b --factory-startup --python-exit-code 1 -P unreal/Scripts/orbit.py` with Blender 5.3. To test on a PC, add `-JiggaDemo` with `-JiggaSong=` and the start of a file name in `unreal/Saved/Music`. `-JiggaLevel=0` to `2`, `-JiggaStart=0` to `3` and `-JiggaSlow=0` to `2` choose how it plays, `-JiggaFilm=1 -JiggaFilmName=test` takes a picture every second, `-JiggaWordModel=0` to `2`, `-JiggaVoiceModel=0` to `1`, `-JiggaSwears=0` to `2`, `-JiggaLyrics=1` and `-JiggaKaraoke=1` choose the models, `-JiggaClumsy` hits walls and bombs, and `-JiggaIdle` misses everything. For desktop screenshots use `-JiggaDemo -JiggaShots -JiggaOrbit -JiggaTips` with a starter WAV and three test WAVs in `unreal/Saved/Music`. The last shot displays the deletion prompt and leaves the files intact.
