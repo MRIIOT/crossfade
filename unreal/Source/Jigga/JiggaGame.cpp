@@ -385,7 +385,13 @@ void AJiggaPawn::Travel(int32 To)
 	const FJiggaMesh Horizon = FJiggaMesh::Scenery(To);
 	Horizon.Apply(Ground[2], Arena[2]);
 	const FJiggaMesh Stretch = FJiggaMesh::Roadside(To);
-	for (auto& Each : Roadside) { Each->ClearAllMeshSections(); Stretch.Apply(Each, Arena[2]); }
+	for (auto& Each : Roadside)
+	{
+		Each->ClearAllMeshSections();
+		Stretch.Apply(Each, Arena[2]);
+		// Neon City's cars fly out of the stretch they belong to, so it has to be drawn even when it is itself out of sight.
+		Each->SetBoundsScale(To == 1 ? 3 : 1);
+	}
 	UE_LOG(LogJigga, Display, TEXT("World: %s, %d triangles far away and %d in each of %d stretches"), Worlds[To], Horizon.Triangles.Num() / 3, Stretch.Triangles.Num() / 3, int32(UE_ARRAY_COUNT(Roadside)));
 }
 

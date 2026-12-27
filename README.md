@@ -143,7 +143,7 @@ The hits (`Hit`, `Clean` and `Double`) are mixed by `python tools/make-cuts.py` 
 
 ## Textures
 
-`python tools/make-textures.py` paints `unreal/Art/Surface.png`: metal panels in red, rock in green and engraved lines in blue. `python tools/make-worlds.py` paints the walls, rooms, shops, signs and street of Neon City and the ice and snow of Aurora, the coral, sand and sunlight of Deep Reef, and the marble and carvings of Sky Temple (on a Mac, because it draws the letters with AppKit). Run `unreal/Scripts/make_content.py` in the editor afterwards. The models of those four worlds are in `JiggaWorlds.cpp`.
+`python tools/make-textures.py` paints `unreal/Art/Surface.png`: metal panels in red, rock in green and engraved lines in blue. `python tools/make-worlds.py` paints the walls, rooms, shops, signs and street of Neon City and the ice and snow of Aurora, the coral, sand and sunlight of Deep Reef, and the marble and carvings of Sky Temple (on a Mac, because it draws the letters with AppKit). Run `unreal/Scripts/make_content.py` in the editor afterwards. The models of all five worlds are in `JiggaWorlds.cpp`, apart from the mountains of Nightfall in `JiggaMeshes.cpp`.
 
 [The running list](docs/roadmap.md) shows what is built and what might come next.
 

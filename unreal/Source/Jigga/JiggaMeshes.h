@@ -33,10 +33,11 @@ struct FJiggaMesh
 	// What stands beside the way. It repeats after this many metres.
 	static constexpr double Stretch = 30;
 	static FJiggaMesh Roadside(int32 World);
-	// All but Nightfall, in JiggaWorlds.cpp.
+	// In JiggaWorlds.cpp.
 	static FJiggaMesh Skyline();
 	static FJiggaMesh Street();
 	static FJiggaMesh Range();
+	static FJiggaMesh Relics();
 	static FJiggaMesh Valley();
 	static FJiggaMesh Abyss();
 	static FJiggaMesh Reef();
