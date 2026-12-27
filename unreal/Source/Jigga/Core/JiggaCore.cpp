@@ -1,0 +1,677 @@
+#include "JiggaCore.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <numeric>
+
+namespace jigga
+{
+namespace
+{
+// Work in 5 ms frames, for beats from 80 to 160 a minute.
+constexpr int RATE = 200;
+constexpr int SHORTEST = RATE * 60 / 160;
+constexpr int LONGEST = RATE * 60 / 80;
+constexpr double PI2 = 6.283185307179586476925;
+
+using Floats = std::vector<float>;
+using Doubles = std::vector<double>;
+struct Signals { Floats Flux, Kick, Snare; };
+
+long long Round(double V) { return (long long)std::floor(V + 0.5); }
+double At(const Floats& V, long long I) { return I >= 0 && I < (long long)V.size() ? V[(size_t)I] : 0.0; }
+template <class T> double Average(const std::vector<T>& V)
+{
+	double Sum = 0;
+	for (T X : V) Sum += X;
+	return Sum / std::max<size_t>(1, V.size());
+}
+double OrOne(double V) { return V ? V : 1; }
+
+class FFT
+{
+public:
+	explicit FFT(int InSize) : Size(InSize), Cos(InSize / 2), Sin(InSize / 2), Order(InSize)
+	{
+		for (int I = 0; I < Size / 2; I++) { Cos[I] = std::cos(PI2 * I / Size); Sin[I] = -std::sin(PI2 * I / Size); }
+		for (int I = 1; I < Size; I++) Order[I] = (Order[I >> 1] >> 1) | (I & 1 ? Size >> 1 : 0);
+	}
+	void Run(Doubles& Re, Doubles& Im) const
+	{
+		for (int I = 0; I < Size; I++)
+			if (I < Order[I]) { std::swap(Re[I], Re[Order[I]]); std::swap(Im[I], Im[Order[I]]); }
+		for (int Half = 1; Half < Size; Half *= 2)
+		{
+			const int Step = Size / (2 * Half);
+			for (int K = 0; K < Half; K++)
+			{
+				const double C = Cos[K * Step], S = Sin[K * Step];
+				for (int I = K; I < Size; I += 2 * Half)
+				{
+					const int J = I + Half;
+					const double X = Re[J] * C - Im[J] * S, Y = Re[J] * S + Im[J] * C;
+					Re[J] = Re[I] - X; Im[J] = Im[I] - Y;
+					Re[I] += X; Im[I] += Y;
+				}
+			}
+		}
+	}
+private:
+	int Size;
+	Doubles Cos, Sin;
+	std::vector<int> Order;
+};
+
+// Measure how suddenly each part of the spectrum gets louder. Judging every
+// frequency on its own finds drums in dense, compressed mixes where overall
+// loudness barely moves. The kick and snare ranges later separate beats from
+// offbeats.
+Signals Attacks(const std::vector<const float*>& Input, size_t Length, double SampleRate)
+{
+	const int Frames = (int)std::ceil(Length / SampleRate * RATE);
+	Signals Out{ Floats(Frames), Floats(Frames), Floats(Frames) };
+
+	// Average down to about 22 kHz. Higher frequencies add little but time.
+	const int Skip = (int)std::max(1LL, Round(SampleRate / 22050));
+	const double Rate = SampleRate / Skip;
+	const long long Count = (long long)(Length / Skip);
+	double Power = 0;
+	std::vector<Floats> Channels;
+	for (size_t C = 0; C < std::min<size_t>(2, Input.size()); C++)
+	{
+		Floats Samples(Count);
+		for (long long I = 0; I < Count; I++)
+		{
+			double Sum = 0;
+			for (int J = 0; J < Skip; J++) Sum += Input[C][I * Skip + J];
+			Samples[I] = float(Sum / Skip);
+			Power += double(Samples[I]) * Samples[I];
+		}
+		Channels.push_back(std::move(Samples));
+	}
+	if (!Power) return Out;
+
+	const int Size = 1 << (int)Round(std::log2(Rate * 0.023));
+	const FFT Transform(Size);
+	Doubles Shape(Size), Re(Size), Im(Size);
+	for (int I = 0; I < Size; I++) Shape[I] = 0.5 - 0.5 * std::cos(PI2 * I / Size);
+	// Compress relative to the track's own level so quiet masters work too.
+	const double Gain = 20 / (Size * std::sqrt(Power / (double(Count) * Channels.size())));
+	auto Bin = [&](double Hz) { return (int)std::min<long long>(Size / 2, std::max(1LL, Round(Hz * Size / Rate))); };
+	const int Low[2] = { Bin(30), Bin(170) + 1 }, Mid[2] = { Bin(900), Bin(5000) }, High[2] = { Bin(6500), Size / 2 };
+	Floats Older(Size / 2), Old(Size / 2), Current(Size / 2);
+	for (int I = -2; I <= Frames; I++)
+	{
+		// The 23 ms window senses an attack about 4 ms before it lands, so read late.
+		const long long Start = Round((double(I) / RATE - 0.004) * Rate) - Size / 2;
+		for (int K = 0; K < Size; K++)
+		{
+			Re[K] = At(Channels[0], Start + K) * Shape[K];
+			Im[K] = Channels.size() > 1 ? At(Channels[1], Start + K) * Shape[K] : 0;
+		}
+		// Two real channels share one complex transform. Adding the mirrored
+		// bins recovers their combined power, even if they are out of phase.
+		Transform.Run(Re, Im);
+		for (int K = 1; K < Size / 2; K++)
+		{
+			const int M = Size - K;
+			Current[K] = (float)std::log1p(Gain * std::sqrt(Re[K] * Re[K] + Im[K] * Im[K] + Re[M] * Re[M] + Im[M] * Im[M]));
+		}
+		if (I > 0)
+		{
+			auto Rise = [&](int From, int To)
+			{
+				double Sum = 0;
+				for (int K = From; K < To; K++) Sum += std::max(0.0, double(Current[K]) - Older[K]);
+				return To > From ? Sum / (To - From) : 0;
+			};
+			Out.Flux[I - 1] = (float)Rise(1, Size / 2);
+			Out.Kick[I - 1] = (float)Rise(Low[0], Low[1]);
+			// A hat is mostly hiss. A snare or clap has as much energy below it.
+			Out.Snare[I - 1] = (float)std::max(0.0, Rise(Mid[0], Mid[1]) - 0.7 * Rise(High[0], High[1]));
+		}
+		std::swap(Older, Old);
+		std::swap(Old, Current);
+	}
+	return Out;
+}
+
+constexpr double Divisions[3][2] = { { 1, 1 }, { 2, 1 }, { 4, 0.6 } };
+
+// Measure how strongly attacks pulse at each candidate tempo and at its half
+// and quarter beats. A tempo in a 2:3 or 3:4 ratio with the music can share
+// its bars, but its subdivisions fall between the notes.
+double EstimatePeriod(const Floats& Flux)
+{
+	const double Mean = Average(Flux);
+	if (!Mean) return 0;
+	const long long Length = Flux.size();
+	const long long Windows = std::max(1LL, Round(double(Length) / std::min<long long>(Length, 12 * RATE)));
+	double Best = 0, Period = 0;
+	for (double Bpm = 80; Bpm <= 160; Bpm += 0.5)
+	{
+		double Score = 0;
+		for (const auto& [Division, Weight] : Divisions)
+		{
+			const double Angle = PI2 * Bpm * Division / (60 * RATE), StepX = std::cos(Angle), StepY = std::sin(Angle);
+			// Separate windows let tempo drift without cancelling its own pulse.
+			for (long long W = 0; W < Windows; W++)
+			{
+				double X = 1, Y = 0, Re = 0, Im = 0;
+				for (long long I = W * Length / Windows; I < (W + 1) * Length / Windows; I++)
+				{
+					Re += (Flux[I] - Mean) * X;
+					Im += (Flux[I] - Mean) * Y;
+					const double NextX = X * StepX - Y * StepY;
+					Y = X * StepY + Y * StepX;
+					X = NextX;
+				}
+				Score += Weight * std::hypot(Re, Im);
+			}
+		}
+		if (Score > Best) { Best = Score; Period = 60 * RATE / Bpm; }
+	}
+	return Period;
+}
+
+// Overlay every beat. Triangular smoothing tolerates loose playing.
+template <class T> Doubles Fold(const std::vector<T>& Signal, double Period)
+{
+	const int N = (int)Round(Period);
+	Doubles Bins(N), Out(N);
+	for (size_t I = 0; I < Signal.size(); I++)
+		Bins[(size_t)std::floor(std::fmod(double(I), Period) * N / Period) % N] += Signal[I];
+	for (int I = 0; I < N; I++)
+		for (int J = -3; J <= 3; J++) Out[I] += Bins[(I + J + N) % N] * (4 - std::abs(J));
+	return Out;
+}
+
+struct Peak { double Phase, Contrast; };
+Peak Sharpest(const Doubles& Bins)
+{
+	const auto Top = std::max_element(Bins.begin(), Bins.end());
+	return { double(Top - Bins.begin()) / Bins.size(), *Top / OrOne(Average(Bins)) };
+}
+
+struct Pulse { double Period, Phase, Swing = 0; };
+
+// Pulses that stay in phase through the whole track give the exact tempo.
+// Sum short blocks once, then rotate those sums to try each nearby tempo.
+Pulse Refine(const Floats& Flux, double Coarse)
+{
+	const int Block = 2 * RATE;
+	const int Length = (int)Flux.size();
+	const double Mean = Average(Flux);
+	std::vector<std::pair<double, double>> Sums[3];
+	for (int D = 0; D < 3; D++)
+	{
+		const double Angle = PI2 * Divisions[D][0] / Coarse;
+		for (int Start = 0; Start < Length; Start += Block)
+		{
+			double Re = 0, Im = 0;
+			for (int I = Start; I < std::min(Start + Block, Length); I++)
+			{
+				Re += (Flux[I] - Mean) * std::cos(Angle * I);
+				Im += (Flux[I] - Mean) * std::sin(Angle * I);
+			}
+			Sums[D].push_back({ Re, Im });
+		}
+	}
+	double Best = 0, Period = Coarse;
+	const int Steps = (int)std::ceil(Length / Coarse);
+	for (int K = -Steps; K <= Steps; K++)
+	{
+		// Cover 0.6% either side, in steps far smaller than one beat of drift.
+		const double Change = 0.006 * K / Steps;
+		double Score = 0;
+		for (int D = 0; D < 3; D++)
+		{
+			const double Turn = PI2 * Divisions[D][0] * Change / Coarse;
+			double X = 0, Y = 0;
+			for (size_t W = 0; W < Sums[D].size(); W++)
+			{
+				const double Angle = Turn * (W + 0.5) * Block, C = std::cos(Angle), S = std::sin(Angle);
+				X += Sums[D][W].first * C - Sums[D][W].second * S;
+				Y += Sums[D][W].first * S + Sums[D][W].second * C;
+			}
+			Score += Divisions[D][1] * std::hypot(X, Y);
+		}
+		if (Score > Best) { Best = Score; Period = Coarse / (1 + Change); }
+	}
+	return { Period, Sharpest(Fold(Flux, Period)).Phase * Period };
+}
+
+// Triplets also pulse at 2, 4/3 and 2/3 times their real tempo. Prefer a slower
+// or swung beat only if its thirds are played, its halves are not, and kicks
+// and snares gather on it more tightly.
+bool CorrectRatio(Pulse& Found, const Signals& In)
+{
+	const double Period = Found.Period, Kicks = OrOne(Average(In.Kick)), Snares = OrOne(Average(In.Snare));
+	Floats Drums(In.Kick.size());
+	for (size_t I = 0; I < Drums.size(); I++) Drums[I] = float(In.Kick[I] / Kicks + In.Snare[I] / Snares);
+	double Best = 1.1 * Sharpest(Fold(Drums, Period)).Contrast;
+	bool bFound = false;
+	for (double Ratio : { 2.0, 1.5, 0.75 })
+	{
+		const double Candidate = Period * Ratio;
+		if (Candidate < SHORTEST || Candidate > RATE * 60.0 / 53) continue;
+		const Peak Top = Sharpest(Fold(Drums, Candidate));
+		if (Top.Contrast <= Best) continue;
+		const Doubles Bins = Fold(In.Flux, Candidate);
+		auto Near = [&](double F)
+		{
+			const long long Index = Round((Top.Phase + F) * Bins.size());
+			double Peak = 0;
+			for (int J = -2; J <= 2; J++) Peak = std::max(Peak, Bins[(Index + J) % Bins.size()]);
+			return Peak;
+		};
+		double Late = 0, Swing = 0;
+		for (double F : { 0.60, 0.63, 0.667 }) if (Near(F) > Late) { Late = Near(F); Swing = F; }
+		const double Played = Average(Bins);
+		if (Late > 1.4 * Near(0.5) && Late > 1.2 * Played && (Ratio < 1 || (Near(0.333) > Played && Near(0.5) < Played)))
+		{
+			Best = Top.Contrast;
+			Found = { Candidate, Top.Phase * Candidate, Swing };
+			bFound = true;
+		}
+		else if (Ratio != 2 && Top.Contrast > 1.3 * Best)
+		{
+			// Much tighter drums also expose a plain 2:3 or 3:4 tempo error.
+			Best = Top.Contrast;
+			const double Step = Candidate > LONGEST ? Candidate / 2 : Candidate;
+			Found = { Step, std::fmod(Top.Phase * Candidate, Step) };
+			bFound = true;
+		}
+	}
+	return bFound;
+}
+
+// Compare the constant grid with a path through the local attacks, which can
+// follow tempo changes. Returns nothing if the grid is already good enough.
+Doubles TrackBeats(const Floats& Flux, double Period, double Phase)
+{
+	const int Length = (int)Flux.size();
+	Floats Pulse(Length);
+	// Scale each four-second section on its own so that the loudest chorus
+	// doesn't drown out a quieter tempo change.
+	for (int Start = 0; Start < Length; Start += 4 * RATE)
+	{
+		const int End = std::min(Start + 4 * RATE, Length);
+		double Peak = 0, Sum = 0;
+		for (int I = Start; I < End; I++)
+		{
+			double Energy = 0;
+			for (int J = -3; J <= 3; J++) Energy += At(Flux, I + J) * (4 - std::abs(J));
+			Peak = std::max(Peak, Energy);
+			Sum += Energy;
+			Pulse[I] = (float)Energy;
+		}
+		const double Mean = Sum / (End - Start);
+		for (int I = Start; I < End; I++) Pulse[I] = float(std::max(0.0, Pulse[I] - Mean) / std::max(1e-6, Peak - Mean));
+	}
+
+	// For each possible beat, keep the strongest path leading to it. Penalize
+	// abrupt changes, but let a sustained new pulse win.
+	Floats Score(Length);
+	std::vector<int> Interval(Length);
+	const double Cost = 0.08;
+	int Tail = Length - LONGEST;
+	for (int I = 0; I < Length; I++)
+	{
+		double Best = I < LONGEST ? Pulse[I] : -std::numeric_limits<double>::infinity();
+		for (int Lag = SHORTEST; Lag <= LONGEST && Lag <= I; Lag++)
+		{
+			const int Prev = I - Lag;
+			const double Change = (Lag - (Interval[Prev] ? Interval[Prev] : Lag)) / Period;
+			const double Distance = (Lag - Period) / Period;
+			const double Value = Score[Prev] + Pulse[I] * (1 + 0.5 * Distance)
+				- std::min(0.5, 24 * Change * Change) - 0.5 * Distance * Distance;
+			if (Value > Best) { Best = Value; Interval[I] = Lag; }
+		}
+		Score[I] = float(Best - Cost);
+		if (I >= Length - LONGEST && Score[I] > Score[Tail]) Tail = I;
+	}
+
+	double Steady = 0;
+	for (double I = Phase; Round(I) < Length; I += Period)
+	{
+		double Peak = 0;
+		for (int J = -8; J <= 8; J++) Peak = std::max(Peak, At(Pulse, Round(I) + J));
+		Steady += Peak - Cost;
+	}
+	if (Score[Tail] <= Steady + 0.1 * Length / Period) return {};
+	Doubles Beats;
+	for (int I = Tail; I >= 0; I -= Interval[I])
+	{
+		Beats.push_back(double(I) / RATE);
+		if (!Interval[I]) break;
+	}
+	std::reverse(Beats.begin(), Beats.end());
+	return Beats;
+}
+
+// The strongest frame within 15 ms of a fraction of each beat.
+Doubles Strengths(const Floats& Signal, const Doubles& Beats, double Fraction)
+{
+	Doubles Out;
+	for (size_t I = 0; I + 1 < Beats.size(); I++)
+	{
+		const long long Index = Round((Beats[I] + Fraction * (Beats[I + 1] - Beats[I])) * RATE);
+		double Peak = 0;
+		for (long long J = Index - 3; J <= Index + 3; J++) Peak = std::max(Peak, At(Signal, J));
+		Out.push_back(Peak);
+	}
+	return Out;
+}
+
+// Hats and syncopated bass can outline the offbeats more sharply than the
+// beats. Kicks and snares, especially a snare that returns every two or four
+// beats, tell them apart. Move only when the evidence is clear.
+void AlignToDrums(Doubles& Beats, const Signals& In)
+{
+	double Evidence[4][4], Scores[4] = {};
+	for (int F = 0; F < 4; F++)
+	{
+		const Doubles Kicks = Strengths(In.Kick, Beats, F * 0.25), Hits = Strengths(In.Snare, Beats, F * 0.25);
+		double Steady = std::numeric_limits<double>::infinity(), Backbeat = 0;
+		for (int K = 0; K < 4; K++)
+		{
+			Doubles KickPart, HitPart;
+			for (size_t I = K; I < Kicks.size(); I += 4) { KickPart.push_back(Kicks[I]); HitPart.push_back(Hits[I]); }
+			// A kick on all four beats is as telling as a regular backbeat.
+			Steady = std::min(Steady, Average(KickPart));
+			Backbeat = std::max(Backbeat, Average(HitPart));
+		}
+		Evidence[F][0] = Average(Kicks); Evidence[F][1] = Steady;
+		Evidence[F][2] = Average(Hits); Evidence[F][3] = Backbeat;
+	}
+	for (int K = 0; K < 4; K++)
+	{
+		const double Total = OrOne((Evidence[0][K] + Evidence[1][K] + Evidence[2][K] + Evidence[3][K]) / 4);
+		for (int F = 0; F < 4; F++) Scores[F] += Evidence[F][K] / Total;
+	}
+	const int Best = int(std::max_element(Scores, Scores + 4) - Scores);
+	if (Best == 0 || Scores[Best] < Scores[0] * 1.08) return;
+	Doubles Moved;
+	for (size_t I = 0; I < Beats.size(); I++)
+	{
+		const double Gap = I + 1 < Beats.size() ? Beats[I + 1] - Beats[I] : Beats[I] - Beats[I - 1];
+		Moved.push_back(Beats[I] + Best * 0.25 * Gap);
+	}
+	const double First = Moved[0] - (Beats[1] - Beats[0]);
+	if (First >= 0) Moved.insert(Moved.begin(), First);
+	Beats = std::move(Moved);
+}
+
+// Nudge the grid by up to 40 ms to stay centred on the pulse as it drifts.
+// Each step covers eight beats, so single early or late hits have no effect,
+// and passages without a clear pulse inherit the timing around them.
+void FollowPulse(Doubles& Beats, const Floats& Flux)
+{
+	constexpr int Reach = 8, Step = 8, Lags = 2 * Reach + 1;
+	const int Count = (int)Beats.size();
+	std::vector<Doubles> Rows;
+	for (int Start = 0; Start < Count; Start += Step)
+	{
+		Doubles Row(Lags);
+		for (int B = std::max(0, Start - Step / 2); B < std::min(Count, Start + Step * 3 / 2); B++)
+		{
+			const double Gap = B + 1 < Count ? Beats[B + 1] - Beats[B] : 0;
+			for (int Half = 0; Half < 2; Half++)
+			{
+				const double Weight = Half ? (Gap ? 0.5 : 0) : 1;
+				const long long Index = Round((Beats[B] + (Half ? Gap / 2 : 0)) * RATE);
+				for (int L = 0; L < Lags; L++)
+				{
+					const long long I = Index + L - Reach;
+					Row[L] += Weight * (At(Flux, I - 1) + 2 * At(Flux, I) + At(Flux, I + 1));
+				}
+			}
+		}
+		const double Mean = Average(Row);
+		for (double& V : Row) V = Mean ? V / Mean : 0;
+		Rows.push_back(Row);
+	}
+	// Choose the strongest smooth path through the lags.
+	std::vector<std::vector<int>> Back;
+	Doubles Score = Rows[0];
+	for (size_t R = 1; R < Rows.size(); R++)
+	{
+		std::vector<int> Links(Lags);
+		Doubles Next(Lags);
+		for (int L = 0; L < Lags; L++)
+		{
+			double Best = -std::numeric_limits<double>::infinity();
+			for (int P = 0; P < Lags; P++)
+			{
+				const double Value = Score[P] - 0.4 * std::abs(P - L);
+				if (Value > Best) { Best = Value; Links[L] = P; }
+			}
+			Next[L] = Best + Rows[R][L];
+		}
+		Back.push_back(Links);
+		Score = Next;
+	}
+	std::vector<int> Path(Rows.size());
+	Path.back() = int(std::max_element(Score.begin(), Score.end()) - Score.begin());
+	for (size_t R = Back.size(); R-- > 0;) Path[R] = Back[R][Path[R + 1]];
+	for (int B = 0; B < Count; B++)
+	{
+		const double R = std::max(0.0, std::min(Path.size() - 1.0, (B - Step / 2) / double(Step)));
+		const size_t I = (size_t)R, N = std::min(I + 1, Path.size() - 1);
+		Beats[B] = std::max(0.0, Beats[B] + (Path[I] + (R - I) * (Path[N] - Path[I]) - Reach) / RATE);
+	}
+}
+
+// Find where offbeats fall in a shuffle. Straight music returns 0.5.
+double MeasureSwing(const Doubles& Beats, const Floats& Flux)
+{
+	const double Straight = Average(Strengths(Flux, Beats, 0.5)), Played = 0.35 * Average(Strengths(Flux, Beats, 0));
+	double Best = 0, Swing = 0.5;
+	for (double F = 0.58; F <= 0.70; F += 0.01)
+	{
+		const double Strength = Average(Strengths(Flux, Beats, F));
+		if (Strength > Best) { Best = Strength; Swing = F; }
+	}
+	return Best > 1.4 * Straight && Best > Played ? Swing : 0.5;
+}
+
+// Each row is two bars of eighth notes. B is a chord, or a centre cut in solo.
+const std::vector<const char*>& Phrases(Difficulty Level)
+{
+	static const std::vector<const char*> Rows[] = {
+		{ "L-----R-----L---", "R-----L-----R---", "L---R---L---R---", "L---R---L---R---" },
+		{ "L---R---L---R---", "L-R-L---R-L-R---", "L---R-L-R---L-R-", "L-R-L-R-B---B---",
+		  "L-R-L-R-L-R-L-R-", "L---R-L-R---L-R-", "L-R-L---R-L-R---", "L-R-B---R-L-B---" },
+		{ "L-R-LR--B---L-R-", "L-R-LR--R-L-RL--", "B---L-R-B---R-L-", "L-R-LRLRB---R-L-",
+		  "LR--L-R-RL--R-L-", "B-L-R-B-LR--RL--", "L-R-L-R-B---B---", "LRLRB---RLRLB---" },
+	};
+	return Rows[(int)Level];
+}
+constexpr double Paths[8][2] = {
+	{ 0.26, -0.31 }, { 0.39, -0.53 }, { 0.46, -0.27 }, { 0.31, -0.10 },
+	{ 0.40, -0.30 }, { 0.28, -0.48 }, { 0.46, -0.42 }, { 0.36, -0.14 },
+};
+constexpr double Reach = CubeSize / 2 + 0.03;
+constexpr double MinSwingSpeed = 0.45;
+
+double Length(const Blade& B) { return std::hypot(B.Tip.X - B.Base.X, B.Tip.Y - B.Base.Y, B.Tip.Z - B.Base.Z); }
+
+// Sweep points along the blade through a moving box. Each point's motion
+// between frames is continuous, so a fast cut can cross the entire cube.
+double CutDelta(const Note& N, const Blade& Before, const Blade& Now, double Start, double Dt)
+{
+	const double Target = (N.Time - Start) / Dt;
+	const double Earliest = std::max(0.0, Target - Window / Dt), Latest = std::min(1.0, Target + Window / Dt);
+	const int Steps = std::max(1, (int)std::ceil(std::max(Length(Before), Length(Now)) / 0.06));
+	double Best = std::numeric_limits<double>::infinity();
+	const double* B0 = &Before.Base.X; const double* B1 = &Before.Tip.X;
+	const double* C0 = &Now.Base.X; const double* C1 = &Now.Tip.X;
+	const double* P = &N.Position.X;
+	for (int I = 0; I <= Steps; I++)
+	{
+		const double U = double(I) / Steps;
+		double Enter = Earliest, Exit = Latest, TravelSq = 0;
+		bool bMiss = false;
+		for (int A = 0; A < 3 && !bMiss; A++)
+		{
+			double From = B0[A] + (B1[A] - B0[A]) * U;
+			double Travel = C0[A] + (C1[A] - C0[A]) * U - From;
+			if (A == 2)
+			{
+				From -= HitZ + Speed * (Start - N.Time);
+				Travel -= Speed * Dt;
+			}
+			else
+			{
+				From -= P[A];
+				TravelSq += Travel * Travel;
+			}
+			if (std::abs(Travel) < 1e-8) bMiss = std::abs(From) > Reach;
+			else
+			{
+				const double X = (-Reach - From) / Travel, Y = (Reach - From) / Travel;
+				Enter = std::max(Enter, std::min(X, Y));
+				Exit = std::min(Exit, std::max(X, Y));
+				bMiss = Exit < Enter;
+			}
+		}
+		// Only lateral swing counts. A cube flying down the blade or a resting
+		// controller's tracking jitter earns nothing.
+		if (bMiss || TravelSq < (MinSwingSpeed * Dt) * (MinSwingSpeed * Dt)) continue;
+		const double Delta = (std::max(Enter, std::min(Exit, Target)) - Target) * Dt;
+		if (std::abs(Delta) < std::abs(Best)) Best = Delta;
+	}
+	return Best;
+}
+}
+
+Tempo AnalyzeTempo(const std::vector<const float*>& Channels, size_t Count, double SampleRate)
+{
+	const double Duration = Count / SampleRate;
+	const Signals In = Attacks(Channels, Count, SampleRate);
+	const double Coarse = EstimatePeriod(In.Flux);
+	Pulse Found = Coarse ? Refine(In.Flux, Coarse) : Pulse{ RATE / 2.0, 0 };
+	const bool bCorrected = Coarse && CorrectRatio(Found, In);
+	// A peak just before zero is a downbeat at the start of the file.
+	const double Offset = (Found.Phase > Found.Period - 3 ? Found.Phase - Found.Period : Found.Phase) / RATE;
+	Tempo Out;
+	Out.Bpm = 60 * RATE / Found.Period;
+	if (Coarse && Duration >= 6 && Found.Period <= LONGEST) Out.Beats = TrackBeats(In.Flux, Found.Period, Offset * RATE);
+	if (!Out.Beats.empty()) Out.Bpm = 60 * (Out.Beats.size() - 1) / (Out.Beats.back() - Out.Beats[0]);
+	else for (int I = 0; Offset + I * Found.Period / RATE < Duration; I++)
+		Out.Beats.push_back(std::max(0.0, Offset + I * Found.Period / RATE));
+	if (Coarse && Out.Beats.size() >= 8)
+	{
+		AlignToDrums(Out.Beats, In);
+		while (Out.Beats.back() >= Duration) Out.Beats.pop_back();
+		FollowPulse(Out.Beats, In.Flux);
+		Out.Swing = bCorrected && Found.Swing ? Found.Swing : MeasureSwing(Out.Beats, In.Flux);
+	}
+	Out.Offset = Out.Beats.empty() ? 0 : Out.Beats[0];
+	return Out;
+}
+
+std::vector<Note> MakeChart(const Options& Setup)
+{
+	// Keep the pulse playable when a detector reports double time or a slow
+	// straight song. Avoid filling long breaks with extra notes.
+	Doubles Grid;
+	const double Swing = Setup.Beat.Swing;
+	for (double Time : Setup.Beat.Beats)
+	{
+		if (Time > Setup.Duration) break;
+		if (!Grid.empty())
+		{
+			const double Gap = Time - Grid.back();
+			if (Gap < 0.34) continue;
+			if (Swing == 0.5 && Gap > 0.85 && Gap <= 1.7) Grid.push_back(Time - Gap / 2);
+		}
+		Grid.push_back(Time);
+	}
+
+	std::vector<Note> Notes;
+	int Steps[2] = {};
+	auto Add = [&](double Time, Hand Side, int Lane)
+	{
+		double Width = Paths[Steps[Side] % 8][0], Y = Paths[Steps[Side] % 8][1];
+		Steps[Side]++;
+		if (Setup.Level == Difficulty::Easy) { Width *= 0.67; Y = (Y - 0.31) / 2; }
+		Notes.push_back({ (int)Notes.size(), Time, Side, { Lane * Width * (Setup.Sabers == 1 ? 0.5 : 1), Y, HitZ - Speed * Lead } });
+	};
+	const auto& Rows = Phrases(Setup.Level);
+	// Leave four beats clear for the count-in.
+	for (int Tick = 0; Tick <= ((int)Grid.size() - 5) * 2; Tick++)
+	{
+		const char Mark = Rows[Tick / 16 % Rows.size()][Tick % 16];
+		if (Mark == '-') continue;
+		const double From = Grid[4 + Tick / 2];
+		const double Time = Tick % 2 ? From + (Grid[5 + Tick / 2] - From) * Swing : From;
+		if (Time > Setup.Duration - 0.25) break;
+		if (Time < 0) continue;
+		if (Setup.Sabers == 1) Add(Time, Setup.Solo, Mark == 'B' ? 0 : Mark == 'L' ? -1 : 1);
+		else
+		{
+			if (Mark != 'R') Add(Time, Left, -1);
+			if (Mark != 'L') Add(Time, Right, 1);
+		}
+	}
+	return Notes;
+}
+
+Game::Game(const Options& Setup)
+	: Notes(MakeChart(Setup)), Duration(Setup.Duration), SoloHand(Setup.Sabers == 1 ? Setup.Solo : -1)
+{
+}
+
+std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades)
+{
+	std::vector<Event> Events;
+	if (bFinished || Time < Last) return Events;
+	const double Dt = Time - Last;
+	while (Next < Notes.size() && Notes[Next].Time <= Time + Lead) Visible.push_back(Notes[Next++]);
+
+	std::vector<Note> Remaining;
+	for (Note& N : Visible)
+	{
+		N.Position.Z = HitZ + Speed * (Time - N.Time);
+		const Blade* Cutter = nullptr;
+		double Delta = std::numeric_limits<double>::infinity();
+		// Skip interpolation across pauses and gaps in tracking.
+		if (Dt > 0 && Dt <= 0.125 && Time >= N.Time - Window && Last <= N.Time + Window)
+			for (const Blade& B : Blades)
+			{
+				if ((SoloHand >= 0 && B.Side != SoloHand) || !bHasPrevious[B.Side]) continue;
+				const double D = CutDelta(N, Previous[B.Side], B, Last, Dt);
+				if (std::abs(D) < std::abs(Delta)) { Cutter = &B; Delta = D; }
+			}
+		if (Cutter)
+		{
+			const double Error = std::abs(Delta);
+			const bool bPerfect = Error <= 0.06, bGreat = !bPerfect && Error <= 0.11;
+			Hits++;
+			(bPerfect ? Perfect : bGreat ? Great : Good)++;
+			MaxCombo = std::max(MaxCombo, ++Combo);
+			const int Points = (bPerfect ? 100 : bGreat ? 75 : 50) * Multiplier();
+			Score += Points;
+			Events.push_back({ true, N, Cutter->Side, Points, bPerfect ? "perfect" : bGreat ? "great" : "good", Delta });
+		}
+		else if (Time > N.Time + Window)
+		{
+			Misses++;
+			Combo = 0;
+			Events.push_back({ false, N });
+		}
+		else Remaining.push_back(N);
+	}
+	Visible = std::move(Remaining);
+	ClearBlades();
+	for (const Blade& B : Blades) { Previous[B.Side] = B; bHasPrevious[B.Side] = true; }
+	Last = Time;
+	bFinished = Time >= Duration;
+	return Events;
+}
+}

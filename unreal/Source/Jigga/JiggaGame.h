@@ -1,0 +1,123 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Async/Future.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/Pawn.h"
+#include "JiggaAudio.h"
+#include "JiggaPanel.h"
+#include "JiggaGame.generated.h"
+
+class UCameraComponent;
+class UInputAction;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UMotionControllerComponent;
+class UProceduralMeshComponent;
+class UWidgetComponent;
+
+UCLASS()
+class AJiggaGameMode : public AGameModeBase
+{
+	GENERATED_BODY()
+public:
+	AJiggaGameMode();
+};
+
+/** The player, the arena around them and the whole game loop. */
+UCLASS()
+class AJiggaPawn : public APawn
+{
+	GENERATED_BODY()
+public:
+	AJiggaPawn();
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	virtual void Tick(float Dt) override;
+
+private:
+	enum class EMode { Menu, Loading, Playing, Paused, Results };
+	struct FCube { UProceduralMeshComponent* Block; UProceduralMeshComponent* Glow; };
+	struct FShard { UProceduralMeshComponent* Mesh; FVector Velocity; float Spin; float Size; };
+	struct FBurst { TArray<FShard> Shards; float Age = 1; };
+
+	UProceduralMeshComponent* AddMesh(const struct FJiggaMesh& Mesh, UMaterialInterface* Material, USceneComponent* Parent = nullptr);
+	UMaterialInterface* Material(const TCHAR* Name);
+	UMaterialInstanceDynamic* Tinted(const TCHAR* Name, const FLinearColor& Color);
+	UWidgetComponent* AddPanel(TSharedPtr<SJiggaPanel>& Panel, FVector2D Pixels, double Width, double Height, double Distance);
+
+	void Recenter();
+	void ReadInput(float Dt);
+	void PoseSabers();
+	void PointAtMenu();
+	void Demo(double Time);
+	void PressButtons(float Dt);
+	void Quit();
+	void ShowCubes(double Time);
+	void Burst(const jigga::Note& Note, double Angle);
+	void DrawMenu();
+	void DrawHud(double Time);
+
+	void Select(const FString& File);
+	void Start();
+	void Pause();
+	void Resume();
+	void Finish();
+	void Home();
+	void LoadPrefs();
+	void SavePrefs();
+	FString BestKey() const;
+	double SongTime();
+	bool AreSabersTracked() const;
+
+	UPROPERTY() TObjectPtr<USceneComponent> Origin;
+	UPROPERTY() TObjectPtr<UCameraComponent> Camera;
+	UPROPERTY() TObjectPtr<UMotionControllerComponent> Grips[2];
+	UPROPERTY() TObjectPtr<UMotionControllerComponent> Aims[2];
+	UPROPERTY() TObjectPtr<USceneComponent> Sabers[2];
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Beams[2];
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Lasers[2];
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Arena[2];
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CubeSkins[2];
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GlowSkins[2];
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FlatSkins[3];
+	UPROPERTY() TObjectPtr<UWidgetComponent> MenuCard;
+	UPROPERTY() TObjectPtr<UWidgetComponent> HudCard;
+	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Meshes;
+	TArray<FCube> Cubes;
+	TArray<UProceduralMeshComponent*> Targets;
+	TArray<UMaterialInstanceDynamic*> TargetSkins;
+	FBurst Bursts[4];
+	int32 NextBurst = 0;
+	TSharedPtr<SJiggaPanel> MenuPanel, HudPanel;
+	FJiggaCanvas Menu;
+	FString MenuKey, HudKey;
+
+	EMode Mode = EMode::Menu;
+	TUniquePtr<FJiggaAudio> Audio;
+	std::shared_ptr<FJiggaTrack> Track;
+	TFuture<std::shared_ptr<FJiggaTrack>> Pending;
+	TUniquePtr<jigga::Game> Game;
+	TArray<FString> Songs;
+	FString Selected, Message, Feedback;
+	double FeedbackUntil = 0, PausedAt = 0;
+	int32 Page = 0, Beat = 0, Best = 0;
+	bool bNewBest = false, bCentered = false, bReduced = false;
+	int32 Level = 1, Setup = 2; // Setup: 0 left hand, 1 right hand, 2 both
+	float DelayMs = 0;
+	int32 Pointing = 1;
+	FVector2D Pointer = FVector2D(-1);
+	jigga::Blade Blades[2], LastBlades[2];
+	bool bTracked[2] = {};
+	float Lost = 0, Buzz[2] = {};
+	enum EButton { LeftTrigger, RightTrigger, PauseButton, BackButton, MenuButton, ButtonCount };
+	UPROPERTY() TObjectPtr<UInputAction> Actions[ButtonCount];
+	bool bHeld[ButtonCount] = {};
+	bool bTrigger = false, bPauseButton = false, bBackButton = false;
+	bool bDemo = false, bButtonTest = false;
+	int32 TestStep = 0;
+	float TestAge = 0;
+	double DemoAge = 0, StatsAt = 0;
+	int32 Frames = 0;
+	double WorstFrame = 0;
+};
