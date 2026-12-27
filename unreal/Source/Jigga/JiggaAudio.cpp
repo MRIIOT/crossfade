@@ -257,7 +257,7 @@ FString FJiggaAudio::TitleOf(const FString& File)
 	return Words.IsEmpty() ? TEXT("Untitled") : FString::Join(Words, TEXT(" "));
 }
 
-std::shared_ptr<FJiggaTrack> FJiggaAudio::Load(const FString& Path)
+std::shared_ptr<FJiggaTrack> FJiggaAudio::Load(const FString& Path, std::atomic<EStage>& Stage)
 {
 	auto Track = std::make_shared<FJiggaTrack>();
 	Track->Path = Path;
@@ -274,6 +274,7 @@ std::shared_ptr<FJiggaTrack> FJiggaAudio::Load(const FString& Path)
 		Track->Error = TEXT("Songs must be at least five seconds long.");
 		return Track;
 	}
+	Stage.store(EStage::Analyze);
 	const double Decoded = FPlatformTime::Seconds();
 	{
 		std::vector<float> Left(Count), Right(Count);
@@ -284,6 +285,7 @@ std::shared_ptr<FJiggaTrack> FJiggaAudio::Load(const FString& Path)
 		}
 		Track->Beat = jigga::AnalyzeTempo({ Left.data(), Right.data() }, Count, SampleRate);
 	}
+	Stage.store(EStage::Prepare);
 	const double Analyzed = FPlatformTime::Seconds();
 	Resample(Track->Samples, SampleRate, Rate);
 	Track->SampleRate = Rate;
