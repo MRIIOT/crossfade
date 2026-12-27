@@ -499,8 +499,8 @@ const std::vector<const char*>& Phrases(Difficulty Level)
 	return Rows[(int)Level];
 }
 constexpr double Paths[8][2] = {
-	{ 0.26, -0.31 }, { 0.39, -0.53 }, { 0.46, -0.27 }, { 0.31, -0.10 },
-	{ 0.40, -0.30 }, { 0.28, -0.48 }, { 0.46, -0.42 }, { 0.36, -0.14 },
+	{ 0.34, -0.41 }, { 0.60, -0.63 }, { 0.74, -0.37 }, { 0.44, -0.20 },
+	{ 0.62, -0.40 }, { 0.38, -0.58 }, { 0.74, -0.52 }, { 0.54, -0.24 },
 };
 constexpr double Reach = CubeSize / 2 + 0.03;
 constexpr double MinSwingSpeed = 0.45;
@@ -779,7 +779,7 @@ std::vector<Note> MakeNotes(const Options& Setup, const Doubles& Grid)
 			N.Hold = S.Hold;
 			// Carry on the way the cut went, ready for the next to swing back.
 			const Vec Way = Direction(S.Cut);
-			if (N.Hold) N.End = { std::clamp(N.Position.X + Way.X * 0.16, -0.46, 0.46), std::clamp(N.Position.Y + Way.Y * 0.16, -0.53, -0.10), HitZ };
+			if (N.Hold) N.End = { std::clamp(N.Position.X + Way.X * 0.16, -0.74, 0.74), std::clamp(N.Position.Y + Way.Y * 0.16, -0.63, -0.20), HitZ };
 		}
 		return Notes;
 	}
@@ -857,7 +857,7 @@ void AddBleeps(const Options& Setup, const Doubles& Grid, const std::vector<Drop
 		for (const Hand Side : { Left, Right })
 		{
 			if (Setup.Sabers == 1 && Side != Setup.Solo) continue;
-			Note N{ 0, At, Side, { Setup.Sabers == 1 ? 0 : Side ? 0.15 : -0.15, -0.3, HitZ - Speed * Lead }, AnyWay, Speed };
+			Note N{ 0, At, Side, { Setup.Sabers == 1 ? 0 : (Side ? 0.5 : -0.5) * CubeSize, -0.4, HitZ - Speed * Lead }, AnyWay, Speed };
 			N.Flow = 6;
 			N.Bleep = Count;
 			Pair.push_back(N);

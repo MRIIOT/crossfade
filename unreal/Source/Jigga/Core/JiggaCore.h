@@ -9,7 +9,7 @@
 
 namespace jigga
 {
-constexpr double CubeSize = 0.30;
+constexpr double CubeSize = 0.36;
 constexpr double HitZ = -0.85;
 constexpr double Lead = 2;
 constexpr double Window = 0.16;

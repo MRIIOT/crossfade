@@ -73,8 +73,8 @@ void AddStage(const Options& Setup, const std::vector<double>& Grid, Chart& Out)
 			for (Note& N : Notes)
 			{
 				if (N.Time < W.From - 0.35 || N.Time > W.To + 0.05) continue;
-				if (W.Side) N.Position.X = -W.Side * 0.41 + N.Position.X * 0.4;
-				else N.Position.Y = -0.40 + (N.Position.Y + 0.3) * 0.2;
+				if (W.Side) N.Position.X = -W.Side * 0.52 + N.Position.X * 0.4;
+				else N.Position.Y = -0.50 + (N.Position.Y + 0.4) * 0.2;
 			}
 	}
 
@@ -96,8 +96,8 @@ void AddStage(const Options& Setup, const std::vector<double>& Grid, Chart& Out)
 					if (Setup.Sabers == 2 || H == Setup.Solo) Path.push_back(PlayWell(Notes, H, At + T * 0.03));
 			double Best = 1e9;
 			Vec Spot;
-			for (const double X : { -0.44, 0.44, -0.2, 0.2 })
-				for (const double Y : { -0.46, -0.14 })
+			for (const double X : { -0.7, 0.7, -0.32, 0.32 })
+				for (const double Y : { -0.56, -0.24 })
 				{
 					double Near = 1e9;
 					for (size_t K = 0; K < Path.size(); K++)

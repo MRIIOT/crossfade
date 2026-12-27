@@ -103,10 +103,10 @@ void CheckPlayable(const std::string& Name, const Options& O)
 		Same = std::min(Same, N.Time - Last[N.Side]);
 		Last[N.Side] = Previous = N.Time;
 		Count[N.Side]++;
-		bPlaces &= std::abs(N.Position.X) <= (O.Mods().bWalls ? 0.601 : 0.461) && N.Position.Y >= -0.531 && N.Position.Y <= -0.099;
+		bPlaces &= std::abs(N.Position.X) <= (O.Mods().bWalls ? 0.821 : 0.741) && N.Position.Y >= -0.631 && N.Position.Y <= -0.199;
 		if (Made.Walls.size()) continue;
 		if (O.Sabers == 2) bPlaces &= (N.Position.X < 0) == (N.Side == Left);
-		else bPlaces &= N.Side == O.Solo && std::abs(N.Position.X) <= 0.231;
+		else bPlaces &= N.Side == O.Solo && std::abs(N.Position.X) <= 0.371;
 	}
 	for (auto It = Times.begin(); It != Times.end(); ++It)
 	{

@@ -28,8 +28,8 @@ const Rules& RulesFor(Difficulty Level)
 }
 
 enum Kind { Kick, Other, Snare };
-constexpr double Widths[4] = { 0.28, 0.42, 0.36, 0.46 };
-constexpr double Heights[3] = { -0.49, -0.30, -0.14 };
+constexpr double Widths[4] = { 0.38, 0.66, 0.54, 0.74 };
+constexpr double Heights[3] = { -0.59, -0.40, -0.24 };
 constexpr double Nudges[3] = { 0, 0.03, -0.03 };
 
 // Strength of each sound at one step, where 1 is the song's average.

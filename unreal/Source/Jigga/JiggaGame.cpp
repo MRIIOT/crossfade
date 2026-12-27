@@ -1251,7 +1251,7 @@ void AJiggaPawn::Burst(const jigga::Note& Note, double Angle)
 		if (I < 2)
 		{
 			Shard.Mesh->SetMaterial(0, CubeSkins[Note.Side]);
-			Shard.Mesh->SetWorldLocationAndRotation(At + Slice.RotateVector(FVector(0, 0, 7.6 * Sign)), Slice);
+			Shard.Mesh->SetWorldLocationAndRotation(At + Slice.RotateVector(FVector(0, 0, 25.5 * jigga::CubeSize * Sign)), Slice);
 			Shard.Velocity = Slice.RotateVector(FVector(62, 0, 160 * Sign));
 			Shard.Spin = Sign * 340;
 		}

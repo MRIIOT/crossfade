@@ -1,4 +1,5 @@
 #include "JiggaMeshes.h"
+#include "Core/JiggaCore.h"
 #include "ProceduralMeshComponent.h"
 
 void FJiggaMesh::Triangle(const FVector& A, const FVector& B, const FVector& C, const FLinearColor& Color)
@@ -90,7 +91,7 @@ FJiggaMesh FJiggaMesh::Brackets()
 {
 	// Four corners mark where the cube will meet the beat.
 	FJiggaMesh Mesh;
-	const double T = 0.0035;
+	const double T = 0.0035, Outer = jigga::CubeSize / 2 + 0.025, Inner = Outer - 0.08;
 	for (const double X : { -1.0, 1.0 })
 		for (const double Y : { -1.0, 1.0 })
 		{
@@ -98,8 +99,8 @@ FJiggaMesh FJiggaMesh::Brackets()
 			{
 				Mesh.Quad(ToWorld(X0, Y0, 0), ToWorld(X1, Y0, 0), ToWorld(X1, Y1, 0), ToWorld(X0, Y1, 0));
 			};
-			Bar(X * 0.095, Y * 0.175 - T, X * 0.175, Y * 0.175 + T);
-			Bar(X * 0.175 - T, Y * 0.095, X * 0.175 + T, Y * 0.175);
+			Bar(X * Inner, Y * Outer - T, X * Outer, Y * Outer + T);
+			Bar(X * Outer - T, Y * Inner, X * Outer + T, Y * Outer);
 		}
 	return Mesh;
 }
