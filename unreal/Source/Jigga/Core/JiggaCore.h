@@ -202,6 +202,6 @@ private:
 	double Last = -1e300;
 	Blade Previous[2];
 	bool bHasPrevious[2] = {};
-	int Behind[2] = {}; // Arrows each hand still has to follow after a miss before they count strictly again
+	int Behind[2] = {}; // Blocks in a row that each hand swung at the wrong way
 };
 }

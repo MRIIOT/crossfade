@@ -350,6 +350,17 @@ TArray<FString> FJiggaAudio::FindSongs()
 	return Files;
 }
 
+int64 FJiggaAudio::AddedAt(const FString& File)
+{
+	const FString Path = MusicFolder() / File;
+#if PLATFORM_ANDROID
+	struct stat Info;
+	return stat(TCHAR_TO_UTF8(*Path), &Info) ? 0 : int64(Info.st_mtime);
+#else
+	return IFileManager::Get().GetTimeStamp(*Path).ToUnixTimestamp();
+#endif
+}
+
 FString FJiggaAudio::TitleOf(const FString& File)
 {
 	FString Title = FPaths::GetBaseFilename(File);

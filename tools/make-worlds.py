@@ -1,4 +1,4 @@
-"""Paint the textures of Neon City and Aurora.
+"""Paint the textures of every world but Nightfall.
 
 python tools/make-worlds.py, then run unreal/Scripts/make_content.py. Needs numpy, ffmpeg
 and swift, which draws the letters on the signs.
@@ -9,6 +9,8 @@ Shops.png   Two rows of shopfronts, 15 m long.
 Signs.png   Four hanging signs over four billboards.
 Street.png  Asphalt in red, puddles in green and paving in blue.
 Ice.png     Cloudy ice in red, cracks in green and snow in blue.
+Reef.png    Coral in red, sunlight through waves in green and sand in blue.
+Temple.png  Marble in red, carved bands in green and rock in blue.
 """
 import subprocess
 import sys
@@ -464,7 +466,81 @@ def ice():
     save('Ice.png', np.dstack([cloudy, np.clip(crack, 0, 1), snow]))
 
 
+def scattered(n, k, seed, warp=0., rough=1.8):
+    """Distances to the nearest two points of a jittered grid of k by k, quick for large k."""
+    jitter = np.random.default_rng(seed).random((k, k, 2))
+    yy, xx = np.mgrid[0:n, 0:n] / n * k
+    if warp:
+        yy, xx = yy + warp * noise(n, n, rough, 2), xx + warp * noise(n, n, rough, 2)
+    cy, cx = np.floor(yy).astype(int), np.floor(xx).astype(int)
+    near, next_ = np.full((n, n), 9.), np.full((n, n), 9.)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            at = jitter[(cy + dy) % k, (cx + dx) % k]
+            d = np.hypot(cy + dy + at[..., 0] - yy, cx + dx + at[..., 1] - xx)
+            next_ = np.where(d < near, near, np.minimum(next_, d))
+            near = np.minimum(near, d)
+    return near, next_
+
+
+def reef():
+    n = 1024
+    # Coral: small cups packed together, each with a dark mouth and a pale rim, on lumpy ground.
+    near, next_ = scattered(n, 34, 3, .10)
+    rim = np.exp(-((near - .30) / .11) ** 2)
+    polyp = .40 + .42 * rim - .34 * np.exp(-(near / .15) ** 2) - .20 * np.exp(-((next_ - near) / .09) ** 2)
+    polyp += .10 * noise(n, n, 1.6, 3) + .04 * noise(n, n, .3, 90)
+    # Sunlight that waves have gathered into a net of bright lines.
+    net = np.zeros((n, n))
+    for k, power, seed in ((5, 1., 7), (9, .55, 8)):
+        near, next_ = scattered(n, k, seed, .30, 3.2)
+        gap = next_ - near
+        net += power * (np.exp(-(gap / .085) ** 2) + .42 * np.exp(-gap / .16))
+    net *= .75 + .25 * np.clip(noise(n, n, 2.6, 2), -1, 1.5)
+    # Sand in ripples, with grains and bits of shell.
+    yy, xx = np.mgrid[0:n, 0:n] / n
+    phase = 2 * np.pi * (13 * yy + .55 * noise(n, n, 2.1, 1) + 2 * xx)
+    ripple = (.5 + .5 * np.sin(phase + .55 * np.sin(phase)))
+    sand = .34 + .30 * ripple + .05 * noise(n, n, .15, 100) + .07 * noise(n, n, 1.5, 3) + .30 * (noise(n, n, .2, 90) > 3.0)
+    save('Reef.png', np.dstack([polyp, np.clip(net * .8, 0, 1), sand]))
+
+
+def temple():
+    n = 1024
+    # Marble: soft clouds, with veins of several widths that branch and fade.
+    marble = .74 + .06 * noise(n, n, 1.9, 1) + .02 * noise(n, n, .6, 20)
+    for low, wide, power in ((1, .035, .34), (2, .022, .22), (4, .020, .12)):
+        fold = np.abs(noise(n, n, 2.35, low))
+        some = np.clip(.45 + .6 * noise(n, n, 1.9, 1), 0, 1)
+        marble -= power * some * (np.exp(-(fold / wide) ** 2) + .40 * np.exp(-fold / (wide * 5)))
+    # Four carved bands, each a quarter high: a meander, waves, leaves and sunken panels.
+    h = np.zeros((n, n))
+    q = n // 4
+    key = ['11111111', '10000000', '10111110', '10100010', '10101110', '10100000', '10111111', '00000000']
+    key = np.array([[int(c) for c in row] for row in key], float)
+    h[:q] = np.kron(np.pad(np.tile(key, (1, 8)), ((1, 1), (0, 0))), np.ones((q // 10 + 1, n // 64)))[:q, :n] * .8
+    yy, xx = np.mgrid[0:q, 0:n]
+    u, v = (xx % 128) / 128 - .5, yy / q - .5
+    r, a = np.hypot(u, v * .9), np.arctan2(v, u)
+    h[q:2 * q] = .8 * np.clip(3 * np.cos(a - 26 * r) * np.clip(1.6 - 3.2 * r, 0, 1) + .2, 0, 1)
+    u, v = (xx % 64) / 64, np.abs(yy / q - .5) * 2
+    leaf = 1 - np.abs((u - .55 * v) % 1 - .5) * 2
+    h[2 * q:3 * q] = np.clip(1.4 * leaf - .5 - .5 * np.maximum(0, v - .72) * 6, 0, 1) * (v < .9) + .6 * (v < .07)
+    u, v = np.abs((xx % 256) / 256 - .5) * 2, np.abs(yy / q - .5) * 2
+    edge = 1 - np.maximum(u, v)
+    rose = np.hypot((xx % 256) / 256 - .5, yy / q - .5)
+    petal = np.clip(1.2 - rose / (.22 + .07 * np.cos(8 * np.arctan2(yy / q - .5, (xx % 256) / 256 - .5))), 0, 1)
+    h[3 * q:] = np.where(edge < .14, .9, np.where(edge < .28, .5, .1)) + .7 * petal * (edge > .28)
+    h = np.clip(blur(h, 1.6), 0, 1)
+    up, across = np.roll(h, 2, 0) - np.roll(h, -2, 0), np.roll(h, 2, 1) - np.roll(h, -2, 1)
+    carved = .34 + .34 * h - .55 * np.clip(up, -.6, .6) - .22 * np.clip(across, -.6, .6) - .5 * np.clip(blur(h, 10) - h, 0, 1)
+    # Weathered rock and turf.
+    near, next_ = scattered(n, 9, 21, .12)
+    rough = .46 + .11 * noise(n, n, 1.4, 3) + .07 * noise(n, n, .5, 40) - .34 * np.exp(-((next_ - near) / .05) ** 2)
+    save('Temple.png', np.dstack([marble, carved, rough]))
+
+
 if __name__ == '__main__':
-    for work in (facades, rooms, shops, signs, street, ice):
+    for work in (facades, rooms, shops, signs, street, ice, reef, temple):
         if len(sys.argv) < 2 or work.__name__ in sys.argv[1:]:
             work()

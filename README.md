@@ -100,11 +100,13 @@ The game remembers your choices for each difficulty, and keeps a separate best s
 
 The world follows the song: darker and slower in calm parts, brighter and faster in loud ones. It holds back most for the song's biggest moment, which lights up everything once. A streak adds to that.
 
-With swing scoring, each cut earns up to 100 points: 40 for timing, 40 for the swing and 20 for passing through the centre. Turn the blade 60 degrees on its way to the block for a full swing. A perfect cut has at least 85 points and lands within 60 ms of the beat. A great one has 65 and lands within 110 ms. Arrows allow 80 degrees either way, and the blade cuts a little wider and longer than it looks. After a miss, that hand may cut in any direction for half points until it has followed two arrows in a row, so one slip doesn't put every swing after it out of step. The multiplier increases every eight hits up to 4×. A miss resets the streak. Accuracy counts hits divided by judged blocks.
+With swing scoring, each cut earns up to 100 points: 40 for timing, 40 for the swing and 20 for passing through the centre. Turn the blade 60 degrees on its way to the block for a full swing. A perfect cut has at least 85 points and lands within 60 ms of the beat. A great one has 65 and lands within 110 ms. Arrows allow 70 degrees either way. After two wrong swings in a row, that hand may cut in any direction for half points until it follows an arrow again, so one slip doesn't put every swing after it out of step. The multiplier increases every eight hits up to 4×. A miss resets the streak. Accuracy counts hits divided by judged blocks.
 
 ## Songs
 
 **Can I Get A** stays pinned first. Choose **+ Add Music**, type a song or artist on the controller keyboard, then select a cover to check its title, artist and duration. Choose **Save to Quest** for music you have permission to download. **Back to results** keeps your search. New downloads and recently played tracks move to the front after the pinned song.
+
+**All songs** opens the whole library, sorted by last played, date added, title, artist or genre. **Artist** and **Genre** also list each group on the left; select one to see only its songs. The thumbstick turns pages. Your choice also orders the records on the main menu. Artists come from the song's name. For genres, the game sends each song's artist and title to Apple's public song search once, while the menu is open.
 
 | Search | Save to Quest |
 |---|---|
@@ -141,7 +143,7 @@ The hits (`Hit`, `Clean` and `Double`) are mixed by `python tools/make-cuts.py` 
 
 ## Textures
 
-`python tools/make-textures.py` paints `unreal/Art/Surface.png`: metal panels in red, rock in green and engraved lines in blue. `python tools/make-worlds.py` paints the walls, rooms, shops, signs and street of Neon City and the ice and snow of Aurora (on a Mac, because it draws the letters with AppKit). Run `unreal/Scripts/make_content.py` in the editor afterwards. The models of those two worlds are in `JiggaWorlds.cpp`.
+`python tools/make-textures.py` paints `unreal/Art/Surface.png`: metal panels in red, rock in green and engraved lines in blue. `python tools/make-worlds.py` paints the walls, rooms, shops, signs and street of Neon City and the ice and snow of Aurora, the coral, sand and sunlight of Deep Reef, and the marble and carvings of Sky Temple (on a Mac, because it draws the letters with AppKit). Run `unreal/Scripts/make_content.py` in the editor afterwards. The models of those four worlds are in `JiggaWorlds.cpp`.
 
 [The running list](docs/roadmap.md) shows what is built and what might come next.
 

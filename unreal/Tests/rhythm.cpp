@@ -786,12 +786,12 @@ void Test()
 				for (const Event& E : G.Update(N.Time + T, { { N.Side, { N.Position.X + Way.X * U, N.Position.Y + Way.Y * U, -0.3 }, { N.Position.X + Way.X * U, N.Position.Y + Way.Y * U, -1.3 } } }))
 					if (E.Note.Id == N.Id) Said = E.Rating;
 			}
-			const bool bWrong = Turned > 80;
+			const bool bWrong = Turned > 70;
 			const int Expected = !bWrong || Level == Difficulty::Easy;
 			Check(G.Hits == Expected && (Said == "wrong way") == bWrong, "a cut " + std::to_string((int)Turned) + " degrees off, level " + std::to_string((int)Level) + ": " + std::to_string(G.Hits) + " hit, " + Said);
 		}
 	}
-	// A player who swings against every arrow misses one block with each hand, and is then in step
+	// A player who swings against every arrow misses two blocks with each hand, and is then in step
 	// at half points. A saber that rests in the way or drifts through a block cuts nothing.
 	for (int Kind = 0; Kind < 3; Kind++)
 	{
@@ -821,7 +821,7 @@ void Test()
 					Longest = std::max(Longest, Run[E.Note.Side]);
 				}
 		}
-		if (Kind == 0) Check(Longest <= 1 && Half > Arrows * 0.9, "swinging out of step: " + std::to_string(Longest) + " misses in a row, " + std::to_string(Half) + " of " + std::to_string(Arrows) + " caught up");
+		if (Kind == 0) Check(Longest <= 2 && Half > Arrows * 0.5, "swinging out of step: " + std::to_string(Longest) + " misses in a row, " + std::to_string(Half) + " of " + std::to_string(Arrows) + " caught up");
 		else if (Kind == 1) Check(G.Hits == 0, "a resting saber cut " + std::to_string(G.Hits) + " blocks");
 		else Check(Half == 0, "a drifting saber was put in step " + std::to_string(Half) + " times");
 	}

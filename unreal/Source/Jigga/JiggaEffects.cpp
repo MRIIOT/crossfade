@@ -452,6 +452,35 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 			if (FMath::FRand() < Dt * 26) Lights.Spark(On(Out, FMath::FRandRange(-1., 1.)), FVector(0, Out * 160, FMath::FRandRange(-90.f, 90.f)), White, .25f, 1.2f, 0);
 		}
 
+		// ---- The next swing of each hand, drawn where it will happen. After a rest there is no
+		// rhythm to go by, so it shows sooner and brighter.
+		bool bShown[2] = {};
+		for (const jigga::Note& N : Game->Visible)
+		{
+			const double Eta = N.Time - Time;
+			if (N.Cut == jigga::AnyWay || N.bEcho || N.Bleep || bShown[N.Side] || Eta < .02) continue;
+			bShown[N.Side] = true;
+			double Before = -100;
+			for (const jigga::Note& Each : Game->Notes)
+			{
+				if (Each.Time >= N.Time) break;
+				if (Each.Side == N.Side) Before = Each.Time;
+			}
+			const double Rest = N.Time - Before, Sooner = Rest > .7 ? 1. : .55;
+			if (Eta > Sooner) continue;
+			const float Shown = FMath::Min(1., (Sooner - Eta) * 7) * FMath::Min(1., Eta * 9) * (Rest > .7 ? 1.f : .6f);
+			const jigga::Vec D = jigga::Direction(N.Cut);
+			const FVector Middle = ::ToWorld(N.Position.X, N.Position.Y, jigga::HitZ), Way(0, D.X, D.Y), Across(0, -D.Y, D.X);
+			// Chevrons run through the place in the direction to swing.
+			for (int32 I = 0; I < 3; I++)
+			{
+				const double U = FMath::Frac(Time * 2.2 + I / 3.);
+				const FVector Point = Middle + Way * FMath::Lerp(-34., 40., U);
+				const FLinearColor Color = FMath::Lerp(Neon[N.Side], White, .45f) * (Shown * FMath::Sin(U * UE_PI));
+				for (const double Edge : { -1., 1. }) Lights.Line(Point, Point - Way * 7 + Across * (Edge * 11), 3.4f, Color);
+			}
+		}
+
 		// ---- Trails to follow
 		auto Ribbon = [&](const jigga::Note& N, bool bActive, float Grip)
 		{
@@ -638,7 +667,7 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 		// Brighter in a chorus, though never so much that blocks get lost, least of all against snow.
 		// It holds its breath just before the biggest moment.
 		const float Hush = ToPeak > 0 && ToPeak < 3 ? 1 - float(ToPeak) / 3 : 0;
-		Arena[I]->SetScalarParameterValue(TEXT("Lift"), bMood ? (Swell < .5f ? .62f : Place == 2 ? .12f : .26f) * (Swell - .5f) + (Place == 2 ? .02f : .07f) * Glory - .16f * Hush * (1 - Charge) : 0);
+		Arena[I]->SetScalarParameterValue(TEXT("Lift"), bMood ? (Swell < .5f ? .62f : Place == 2 || Place == 4 ? .12f : .26f) * (Swell - .5f) + (Place == 2 || Place == 4 ? .02f : .07f) * Glory - .16f * Hush * (1 - Charge) : 0);
 		Arena[I]->SetScalarParameterValue(TEXT("Heat"), Heat);
 		Arena[I]->SetScalarParameterValue(TEXT("Sweep"), Sweep);
 		Arena[I]->SetScalarParameterValue(TEXT("Blaze"), Blaze);

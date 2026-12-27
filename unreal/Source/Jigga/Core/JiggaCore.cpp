@@ -593,9 +593,9 @@ constexpr double Paths[8][2] = {
 };
 constexpr double Reach = CubeSize / 2 + 0.03;
 // A blade cuts a little wider than it looks, and a little past its tip.
-constexpr double Generous = 0.03, PastTip = 0.15;
+constexpr double Generous = 0.01, PastTip = 0.05;
 constexpr double MinSwingSpeed = 0.45;
-constexpr double SameWay = 0.17; // Within 80 degrees of the arrow
+constexpr double SameWay = 0.34; // Within 70 degrees of the arrow
 constexpr double Settled = 0.05; // Seconds of movement that show which way a swing goes
 constexpr double RealSwing = 1.5, RealTurn = 20, Slash = 3; // Metres a second, degrees, and a speed that needs no turn. Less is drifting, not cutting
 constexpr double CatchUp = 0.12; // Seconds from the beat for a cut that puts a player back in step
@@ -1258,9 +1258,9 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 				const bool bReal = Found.Speed >= Slash || (Found.Speed >= RealSwing && SwingBefore(B) >= RealTurn);
 				if (Found.bWrongWay && bReal) { N.bWrongWay = true; N.Turned = Found.Turned; }
 				// A strict block lets a wrong swing pass, so that brushing it on the way back doesn't
-				// spoil the real cut. But someone who has just missed is a stroke behind, and would
+				// spoil the real cut. But someone who swings the wrong way twice running is a stroke behind, and would
 				// swing against every arrow from then on. Any real swing puts them back in step.
-				if (!Found.bWrongWay || !Mods.bStrict || (Behind[B.Side] && bReal && std::abs(Found.Delta) <= CatchUp)) { Cutter = &B; Cut = Found; }
+				if (!Found.bWrongWay || !Mods.bStrict || (Behind[B.Side] >= 2 && bReal && std::abs(Found.Delta) <= CatchUp)) { Cutter = &B; Cut = Found; }
 			}
 		if (Cutter)
 		{
@@ -1274,8 +1274,7 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 			Hits++;
 			Slipping = std::max(0, Slipping - 1);
 			// A block without an arrow says nothing about being in step.
-			if (Cut.bWrongWay) Behind[N.Side] = 2;
-			else if (N.Cut != AnyWay && Behind[N.Side]) Behind[N.Side]--;
+			if (!Cut.bWrongWay && N.Cut != AnyWay) Behind[N.Side] = 0;
 			Quality += Value;
 			Late += Cut.Delta;
 			(bPerfect ? Perfect : bGreat ? Great : Good)++;
@@ -1290,7 +1289,8 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 		else if (Time > N.Time + Window)
 		{
 			Misses++;
-			Behind[N.Side] = 2;
+			// One wrong swing is a mistake. Two in a row are a player who is out of step.
+			Behind[N.Side] = N.bWrongWay ? Behind[N.Side] + 1 : 0;
 			Combo = 0;
 			Spend((Level == Difficulty::Easy ? 0.03 : 0.045) * Easing[std::min(Slipping, 4)]);
 			Slipping = std::min(Slipping + 1, 5);

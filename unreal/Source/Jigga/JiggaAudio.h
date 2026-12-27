@@ -39,6 +39,8 @@ public:
 
 	static FString MusicFolder();
 	static TArray<FString> FindSongs();
+	/** When a song was saved, in seconds since 1970. */
+	static int64 AddedAt(const FString& File);
 	static FString TitleOf(const FString& File);
 	/**
 	 * Decode and find the beat, on a worker thread. A new song takes seconds. After that

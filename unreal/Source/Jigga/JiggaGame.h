@@ -21,6 +21,13 @@ class UMotionControllerComponent;
 class UProceduralMeshComponent;
 class UWidgetComponent;
 
+struct FJiggaSong
+{
+	FString Title, Artist, Genre;
+	int64 Added = 0;
+	bool bAsked = false; // Its genre has been looked up
+};
+
 UCLASS()
 class AJiggaGameMode : public AGameModeBase
 {
@@ -87,6 +94,17 @@ private:
 	void Download();
 	void DrawSearch();
 	void DrawLibrary();
+	/** What is known about a song, for sorting and browsing. See JiggaBrowse.cpp. */
+	const FJiggaSong& About(const FString& File);
+	void Remember(const FString& File);
+	void ForgetSong(const FString& File);
+	void NameArtist(const FString& File, const FString& Channel);
+	void LearnGenres();
+	void SortSongs();
+	void OpenBrowser(bool bOpen);
+	TArray<FString> Browsed();
+	void TurnPage(int32 Way);
+	void DrawBrowser();
 	void ScrollLibrary(float Dt);
 	void RememberPlayed();
 	void DrawSettings();
@@ -96,6 +114,9 @@ private:
 	void DrawLooks();
 	void Travel(int32 To);
 	void TravelOn();
+public:
+	static constexpr int32 WorldCount = 5;
+private:
 	void PaintSabers();
 	void DyeSaber(int32 H);
 	const TCHAR* DyeName(int32 H) const;
@@ -218,6 +239,12 @@ private:
 	TUniquePtr<jigga::Game> Game;
 	TUniquePtr<FJiggaSource> Music;
 	TArray<FString> Songs;
+	TMap<FString, FJiggaSong> Shelves;
+	TSharedPtr<class IHttpRequest, ESPMode::ThreadSafe> GenreRequest;
+	double NextGenre = 0;
+	FString Shelved; // The artist or genre being browsed
+	int32 SortBy = 0, BrowsePage = 0, GroupPage = 0; // SortBy: recent, added, title, artist, genre
+	bool bBrowsing = false;
 	FString Pinned, SearchText, More, SearchError;
 	TArray<FJiggaResult> Results;
 	double SearchAt = 0;

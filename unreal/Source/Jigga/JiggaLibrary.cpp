@@ -19,7 +19,7 @@ extern FLinearColor BladeTint[2];
 namespace
 {
 constexpr int32 LibrarySize = 6, ResultSize = 4;
-constexpr double BarLeft = 150, BarWidth = 785, BarY = 475;
+constexpr double BarLeft = 386, BarWidth = 549, BarY = 475;
 const FLinearColor Cyan(FColor(82, 244, 255)), Snow(FColor(246, 250, 255)), Lilac(FColor(190, 196, 241));
 const FLinearColor Ink(FColor(16, 17, 46)), Violet(FColor(126, 95, 241));
 
@@ -75,6 +75,7 @@ void AJiggaPawn::RefreshLibrary(const FString& NewFile)
 	// The desktop test harness uses local WAV fixtures.
 	for (const FString& File : Files) Songs.AddUnique(File);
 #endif
+	SortSongs();
 	ClearCovers();
 }
 
@@ -97,6 +98,7 @@ void AJiggaPawn::DeleteSong()
 		return;
 	}
 	IFileManager::Get().Delete(*ArtPath(Selected));
+	ForgetSong(Selected);
 	FJiggaWords::Forget(Selected);
 	FJiggaAudio::Forget(Selected);
 	IFileManager::Get().Delete(*(ArtPath(Selected) + TEXT(".url")));
@@ -184,7 +186,7 @@ void AJiggaPawn::Download()
 	bDownloading = true;
 	SearchError.Reset();
 	Music->Fetch(Match.Id, [this](int64 Bytes, int64 Size) { Received = Bytes; Total = Size; },
-		[this, Url = Match.Thumb](FString File, FString Error)
+		[this, Url = Match.Thumb, Channel = Match.Artist](FString File, FString Error)
 		{
 			bDownloading = false;
 			Choice = INDEX_NONE;
@@ -199,8 +201,9 @@ void AJiggaPawn::Download()
 			}
 			Selected.Empty(); // Do not restart the previous preview on the way out.
 			ToggleSearch();
+			NameArtist(File, Channel);
 			RefreshLibrary(File);
-			FirstSong = 0;
+			FirstSong = FMath::Clamp(Songs.Find(File) - 2, 0, FMath::Max(0, Songs.Num() - LibrarySize));
 			Select(File);
 		});
 }
@@ -331,6 +334,15 @@ void AJiggaPawn::RememberPlayed()
 
 void AJiggaPawn::ScrollLibrary(float Dt)
 {
+	if (Mode == EMode::Menu && bBrowsing)
+	{
+		// The stick turns pages.
+		const int32 Way = FMath::Abs(ScrollAxis) < .5f ? 0 : ScrollAxis > 0 ? 1 : -1;
+		RepeatDelay -= Dt;
+		if (Way && (Way != ScrollDirection || RepeatDelay <= 0)) { TurnPage(Way); RepeatDelay = .4f; }
+		ScrollDirection = Way;
+		return;
+	}
 	const int32 MaxFirst = Songs.Num() - LibrarySize;
 	if (Mode != EMode::Menu || bSettings || bSearching || bDeleting || MaxFirst <= 0)
 	{
@@ -338,7 +350,7 @@ void AJiggaPawn::ScrollLibrary(float Dt)
 		ScrollDirection = 0;
 		return;
 	}
-	const bool bBar = Pointer.X >= 106 && Pointer.X <= 1174 && FMath::Abs(Pointer.Y-BarY) <= 35;
+	const bool bBar = Pointer.X >= 342 && Pointer.X <= 1174 && FMath::Abs(Pointer.Y-BarY) <= 35;
 	const bool bPressed = bTrigger && bBar;
 	if (bPressed) bScrubbing = true;
 	else if (!bHeld[Pointing]) bScrubbing = false;
@@ -419,11 +431,22 @@ void AJiggaPawn::DrawLibrary()
 		C.Marquee(Title, X, 402, 26, bActive || bHover ? Cyan : Snow, 181);
 		C.Target(Title, X, 299, 202, 258, [this, File] { bDeleting = false; Select(File); });
 	}
+	if (Songs.Num() > 1)
+	{
+		// Alone in the middle until there are enough songs to need a scroll bar beside it.
+		const double X = Songs.Num() > LibrarySize ? 216 : 640;
+		const bool bHover = C.Hover(X - 110, BarY - 33, 220, 66);
+		C.Box(X - 110, BarY - 33, 220, 66, bHover ? Snow : Cyan, 33);
+		C.Box(X - 107, BarY - 30, 214, 60, bHover ? Violet : Ink, 30);
+		C.Image(Orbit[TEXT("Songs")], X - 70, BarY, 40, 40);
+		C.Text(TEXT("All songs"), X + 22, BarY, 28, Snow);
+		C.Target(TEXT("All songs"), X, BarY, 220, 66, [this] { OpenBrowser(true); });
+	}
 	if (Songs.Num() > LibrarySize)
 	{
 		const double Fraction = double(FirstSong) / (Songs.Num()-LibrarySize);
 		const double X = BarLeft + Fraction*BarWidth;
-		C.Box(106, BarY-29, 1068, 58, Ink, 29);
+		C.Box(342, BarY-29, 832, 58, Ink, 29);
 		C.Box(BarLeft, BarY-4, BarWidth, 8, Violet, 4);
 		if (Fraction > 0) C.Box(BarLeft, BarY-4, BarWidth*Fraction, 8, Cyan, 4);
 		C.Box(X-19, BarY-19, 38, 38, Cyan, 19);
@@ -729,7 +752,7 @@ void AJiggaPawn::DrawLooks()
 	auto& C = Menu;
 	C.Text(TEXT("WORLD & COLORS"), 640, 173, 42, Snow);
 	const TCHAR* Detail = TEXT("Blocks match the saber that cuts them");
-	if (Dial(640, 400, TEXT("World"), TEXT("WORLD"), World ? TEXT("Pin") : TEXT("More"), 60, true, WorldName(), true, [this] { World = (World + 1) % 4; if (World) Travel(World - 1); SavePrefs(); }))
+	if (Dial(640, 400, TEXT("World"), TEXT("WORLD"), World ? TEXT("Pin") : TEXT("More"), 60, true, WorldName(), true, [this] { World = (World + 1) % (WorldCount + 1); if (World) Travel(World - 1); SavePrefs(); }))
 		Detail = World ? TEXT("Every song is played here") : TEXT("A different world for every song");
 	for (int32 H = 0; H < 2; H++)
 	{

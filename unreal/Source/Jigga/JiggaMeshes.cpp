@@ -173,7 +173,7 @@ FJiggaMesh FJiggaMesh::Floor()
 
 FJiggaMesh FJiggaMesh::Scenery(int32 World)
 {
-	if (World) return World == 1 ? Skyline() : Range();
+	if (World) return World == 1 ? Skyline() : World == 2 ? Range() : World == 3 ? Abyss() : Heavens();
 	FJiggaMesh Mesh;
 	FRandomStream Random(2389);
 	auto Rand = [&]() { return Random.FRand(); };
@@ -242,7 +242,7 @@ FJiggaMesh FJiggaMesh::Scenery(int32 World)
 
 FJiggaMesh FJiggaMesh::Roadside(int32 World)
 {
-	if (World) return World == 1 ? Street() : Valley();
+	if (World) return World == 1 ? Street() : World == 2 ? Valley() : World == 3 ? Reef() : Temple();
 	FJiggaMesh Mesh;
 	FRandomStream Random(77);
 	auto Rand = [&]() { return Random.FRand(); };

@@ -1,11 +1,16 @@
-// Neon City and Aurora: what stands around the player and beside the way.
+// Every world but Nightfall: what stands around the player and beside the way.
 #include "JiggaMeshes.h"
+#include "Algo/Reverse.h"
 
 namespace
 {
 	// What a triangle is made of, kept in its vertex alpha. The scene shaders in make_content.py read it.
 	enum EStuff : uint8 { Light = 0, Sign = 1, Shop = 2, Paving = 3, Offices = 4, Homes = 5, Concrete = 6, Workshops = 7, Plain = 10, Metal = 20,
-		Snow = 3, Needles = 4, Rock = 5, Wood = 6, Ice = 10 };
+		Snow = 3, Needles = 4, Rock = 5, Wood = 6, Ice = 10,
+		// Deep Reef. What sways says how far in its first texture coordinate, and when in its second.
+		Sand = 3, Weed = 4, Bone = 6, Coral = 10, Jelly = 12, Fish = 14, Bubble = 16, Whale = 18,
+		// Sky Temple
+		Marble = 3, Grass = 4, Fluted = 6, Carved = 8, Gold = 10, Cloud = 12, Fall = 14, Leaf = 16, Cloth = 18 };
 	const FVector2D None(0, 0);
 	constexpr double Ground = -1.6, Lot = 3.75, Storey = 2.5;
 
@@ -608,6 +613,629 @@ FJiggaMesh FJiggaMesh::Valley()
 		Window(ToWorld(-X - .75, Base + 1.1, Z + D + .17), FVector(0, 34, 0));
 		Window(ToWorld(-X + .85, Base + 1.1, Z + D + .17), FVector(0, 34, 0));
 		Window(ToWorld(-X + W + .17, Base + 1.1, Z + .1), FVector(40, 0, 0));
+	}
+	return Mesh;
+}
+
+namespace
+{
+	struct FNature : FBuilder
+	{
+		using FBuilder::FBuilder;
+		FVector Sun = FVector(.80, -.15, .60).GetSafeNormal();
+		float Shade = .34f, Bright = .80f;
+
+		/** One corner of a smooth surface, lit by this world's own sun. */
+		void Soft(const FVector& P, const FVector& N, const FVector2D& UV, const FLinearColor& Tint, uint8 Stuff)
+		{
+			const float Side = FMath::Clamp(float(FVector::DotProduct(N, Sun)) * .7f + .3f, 0.f, 1.f);
+			FColor Out = FMath::Lerp(Tint * (Stuff == Light ? 1.f : Shade + .16f * float(N.Z) + Bright * Side), Haze, Far).GetClamped().ToFColor(true);
+			Out.A = uint8(FMath::RoundToInt(Stuff * 255 / 20.));
+			Mesh.Triangles.Add(Mesh.Points.Num());
+			Mesh.Points.Add(P);
+			Mesh.Normals.Add(N);
+			Mesh.UVs.Add(UV);
+			Mesh.Colors.Add(Out);
+		}
+		/** A grid of points, smooth where it bends. Around says that its last column meets the first. */
+		void Skin(int32 Rows, int32 Columns, bool bAround, bool bFlip, const FLinearColor& Tint, uint8 Stuff, TFunctionRef<FVector(int32, int32)> At, TFunctionRef<FVector2D(int32, int32)> UV)
+		{
+			TArray<FVector> Points, Slopes;
+			for (int32 I = 0; I <= Rows; I++) for (int32 J = 0; J <= Columns; J++) Points.Add(At(I, bAround ? J % Columns : J));
+			auto Of = [&](int32 I, int32 J) -> const FVector& { return Points[FMath::Clamp(I, 0, Rows) * (Columns + 1) + (bAround ? (J + Columns) % Columns : FMath::Clamp(J, 0, Columns))]; };
+			for (int32 I = 0; I <= Rows; I++) for (int32 J = 0; J <= Columns; J++)
+			{
+				FVector N = FVector::CrossProduct(Of(I + 1, J) - Of(I - 1, J), Of(I, J + 1) - Of(I, J - 1));
+				// The tip of a dome comes to a point, where the ring next to it knows better.
+				if (N.SizeSquared() < 1e-4) N = FVector::CrossProduct(Of(I + 1, J) - Of(I - 1, J), Of(I ? I - 1 : 1, J + 1) - Of(I ? I - 1 : 1, J - 1));
+				Slopes.Add(N.GetSafeNormal() * (bFlip ? -1 : 1));
+			}
+			for (int32 I = 0; I < Rows; I++) for (int32 J = 0; J < Columns; J++)
+			{
+				auto Put = [&](int32 A, int32 B) { const int32 K = A * (Columns + 1) + B; Soft(Points[K], Slopes[K], UV(A, B), Tint, Stuff); };
+				Put(I, J); Put(I + 1, J); Put(I + 1, J + 1);
+				Put(I, J); Put(I + 1, J + 1); Put(I, J + 1);
+			}
+		}
+		/** A shape turned on a lathe: pairs of radius and height above its foot. */
+		void Turned(const FVector& Foot, const TArray<FVector2D>& Outline, int32 Sides, const FLinearColor& Tint, uint8 Stuff, double Sway = 0, double When = 0)
+		{
+			Skin(Outline.Num() - 1, Sides, true, true, Tint, Stuff, [&](int32 I, int32 J)
+			{
+				const double A = UE_DOUBLE_TWO_PI * J / Sides;
+				return Foot + FVector(FMath::Cos(A) * Outline[I].X, FMath::Sin(A) * Outline[I].X, Outline[I].Y) * 100;
+			}, [&](int32 I, int32 J) { return Sway > 0 ? FVector2D(Sway, When) : FVector2D(double(J) / Sides, Outline[I].Y); });
+		}
+		/** A lumpy ball. */
+		void Lump(const FVector& Middle, const FVector& Radii, int32 Rows, int32 Sides, double Rough, double Fine, const FLinearColor& Tint, uint8 Stuff, const FVector2D& Sway = None)
+		{
+			const FVector Seed(Rand() * 90, Rand() * 90, Rand() * 90);
+			Skin(Rows, Sides, true, true, Tint, Stuff, [&](int32 I, int32 J)
+			{
+				const double A = UE_DOUBLE_TWO_PI * J / Sides, E = UE_DOUBLE_PI * (double(I) / Rows - .5);
+				const FVector Way(FMath::Cos(E) * FMath::Cos(A), FMath::Cos(E) * FMath::Sin(A), FMath::Sin(E));
+				return Middle + Way * Radii * 100 * (1 + Rough * FMath::PerlinNoise3D(Way * Fine + Seed));
+			}, [&](int32, int32) { return Sway; });
+		}
+		/** A tube along a line of points, each with its own thickness. */
+		void Tube(const TArray<FVector>& Line, const TArray<double>& Thick, int32 Sides, const FLinearColor& Tint, uint8 Stuff, double Rough = 0, const FVector2D& Sway = None)
+		{
+			// Carry one frame along the line, so that the tube never twists.
+			TArray<FVector> U, V;
+			for (int32 I = 0; I < Line.Num(); I++)
+			{
+				const FVector Along = (Line[FMath::Min(I + 1, Line.Num() - 1)] - Line[FMath::Max(I - 1, 0)]).GetSafeNormal();
+				FVector A, C;
+				if (I) A = (U.Last() - Along * FVector::DotProduct(U.Last(), Along)).GetSafeNormal(); else Along.FindBestAxisVectors(A, C);
+				U.Add(A); V.Add(FVector::CrossProduct(Along, A));
+			}
+			Skin(Line.Num() - 1, Sides, true, true, Tint, Stuff, [&](int32 I, int32 J)
+			{
+				const double A = UE_DOUBLE_TWO_PI * J / Sides;
+				const FVector Way = U[I] * FMath::Cos(A) + V[I] * FMath::Sin(A);
+				return Line[I] + Way * Thick[I] * 100 * (Rough > 0 ? 1 + Rough * FMath::PerlinNoise3D((Line[I] + Way * 40) * .013) : 1);
+			}, [&](int32 I, int32) { return Sway * FVector2D(double(I) / (Line.Num() - 1), 1); });
+		}
+		/** Hills around the player, taller further out and low ahead. */
+		void Hills(double Near, double Out, double Tall, double Floor, double Fine, double Sharp, double Gap, const FLinearColor& Tint, uint8 Stuff, double Mist)
+		{
+			constexpr int32 Turns = 150, Rings = 10;
+			auto At = [&](int32 I, int32 J)
+			{
+				const double A = UE_DOUBLE_TWO_PI * J / Turns, U = double(I) / Rings, R = Near + Out * U;
+				const FVector P(FMath::Cos(A) * R, FMath::Sin(A) * R, 0);
+				const double Open = FMath::Clamp(FMath::Abs(FMath::FindDeltaAngleRadians(A, 0.)) / .75, Gap, 1.);
+				double High = .5 + .5 * FMath::PerlinNoise3D(P * Fine + FVector(3.3)) + .35 * FMath::PerlinNoise3D(P * Fine * 2.7 + FVector(9.1)) + .16 * FMath::PerlinNoise3D(P * Fine * 6 + FVector(1.7));
+				High = FMath::Pow(FMath::Max(0., High), Sharp);
+				return ToWorld(FMath::Sin(A) * R, Floor + Open * Tall * High * FMath::SmoothStep(0., .45, U), -FMath::Cos(A) * R);
+			};
+			Far = Mist;
+			Skin(Rings, Turns, true, false, Tint, Stuff, At, [&](int32 I, int32) { return FVector2D(0, double(I) / Rings); });
+			Far = 0;
+		}
+
+		// --- Deep Reef ---
+
+		/** Coral that forks as it grows. */
+		void Branch(const FVector& From, const FVector& Way, double Long, double Thick, int32 Forks, const FLinearColor& Tint)
+		{
+			const FVector To = From + Way * Long * 100;
+			const FVector Bend = From + (Way + FVector(Rand(-.2, .2), Rand(-.2, .2), .12)).GetSafeNormal() * Long * 52;
+			if (Forks) Tube({ From, Bend, To + Way * Thick * 30 }, { Thick, Thick * .88, Thick * .74 }, 5, Tint, Coral);
+			else Tube({ From, To, To + Way * Thick * 110 }, { Thick, Thick * .92, 0 }, 4, FMath::Lerp(Tint, FLinearColor::White, .30f), Coral);
+			if (!Forks) return;
+			const double Turn = Rand(0, 6.28);
+			for (int32 I = 0; I < 3; I++)
+			{
+				const double A = Turn + I * 2.09 + Rand(-.4, .4), Lean = Rand(.45, .85);
+				Branch(To, (Way + FVector(FMath::Cos(A), FMath::Sin(A), .25) * Lean).GetSafeNormal(), Long * Rand(.62, .85), Thick * .72, Forks - 1, Tint);
+			}
+		}
+		void Weeds(const FVector& Foot, double Tall, double Wide, const FLinearColor& Tint)
+		{
+			// A stalk with a blade to each side in turn.
+			const double When = Rand(0, 6.28), Turn = Rand(0, 6.28), Lean = Rand(-.12, .12);
+			auto Spine = [&](double U) { return Foot + FVector(Lean * U * Tall * 100 + 9 * FMath::Sin(U * 5 + Turn), 12 * FMath::Sin(U * 4 + Turn * 2), U * Tall * 100); };
+			const int32 Joints = FMath::Max(2, FMath::RoundToInt(Tall * .95));
+			TArray<FVector> Line;
+			TArray<double> Thick;
+			for (int32 I = 0; I <= Joints; I++) { Line.Add(Spine(double(I) / Joints)); Thick.Add(.034 * (1.25 - double(I) / Joints)); }
+			Tube(Line, Thick, 3, Tint * .9f, Weed, 0, FVector2D(Tall, When));
+			const int32 Blades = FMath::RoundToInt(3 + Tall * 2.6);
+			for (int32 I = 1; I <= Blades; I++)
+			{
+				const double U = double(I) / Blades, A = Turn + I * 2.5, Size = Wide * (1.1 - .6 * U);
+				const FVector Root = Spine(U), Out(FMath::Cos(A), FMath::Sin(A), 0), Edge(-Out.Y, Out.X, 0);
+				const FVector Middle = Root + Out * Size * 45 + FVector(0, 0, Size * 40), Tip = Root + Out * Size * 100 + FVector(0, 0, Size * Rand(20, 80));
+				const FVector2D Sway(U * Tall, When), More((U + .05) * Tall, When);
+				const FVector N = FVector::CrossProduct(Middle - Root, Edge).GetSafeNormal();
+				const FLinearColor Leaf_ = Tint * Rand(.8, 1.2);
+				Soft(Root, N, Sway, Leaf_, Weed); Soft(Middle + Edge * Size * 17, N, More, Leaf_, Weed); Soft(Middle - Edge * Size * 17, N, More, Leaf_, Weed);
+				Soft(Tip, N, More, Leaf_ * 1.3f, Weed); Soft(Middle - Edge * Size * 17, N, More, Leaf_, Weed); Soft(Middle + Edge * Size * 17, N, More, Leaf_, Weed);
+			}
+		}
+		void Jellyfish(const FVector& At, double Size, const FLinearColor& Tint)
+		{
+			const double When = Rand(0, 6.28);
+			TArray<FVector2D> Bell;
+			for (int32 I = 0; I <= 6; I++) { const double A = UE_DOUBLE_HALF_PI * I / 6 * 1.12; Bell.Add(FVector2D(Size * FMath::Sin(A) * (I == 6 ? .93 : 1), Size * .86 * FMath::Cos(A))); }
+			Algo::Reverse(Bell);
+			Turned(At, Bell, 14, Tint, Jelly, .30, When);
+			for (int32 I = 0; I < 3; I++)
+			{
+				// Frilled arms hang from the middle, and thin threads from the rim.
+				TArray<FVector> Line; TArray<double> Thick;
+				for (int32 J = 0; J <= 6; J++) { const double U = J / 6., A = I * 2.094 + U * 2.4; Line.Add(At + FVector(FMath::Cos(A) * Size * 24, FMath::Sin(A) * Size * 24, Size * (45 - 190 * U))); Thick.Add(Size * .11 * (1 - U) * (J % 2 ? 1.35 : .8) + .004); }
+				Tube(Line, Thick, 3, Tint * 1.2f, Jelly, 0, FVector2D(1.1, When));
+			}
+			for (int32 I = 0; I < 7; I++)
+			{
+				const double A = I * .8976; TArray<FVector> Line; TArray<double> Thick;
+				for (int32 J = 0; J <= 3; J++) { const double U = J / 3.; Line.Add(At + FVector(FMath::Cos(A) * Size * (93 - 22 * U), FMath::Sin(A) * Size * (93 - 22 * U), Size * (-12 - 250 * U) + 5 * FMath::Sin(I * 2. + J))); Thick.Add(.010 * (1.2 - U)); }
+				Tube(Line, Thick, 3, Tint, Jelly, 0, FVector2D(1.5, When));
+			}
+		}
+		void Swimmer(const FVector& At, double Size, double Heading, const FLinearColor& Tint)
+		{
+			const FVector Ahead(FMath::Cos(Heading), FMath::Sin(Heading), 0), Side(-Ahead.Y, Ahead.X, 0), Up(0, 0, 1);
+			const double When = Rand(0, 6.28);
+			// How far along the body, which bends most at the tail.
+			auto Of = [&](double X, double Y, double Z) { return At + (Ahead * X + Side * Y + Up * Z) * Size * 100; };
+			auto Put = [&](const FVector& A, double Ua, const FVector& B, double Ub, const FVector& C, double Uc, const FLinearColor& Color)
+			{
+				FVector N = FVector::CrossProduct(B - A, C - A).GetSafeNormal();
+				if (FVector::DotProduct(N, A - At) < 0) N = -N;
+				Soft(A, N, FVector2D(Ua, When), Color, Fish); Soft(B, N, FVector2D(Ub, When), Color, Fish); Soft(C, N, FVector2D(Uc, When), Color, Fish);
+			};
+			const FVector Nose = Of(.5, 0, 0), Tail = Of(-.42, 0, 0), Top = Of(.08, 0, .24), Low = Of(.08, 0, -.22);
+			for (const double S : { -1., 1. })
+			{
+				const FVector Flank = Of(.12, .10 * S, 0);
+				Put(Nose, 0, Top, .2, Flank, .2, Tint); Put(Nose, 0, Low, .2, Flank, .2, Tint * 1.5f);
+				Put(Tail, .7, Top, .2, Flank, .2, Tint); Put(Tail, .7, Low, .2, Flank, .2, Tint * 1.5f);
+			}
+			Put(Tail, .7, Of(-.72, 0, .22), 1, Of(-.60, 0, 0), .9, Tint * 1.2f); Put(Tail, .7, Of(-.72, 0, -.22), 1, Of(-.60, 0, 0), .9, Tint * 1.2f);
+			Put(Of(.16, 0, .20), .2, Of(-.14, 0, .36), .4, Of(-.20, 0, .13), .4, Tint * 1.2f);
+		}
+
+		// --- Sky Temple ---
+
+		/** A fluted column on a square foot, with a gilded band and a carved head. */
+		void Column(double X, double Z, double Base, double Tall, double Thick, const FLinearColor& Tint, bool bWhole = true)
+		{
+			const double T = Thick;
+			Box(X - 1.5 * T, X + 1.5 * T, Base, Base + .20, Z - 1.5 * T, Z + 1.5 * T, Tint * 1.2f, Marble);
+			Turned(ToWorld(X, Base + .20, Z), { { 1.44 * T, 0 }, { 1.46 * T, .10 }, { 1.12 * T, .15 }, { 1.20 * T, .21 }, { T, .28 } }, 12, Tint, Marble);
+			const double Up = bWhole ? Tall - .78 : Tall;
+			Turned(ToWorld(X, Base + .48, Z), { { T, 0 }, { .96 * T, Up * .5 }, { .84 * T, Up } }, 16, Tint, Fluted);
+			if (!bWhole) { Lump(ToWorld(X, Base + .46 + Up, Z), FVector(.86 * T, .86 * T, .12), 4, 9, .7, 3, Tint * .8f, Rock); return; }
+			const double H = Base + .48 + Up;
+			Turned(ToWorld(X, H, Z), { { .86 * T, 0 }, { .98 * T, .05 }, { .86 * T, .10 } }, 12, Hex(0xffc85a), Gold);
+			Turned(ToWorld(X, H + .10, Z), { { .86 * T, 0 }, { .96 * T, .09 }, { 1.36 * T, .20 } }, 12, Tint, Marble);
+			Box(X - 1.5 * T, X + 1.5 * T, H + .28, H + .42, Z - 1.5 * T, Z + 1.5 * T, Tint * 1.2f, Marble);
+			// Scrolls at the corners.
+			for (const double S : { -1., 1. }) Rod(ToWorld(X + S * 1.28 * T, H + .20, Z - 1.42 * T), ToWorld(X + S * 1.28 * T, H + .20, Z + 1.42 * T), .10, .10, 8, Tint * 1.1f, Marble);
+		}
+		/** A carved band along the way (or across it), as one of the four in Temple.png. */
+		void Band(double X0, double X1, double Y0, double Y1, double Z0, double Z1, int32 Which, const FLinearColor& Tint)
+		{
+			Box(X0, X1, Y0, Y1, Z0, Z1, Tint, Marble);
+			const FVector In = ToWorld((X0 + X1) / 2, (Y0 + Y1) / 2, (Z0 + Z1) / 2);
+			const double V = Which * .25, Rate = .25 / (Y1 - Y0), Along = (Z1 - Z0) * Rate, Across = (X1 - X0) * Rate;
+			for (const double X : { X0 - .012, X1 + .012 }) Panel(ToWorld(X, Y0, Z1), ToWorld(X, Y0, Z0), ToWorld(X, Y1, Z0), ToWorld(X, Y1, Z1), In, Tint, Carved, FVector2D(0, V + .248), FVector2D(Along, V + .002));
+			Panel(ToWorld(X0, Y0, Z1 + .012), ToWorld(X1, Y0, Z1 + .012), ToWorld(X1, Y1, Z1 + .012), ToWorld(X0, Y1, Z1 + .012), In, Tint, Carved, FVector2D(0, V + .248), FVector2D(Across, V + .002));
+		}
+		void Blossom(const FVector& Foot, double Tall, const FLinearColor& Tint, bool bNear = false)
+		{
+			const double Turn = Rand(0, 6.28);
+			const FVector Fork = Foot + FVector(Rand(-14, 14), Rand(-14, 14), Tall * 44);
+			Tube({ Foot, FMath::Lerp(Foot, Fork, .5) + FVector(7, -5, 0) * Tall, Fork }, { .065 * Tall, .042 * Tall, .036 * Tall }, bNear ? 6 : 4, Hex(0x6a4a48), Rock);
+			for (int32 I = 0; I < 5; I++)
+			{
+				const double A = Turn + I * 1.2566, Out = I == 4 ? 0 : Tall * 25;
+				const FVector To = Fork + FVector(FMath::Cos(A) * Out, FMath::Sin(A) * Out, Tall * Rand(16, 32) + (I == 4 ? Tall * 18 : 0));
+				if (bNear) Tube({ Fork, To }, { .026 * Tall, .012 * Tall }, 4, Hex(0x6a4a48), Rock);
+				if (!bNear) Lump(To, FVector(.26, .26, .18) * Tall * Rand(.85, 1.15), 4, 7, .30, 2.6, Tint * Rand(.86, 1.14), Leaf, FVector2D(.2, A));
+				else for (int32 J = 0; J < 2; J++)
+				{
+					const double C = A + J * 2.6;
+					Lump(To + FVector(FMath::Cos(C) * 11, FMath::Sin(C) * 11, J * 5.5) * Tall, FVector(.21, .21, .15) * Tall * Rand(.85, 1.15), 5, 8, .22, 3, Tint * Rand(.86, 1.14) * (.82f + .14f * J), Leaf, FVector2D(.2, A));
+				}
+			}
+		}
+		/** An island in the air: turf on top, and rock that tapers below it. */
+		void Island(const FVector& Top, double Wide, double Deep, double Mist)
+		{
+			Far = Mist;
+			const FVector Seed(Rand() * 50, Rand() * 50, 0);
+			auto Edge = [&](double A) { return Wide * (1 + .34 * FMath::PerlinNoise3D(FVector(FMath::Cos(A), FMath::Sin(A), 0) * 1.7 + Seed)); };
+			constexpr int32 Sides = 16;
+			auto Under = [&](int32 I, int32 J)
+			{
+				const double A = UE_DOUBLE_TWO_PI * J / Sides, U = I / 5.;
+				const double Rough = 1 + .5 * FMath::PerlinNoise3D(FVector(FMath::Cos(A) * 2.6, FMath::Sin(A) * 2.6, U * 5) + Seed);
+				const double R = Edge(A) * FMath::Pow(1 - U, .72) * (I ? Rough : 1);
+				return Top + FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, -Deep * U * (.8 + .4 * Rough)) * 100;
+			};
+			Skin(5, Sides, true, false, Hex(0xb89a92), Rock, Under, [](int32, int32) { return None; });
+			auto Turf = [&](int32 I, int32 J)
+			{
+				const double A = UE_DOUBLE_TWO_PI * J / Sides, U = I / 3.;
+				const double R = Edge(A) * U * (I == 3 ? 1.03 : 1);
+				return Top + FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, I == 3 ? -.10 : .16 * Wide * (1 - U * U) + .10 * FMath::PerlinNoise3D(FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, 5))) * 100;
+			};
+			Skin(3, Sides, true, false, Hex(0x7fae52), Grass, Turf, [](int32, int32) { return None; });
+			Far = 0;
+		}
+		void Waterfall(const FVector& Lip, const FVector& Out, double Wide, double Drop)
+		{
+			const FVector Side(-Out.Y, Out.X, 0);
+			Skin(8, 2, false, false, Hex(0xd8f0ff), Fall, [&](int32 I, int32 J)
+			{
+				const double U = I / 8.;
+				return Lip + Out * (6 + 55 * FMath::Sqrt(U)) + Side * (J / 2. - .5) * Wide * (100 + 45 * U) + FVector(0, 0, 4 - Drop * 100 * U * U);
+			}, [&](int32 I, int32 J) { return FVector2D(J / 2., I / 8.); });
+		}
+		void Puff(const FVector& At, double Size, double Mist)
+		{
+			Far = Mist;
+			for (int32 I = 0; I < 4; I++)
+			{
+				const double U = I / 3. - .5, R = Size * (.62 - .75 * U * U) * Rand(.85, 1.1);
+				Lump(At + FVector(Rand(-.25, .25) * Size, U * 2.1 * Size, Rand(0, .18) * Size) * 100, FVector(R, R * 1.15, R * .68), 6, 9, .34, 1.9, Hex(0xffe9dc), Cloud);
+			}
+			Far = 0;
+		}
+	};
+	const uint32 Corals[] = { 0xff5a5f, 0xffa038, 0xe04fb8, 0xff7f96, 0xf2cf5a, 0x9a62f0 };
+}
+
+FJiggaMesh FJiggaMesh::Abyss()
+{
+	FJiggaMesh Mesh;
+	FNature B(Mesh, 2389, 0x5fd0e0, 0x0b4a72);
+	B.Hills(24, 46, 17, -2.4, .055, 1.9, .22, Hex(0x4f7fa0), Rock, .42);
+	// Spires of rock stand in front of them.
+	for (int32 I = 0; I < 22; I++)
+	{
+		const double A = (I + B.Rand(.2, .8)) / 22 * UE_DOUBLE_TWO_PI, R = B.Rand(26, 40), X = FMath::Sin(A) * R, Z = -FMath::Cos(A) * R;
+		if (FMath::Abs(X) < 11) continue;
+		const double Tall = B.Rand(5, 13), W = B.Rand(1.6, 3.2);
+		TArray<FVector> Line; TArray<double> Thick;
+		for (int32 J = 0; J <= 7; J++) { const double U = J / 7.; Line.Add(ToWorld(X + 1.4 * FMath::Sin(U * 3 + I), -2.6 + Tall * U, Z + FMath::Cos(U * 2.4 + I))); Thick.Add(W * (1.15 - .85 * U) * (1 + .22 * FMath::Sin(U * 11 + I))); }
+		Thick.Last() *= .3;
+		B.Far = float(.20 + .25 * (R - 26) / 14);
+		B.Tube(Line, Thick, 11, Hex(0x5f86a0), Rock, .75);
+	}
+	// A whale passes overhead, far off.
+	{
+		B.Far = .12f;
+		const FVector At = ToWorld(-13, 12.5, -31), Ahead = FVector(.35, .92, .10).GetSafeNormal(), Side = FVector::CrossProduct(FVector::UpVector, Ahead).GetSafeNormal(), Up = FVector::CrossProduct(Ahead, Side);
+		const double Girth[] = { .05, .62, 1.08, 1.34, 1.42, 1.34, 1.10, .80, .52, .32, .20, .13 };
+		auto Spot = [&](double X, double Y, double Z) { return At + (Ahead * X + Side * Y + Up * Z) * 125; };
+		B.Skin(11, 18, true, false, Hex(0x5f8fb8), Whale, [&](int32 I, int32 J)
+		{
+			const double A = UE_DOUBLE_TWO_PI * J / 18, R = Girth[I];
+			return Spot(5.2 - I * 1.02, FMath::Cos(A) * R, FMath::Sin(A) * R * (FMath::Sin(A) < 0 ? 1.12 : .86) + (I > 7 ? .06 * FMath::Square(I - 7) : 0));
+		}, [&](int32 I, int32 J) { return FVector2D(FMath::Square(FMath::Max(0., (I - 4) / 7.)), FMath::Sin(UE_DOUBLE_TWO_PI * J / 18)); });
+		for (const double S : { -1., 1. })
+		{
+			B.Skin(4, 3, false, S > 0, Hex(0x5f8fb8), Whale, [&](int32 I, int32 J) { const double U = I / 4.; return Spot(2.2 - 1.7 * U - .9 * (1 - .75 * U) * J / 3., S * (1.1 + 2.5 * U), -.55 - .8 * U); }, [](int32, int32) { return FVector2D(.02, .2); });
+			B.Skin(4, 3, false, S > 0, Hex(0x5f8fb8), Whale, [&](int32 I, int32 J) { const double U = I / 4.; return Spot(-5.7 - .9 * U - .95 * (1 - .7 * U) * J / 3., S * 1.9 * U, .98 + .15 * U); }, [](int32, int32) { return FVector2D(1.15, .2); });
+		}
+		B.Far = 0;
+	}
+	return Mesh;
+}
+
+FJiggaMesh FJiggaMesh::Reef()
+{
+	FJiggaMesh Mesh;
+	FNature B(Mesh, 77, 0x5fd0e0, 0x0b4a72);
+	const FLinearColor Dune = Hex(0xd9c79a), Stone = Hex(0x7f95a0);
+	auto Bank = [](double S, double X, double Z)
+	{
+		const double W = UE_DOUBLE_TWO_PI / Stretch, In = FMath::Clamp((X - 2.4 - .3 * FMath::Sin(3 * W * Z + S)) / 5.5, 0., 1.);
+		return Ground - .10 + FMath::SmoothStep(0., 1., In) * (.95 + .34 * FMath::Sin(2 * W * Z + S * 2.1 + X * .4) + .20 * FMath::Sin(5 * W * Z + X * .9)) + .05 * FMath::Max(0., X - 7);
+	};
+	const double Rows[] = { 2.2, 2.7, 3.2, 3.8, 4.6, 5.6, 7, 9, 12, 17, 24, 32 };
+	for (const double S : { -1., 1. })
+		B.Skin(32, UE_ARRAY_COUNT(Rows) - 1, false, S < 0, Dune, Sand, [&](int32 I, int32 J) { const double Z = -Stretch * I / 32; return ToWorld(S * Rows[J], Bank(S, Rows[J], Z), Z); }, [](int32, int32) { return None; });
+
+	auto Foot = [&](double S, double X, double Z) { return ToWorld(S * X, Bank(S, X, Z) - .06, Z); };
+	int32 Next = 0;
+	auto Hue = [&] { return Hex(Corals[Next++ % UE_ARRAY_COUNT(Corals)]); };
+	for (const double S : { -1., 1. })
+		for (int32 I = 0; I < 6; I++)
+		{
+			// A garden every five metres: boulders with corals of several kinds on and around them.
+			const double Z = -2.5 - 5 * I + (S > 0 ? 1.2 : -.6), X = 4.3 + B.Rand(0, .7);
+			B.Lump(Foot(S, X + .5, Z) + FVector(0, 0, 22), FVector(1.05, .90, .62) * B.Rand(.8, 1.15), 7, 11, .8, 1.7, Stone, Rock);
+			if (I % 2) B.Lump(Foot(S, X + 1.6, Z - 1.2) + FVector(0, 0, 45), FVector(1.2, 1.1, 1.25) * B.Rand(.85, 1.1), 7, 11, .8, 1.6, Stone * .9f, Rock);
+			const FVector Crown = Foot(S, X + .4, Z) + FVector(0, 0, 66);
+			switch ((I + (S > 0 ? 2 : 0)) % 4)
+			{
+			case 0: B.Branch(Crown, FVector(0, S * .1, 1), .42, .062, 3, Hue()); break;
+			case 1:
+				// Plates that grow out like shelves.
+				for (int32 J = 0; J < 3; J++)
+				{
+					const double R = .84 - .19 * J;
+					const FLinearColor Tint = Hex(J % 2 ? 0x9a62f0 : 0xc47af0);
+					B.Turned(Crown + FVector(18 * FMath::Sin(J * 2.), 16 * FMath::Cos(J * 2.), J * 30 - 6), { { .08, -.24 }, { .14, -.05 }, { R * .72, .03 }, { R, .11 }, { R * .94, .15 }, { 0, .03 } }, 14, Tint, Coral);
+				}
+				break;
+			case 2:
+			{
+				// Sponges: a stand of open pipes.
+				const FLinearColor Tint = Hue();
+				for (int32 J = 0; J < 6; J++)
+				{
+					const double A = J * 2.4, Out = J ? 24 + 4. * J : 0, H = B.Rand(.55, 1.35) * (J ? .85 : 1.25), R = B.Rand(.10, .16);
+					B.Turned(Crown + FVector(FMath::Cos(A) * Out, FMath::Sin(A) * Out, -30), { { R * .62, 0 }, { R * .92, H * .5 }, { R * 1.28, H }, { R * .95, H + .03 }, { R * .6, H * .72 } }, 9, Tint * B.Rand(.85, 1.15), Coral);
+				}
+				break;
+			}
+			default:
+				B.Lump(Crown - FVector(0, 0, 12), FVector(.56, .56, .46), 7, 13, .22, 3, Hue(), Coral);
+				B.Lump(Crown + FVector(50, S * 30, -26), FVector(.34, .34, .30), 5, 9, .22, 3, Hue(), Coral);
+			}
+			// Smaller ones close to the way.
+			B.Branch(Foot(S, 3.35 + B.Rand(0, .4), Z - 1.7), FVector(0, 0, 1), .23, .036, 2, Hue());
+			B.Lump(Foot(S, 3.5, Z + 1.5) + FVector(0, 0, 8), FVector(.27, .25, .22), 5, 9, .3, 3, Hue(), Coral);
+			// A sea fan: ribs in one plane, across the current.
+			if (I % 2 == 0)
+			{
+				const FVector Root = Foot(S, 5.6, Z - 2.1);
+				const FLinearColor Tint = Hue();
+				for (int32 J = -3; J <= 3; J++)
+				{
+					const double A = J * .27, Long = 1.75 * (1 - .035 * J * J);
+					TArray<FVector> Line; TArray<double> Thick;
+					for (int32 K = 0; K <= 4; K++) { const double U = K / 4.; Line.Add(Root + FVector(6 * FMath::Sin(U * 3 + J), FMath::Sin(A * (.35 + .65 * U)) * Long * U * 100, FMath::Cos(A) * Long * U * 100)); Thick.Add(.034 * (1.15 - U)); }
+					B.Tube(Line, Thick, 3, Tint, Coral);
+					if (J < 3) for (int32 K = 1; K <= 5; K++)
+					{
+						const double U = K / 5.2, C = (J + 1) * .27, Reach = 1.75 * (1 - .035 * (J + 1) * (J + 1));
+						const FVector From = Root + FVector(6 * FMath::Sin(U * 3 + J), FMath::Sin(A * (.35 + .65 * U)) * Long * U * 100, FMath::Cos(A) * Long * U * 100), To = Root + FVector(6 * FMath::Sin(U * 3 + J + 1), FMath::Sin(C * (.35 + .65 * U)) * Reach * U * 100, FMath::Cos(C) * Reach * U * 100 + 6);
+						B.Tube({ From, To }, { .013, .013 }, 3, Tint * 1.1f, Coral);
+					}
+				}
+			}
+			// Kelp behind, taller than the player can see at once.
+			for (int32 J = 0; J < 3; J++) { const double Kx = 6.6 + B.Rand(0, 5), Kz = Z + B.Rand(-2.4, 2.4); B.Weeds(Foot(S, Kx, Kz), B.Rand(4.5, 8.5), B.Rand(.75, 1.05), Hex(J % 2 ? 0x6fae3e : 0xa0a83c)); }
+			for (int32 J = 0; J < 5; J++) B.Weeds(Foot(S, 3. + B.Rand(0, 1.6), Z + B.Rand(-2.4, 2.4)), B.Rand(.5, 1.1), .36, Hex(0x4fb070));
+		}
+
+	// The ribs of a whale that came down long ago make a passage over the way.
+	for (int32 I = 0; I < 6; I++)
+		for (const double S : { -1., 1. })
+		{
+			const double Z = -4 - 1.35 * I, Size = 1 - .045 * FMath::Square(I - 2.);
+			TArray<FVector> Line; TArray<double> Thick;
+			for (int32 J = 0; J <= 10; J++)
+			{
+				const double U = J / 10., A = -.30 + 1.72 * U;
+				Line.Add(ToWorld(S * 4.35 * Size * FMath::Cos(A) * (1 + .05 * FMath::Sin(I * 3.)), Ground - .1 + 5.5 * Size * FMath::Max(-.05, FMath::Sin(A) + .06), Z + .5 * U));
+				Thick.Add((.17 - .11 * U) * (1 + .12 * FMath::Sin(J * 2.1 + I)));
+			}
+			B.Tube(Line, Thick, 7, Hex(0xf2e8d0), Bone, .16);
+		}
+	// The backbone along the top, one joint after another.
+	for (int32 I = 0; I < 9; I++)
+	{
+		const FVector At = ToWorld(0, Ground + 5.72 - .035 * FMath::Square(I - 3.5), -3.3 - .98 * I);
+		B.Lump(At, FVector(.40, .25, .23), 5, 8, .3, 2.4, Hex(0xf2e8d0), Bone);
+		B.Rod(At, At + FVector(-14, 0, 62), .10, .03, 6, Hex(0xd8ccb0), Bone);
+		for (const double S : { -1., 1. }) B.Rod(At, At + FVector(0, S * 55, 12), .09, .03, 6, Hex(0xd8ccb0), Bone);
+	}
+
+	// An arch of rock with coral on its back.
+	{
+		TArray<FVector> Line; TArray<double> Thick;
+		for (int32 I = 0; I <= 26; I++)
+		{
+			const double T = I / 26., A = UE_DOUBLE_PI * T;
+			Line.Add(ToWorld(-FMath::Cos(A) * (6.3 + .4 * FMath::Sin(T * 9)), Ground - .8 + FMath::Sin(A) * (7.9 + .5 * FMath::Sin(T * 7)), -22 + .8 * FMath::Sin(T * 5)));
+			Thick.Add(.66 + 1.05 * FMath::Pow(1 - FMath::Sin(A), 1.6));
+		}
+		B.Tube(Line, Thick, 14, Stone, Rock, .85);
+		for (int32 I = 5; I < 22; I++)
+		{
+			const FVector At = Line[I] + FVector(B.Rand(-40, 10), 0, Thick[I] * 78);
+			if (I % 3 == 0) B.Branch(At, FVector(-.3, 0, 1).GetSafeNormal(), .30, .045, 2, Hue());
+			else B.Lump(At, FVector(.30, .34, .24) * B.Rand(.7, 1.2), 5, 8, .4, 3, Hue(), Coral);
+			// Weed trails from below.
+			if (I % 2) { TArray<FVector> Hang; TArray<double> Thin; const double Long = B.Rand(50, 170); for (int32 J = 0; J <= 4; J++) { Hang.Add(Line[I] - FVector(20, 5 * FMath::Sin(J * 1.7), Thick[I] * 70 + Long * J / 4)); Thin.Add(.03 * (1.1 - J / 4.)); } B.Tube(Hang, Thin, 3, Hex(0x5f9a3a), Weed, 0, FVector2D(1.2, I)); }
+		}
+	}
+
+	const FVector Drift[] = { ToWorld(-3.9, 2.9, -2.5), ToWorld(4.6, 3.7, -12.5), ToWorld(-5.4, 4.3, -16), ToWorld(3.5, 2.5, -26.5), ToWorld(-7.5, 2.2, -27), ToWorld(8, 5.4, -6) };
+	const uint32 Glow[] = { 0xff8ad8, 0x7ad8ff, 0xb48aff, 0xff9a8a, 0x8affd8, 0xffa8e8 };
+	for (int32 I = 0; I < 5; I++) B.Jellyfish(Drift[I], B.Rand(.42, .72), Hex(Glow[I]));
+
+	// Schools of fish that all head the same way.
+	for (int32 K = 0; K < 5; K++)
+	{
+		const double S = K % 2 ? 1 : -1, Heading = K % 2 ? 2.6 : .5;
+		const FVector Middle = ToWorld(S * B.Rand(3.6, 7), B.Rand(1, 3.8), -3 - 6 * K);
+		const FLinearColor Tint = Hex(K % 3 == 0 ? 0xffc83a : K % 3 == 1 ? 0x5ac8ff : 0xff7a4a);
+		for (int32 I = 0; I < 15; I++) B.Swimmer(Middle + FVector(B.Rand(-130, 130), B.Rand(-75, 75), B.Rand(-55, 55)), B.Rand(.20, .32), Heading + B.Rand(-.2, .2), Tint * B.Rand(.85, 1.15));
+	}
+	// Bubbles rise in strings.
+	for (int32 K = 0; K < 8; K++)
+	{
+		const FVector Vent = Foot(K % 2 ? 1 : -1, B.Rand(3, 6), -1.8 - 3.7 * K);
+		for (int32 I = 0; I < 6; I++) B.Lump(Vent + FVector(8 * FMath::Sin(I * 1.3), 8 * FMath::Cos(I * 1.7), 40 + I * B.Rand(38, 80)), FVector(B.Rand(.022, .06)), 3, 6, 0, 1, Hex(0xbff4ff), Bubble, FVector2D(.3, I));
+	}
+	return Mesh;
+}
+
+FJiggaMesh FJiggaMesh::Heavens()
+{
+	FJiggaMesh Mesh;
+	FNature B(Mesh, 2389, 0xffc890, 0xe8b0a8);
+	// Islands all around, the nearer ones with a temple or trees.
+	for (int32 I = 0; I < 17; I++)
+	{
+		const double A = (I + B.Rand(.25, .75)) / 17 * UE_DOUBLE_TWO_PI, R = B.Rand(36, 62), X = FMath::Sin(A) * R, Z = -FMath::Cos(A) * R;
+		if (FMath::Abs(X) < 12 && Z < 0) continue;
+		const double Y = B.Rand(-3, 11), W = B.Rand(3, 6.5), Mist = .28 + .40 * (R - 36) / 26;
+		const FVector Top = ToWorld(X, Y, Z);
+		B.Island(Top, W, W * B.Rand(1, 1.6), Mist);
+		B.Far = float(Mist);
+		if (I % 3 == 0)
+		{
+			// A round temple with a golden dome.
+			const double High = Y + .16 * W, T = W * .36;
+			B.Turned(ToWorld(X, High - .3, Z), { { T * 1.5, 0 }, { T * 1.5, .5 }, { T * 1.32, .5 }, { T * 1.32, .8 }, { 0, .8 } }, 18, Hex(0xf4e4d8), Marble);
+			for (int32 J = 0; J < 9; J++) { const double C = J * .698; B.Rod(ToWorld(X + FMath::Cos(C) * T, High + .5, Z + FMath::Sin(C) * T), ToWorld(X + FMath::Cos(C) * T, High + .5 + T * 1.5, Z + FMath::Sin(C) * T), .13 * T, .11 * T, 8, Hex(0xf4e4d8), Marble); }
+			B.Turned(ToWorld(X, High + .5 + T * 1.5, Z), { { T * 1.2, 0 }, { T * 1.2, T * .22 }, { T * 1.0, T * .24 } }, 18, Hex(0xf4e4d8), Marble);
+			B.Turned(ToWorld(X, High + .5 + T * 1.74, Z), { { T, 0 }, { T * .93, T * .36 }, { T * .70, T * .68 }, { T * .38, T * .90 }, { T * .08, T * .98 }, { T * .05, T * 1.3 }, { 0, T * 1.35 } }, 18, Hex(0xffc85a), Gold);
+		}
+		else for (int32 J = 0; J < 3; J++) B.Blossom(Top + FVector(B.Rand(-.5, .5) * W, B.Rand(-.5, .5) * W, .10 * W) * 100, B.Rand(1.8, 3), Hex(J % 2 ? 0xff9fc0 : 0xffc2d4));
+		if (I % 2) { const FVector Out(-Top.GetSafeNormal2D()); B.Waterfall(Top + Out * W * 92, Out, W * .24, W * 2.4); }
+	}
+	B.Far = 0;
+	for (int32 I = 0; I < 20; I++)
+	{
+		const double A = (I + B.Rand()) / 20 * UE_DOUBLE_TWO_PI, R = B.Rand(34, 66);
+		B.Puff(ToWorld(FMath::Sin(A) * R, B.Rand(-4, -1.2), -FMath::Cos(A) * R), B.Rand(3, 6.5), .10 + .35 * (R - 34) / 32);
+	}
+	return Mesh;
+}
+
+FJiggaMesh FJiggaMesh::Temple()
+{
+	FJiggaMesh Mesh;
+	FNature B(Mesh, 77, 0xffc890, 0xe8b0a8);
+	B.Shade = .66f; B.Bright = .46f; // Light also bounces off the clouds and the paving.
+	const FLinearColor White = Hex(0xf0dfd4), Pale = Hex(0xe2ccc4);
+	for (const double S : { -1., 1. })
+	{
+		auto Block = [&](double X0, double X1, double Y0, double Y1, double Z0, double Z1, const FLinearColor& Tint, uint8 Stuff) { B.Box(FMath::Min(S * X0, S * X1), FMath::Max(S * X0, S * X1), Y0, Y1, Z0, Z1, Tint, Stuff); };
+		auto Strip = [&](double X0, double X1, double Y0, double Y1, double Z0, double Z1, int32 Which, const FLinearColor& Tint) { B.Band(FMath::Min(S * X0, S * X1), FMath::Max(S * X0, S * X1), Y0, Y1, Z0, Z1, Which, Tint); };
+		for (int32 I = 0; I < 6; I++)
+		{
+			const double Z1 = -5 * I, Z0 = Z1 - 5;
+			// Two steps up from the way, then the edge of the terrace, which is thick and carved outside.
+			Block(3.0, 5.4, Ground - .1, Ground + .14, Z0, Z1, Pale, Marble);
+			Block(3.3, 5.4, Ground + .14, Ground + .28, Z0, Z1, White, Marble);
+			Strip(5.2, 5.5, Ground - 1.1, Ground + .28, Z0, Z1, 3, Pale * .9f);
+		}
+		// Columns carry a beam with a meander, then a ledge with small blocks below it. One stretch of it has fallen.
+		const double Base = Ground + .28, Tall = 4.6, Over = Base + .28 + Tall + .12;
+		for (int32 I = 0; I < 8; I++)
+		{
+			const double Z = -1.9 - 3.75 * I;
+			const bool bFallen = S < 0 ? I == 5 : I == 2;
+			B.Column(S * 4.45, Z, Base, bFallen ? 1.9 : Tall, .30, White * B.Rand(.93, 1.05), !bFallen);
+			if (bFallen)
+			{
+				// Its drums lie beside it, with grass between them.
+				for (int32 J = 0; J < 2; J++) B.Rod(ToWorld(S * 3.75, Base + .27, Z - .7 - J * .95), ToWorld(S * 3.95, Base + .27, Z - 1.35 - J * .95), .27, .26, 16, White * .9f, Marble);
+				for (int32 J = 0; J < 4; J++) B.Lump(ToWorld(S * B.Rand(3.6, 5), Base + .03, Z + B.Rand(-1.6, .8)), FVector(.22, .22, .10), 4, 9, .6, 3, Hex(0x7fae52), Grass);
+			}
+			else
+			{
+				// A garland between this column and the next.
+				const bool bNext = I < 7 && !(S < 0 ? I + 1 == 5 : I + 1 == 2);
+				if (bNext)
+				{
+					auto Hang = [&](double U) { return ToWorld(S * 4.08, Over - .42 - .62 * (1 - FMath::Square(2 * U - 1)), Z - 3.75 * U); };
+					TArray<FVector> Line; TArray<double> Thick;
+					for (int32 J = 0; J <= 10; J++) { Line.Add(Hang(J / 10.)); Thick.Add(J % 2 ? .13 : .085); }
+					B.Tube(Line, Thick, 6, Hex(0x6fa04a), Leaf, .5, FVector2D(.1, 1));
+					for (int32 J = 0; J < 4; J++) B.Lump(Hang((J + .5) / 4) + FVector(0, -S * 5, 2), FVector(.15, .13, .13), 3, 6, .2, 3, Hex(J % 2 ? 0xffd0dc : 0xff8fb8), Leaf, FVector2D(.1, J));
+				}
+			}
+		}
+		const double Gap0 = S < 0 ? -22.4 : -11.2, Gap1 = Gap0 + 4.9;
+		const double Runs[2][2] = { { Gap1, 0 }, { -30, Gap0 } };
+		for (const auto& Run : Runs)
+		{
+			Strip(4.12, 4.78, Over, Over + .42, Run[0], Run[1], 0, White);
+			Strip(4.16, 4.74, Over + .42, Over + .84, Run[0], Run[1], 2, White);
+			Block(4.02, 4.88, Over + .39, Over + .45, Run[0], Run[1], Hex(0xffc85a), Gold);
+			Block(3.86, 5.04, Over + .98, Over + 1.14, Run[0], Run[1], White, Marble);
+			for (double Z = Run[1] - .2; Z > Run[0] + .1; Z -= .5) Block(3.94, 4.96, Over + .84, Over + .98, Z - .11, Z + .11, White, Marble);
+		}
+		// Bowls of fire on stands of gold, and trees in urns between them.
+		for (int32 I = 0; I < 4; I++)
+		{
+			const double Z = -3.78 - 7.5 * I - (S > 0 ? 3.75 : 0);
+			const FVector At = ToWorld(S * 3.62, Base, Z);
+			B.Turned(At, { { .23, 0 }, { .23, .06 }, { .08, .13 }, { .055, .52 }, { .08, .62 }, { .055, .76 }, { .30, 1.04 }, { .36, 1.18 }, { 0, 1.10 } }, 12, Hex(0xffc85a), Gold);
+			for (int32 J = 0; J < 4; J++)
+			{
+				const double A = J * 2.094, Out = J ? 13 : 0, H = J ? B.Rand(.28, .42) : .62;
+				B.Turned(At + FVector(FMath::Cos(A) * Out, FMath::Sin(A) * Out, 108), { { .03, 0 }, { .085, H * .16 }, { .095, H * .32 }, { .055, H * .62 }, { 0, H } }, 7, Hex(J % 2 ? 0xffa040 : 0xffd878), Light, .5, J * 1.3);
+			}
+			const double Tz = Z - 3.75 * .5 - 1.9;
+			const FVector Urn = ToWorld(S * 3.68, Base, Tz);
+			B.Turned(Urn, { { .16, 0 }, { .16, .05 }, { .08, .11 }, { .25, .34 }, { .27, .48 }, { .21, .58 }, { .28, .65 }, { 0, .60 } }, 12, White, Marble);
+			B.Turned(Urn, { { .255, .335 }, { .287, .42 }, { .275, .475 } }, 12, Hex(0xffc85a), Gold);
+			if (I % 2) for (int32 J = 0; J < 5; J++) B.Lump(Urn + FVector(0, 0, 70 + 17 * J), FVector(.21, .21, .15) * (1.15 - .19 * J), 5, 8, .3, 3, Hex(0x5f9048), Leaf);
+			else B.Blossom(Urn + FVector(0, 0, 55), 1.25, Hex(0xffa8c6), true);
+		}
+
+		// Islands float past, with trees and falling water.
+		for (int32 I = 0; I < 4; I++)
+		{
+			const double X = (I % 2 ? 11 : 17) + B.Rand(-1, 1.5), Y = (I % 2 ? -1.6 : 2.6) + B.Rand(-1, 1.2), Z = -3.75 - 7.5 * I, W = B.Rand(1.9, 3);
+			const FVector Top = ToWorld(S * X, Y, Z);
+			B.Island(Top, W, W * B.Rand(1.2, 1.7), .10);
+			B.Far = .08f;
+			for (int32 J = 0; J < 2; J++) B.Blossom(Top + FVector(B.Rand(-.5, .5) * W, B.Rand(-.5, .5) * W, .11 * W) * 100, B.Rand(1.5, 2.6), Hex(J == 1 ? 0xff9fc0 : 0xffc2d4));
+			if (I % 2 == 0) B.Column(S * X, Z + .4 * W, Y + .1 * W, B.Rand(1.6, 2.6), .20, White, false);
+			else B.Waterfall(Top + FVector(-.3, -S, 0).GetSafeNormal() * W * 90, FVector(-.3, -S, 0).GetSafeNormal(), .8, 7);
+			B.Far = 0;
+		}
+		for (int32 I = 0; I < 4; I++) B.Puff(ToWorld(S * B.Rand(8.5, 22), B.Rand(-2.5, -1.3), -3 - 7.5 * I), B.Rand(1.5, 3), .05);
+	}
+
+	// Two gates over the way, each with a gilded crown and long banners.
+	for (int32 K = 0; K < 2; K++)
+	{
+		const double Z = -7.5 - 15 * K, High = Ground + 7.1 + .5 * K;
+		for (const double S : { -1., 1. })
+		{
+			B.Box(S * 5.05 - .62, S * 5.05 + .62, Ground - .8, High - 1.6, Z - .55, Z + .55, White, Marble);
+			B.Band(S * 5.05 - .72, S * 5.05 + .72, High - 1.75, High - 1.35, Z - .65, Z + .65, 1, White);
+			B.Box(S * 5.05 - .72, S * 5.05 + .72, Ground + .2, Ground + .62, Z - .65, Z + .65, White, Marble);
+			// A banner that moves in the wind.
+			const double X = S * 5.05, Top = High - 1.95;
+			const FLinearColor Dye = Hex(K ? 0x2f6fc8 : 0xc83a5a);
+			B.Skin(10, 4, false, false, Dye, Cloth, [&](int32 I, int32 J) { const double U = I / 10.; return ToWorld(X + (J / 4. - .5) * .74, Top - 2.7 * U - (I == 10 ? .30 * (1 - FMath::Abs(J / 2. - 1)) : 0), Z + .72 + .05 * FMath::Sin(U * 6 + J)); }, [&](int32 I, int32 J) { return FVector2D(I / 10., J / 4.); });
+			B.Rod(ToWorld(X - .48, Top + .03, Z + .72), ToWorld(X + .48, Top + .03, Z + .72), .035, .035, 8, Hex(0xffc85a), Gold);
+		}
+		// The arch between them, of wedge-shaped stones, each a little apart from the next.
+		constexpr int32 Stones = 17;
+		for (int32 I = 0; I < Stones; I++)
+		{
+			auto Of = [&](double T, double R) { const double A = UE_DOUBLE_PI * T; return FVector2D(-FMath::Cos(A) * (4.42 + R), High - 1.4 + FMath::Sin(A) * (2.1 + R)); };
+			const double T0 = (I + .03) / Stones, T1 = (I + .97) / Stones, Deep = I == Stones / 2 ? .66 : .54, Out = I == Stones / 2 ? .95 : .72;
+			const FVector2D A = Of(T0, 0), C = Of(T1, 0), D = Of(T1, Out), E = Of(T0, Out), M = (A + C + D + E) / 4;
+			const FVector In = ToWorld(M.X, M.Y, Z);
+			const FLinearColor Tint = White * (I == Stones / 2 ? 1.1f : I % 2 ? 1.f : .90f);
+			const uint8 Stuff = Marble;
+			B.Panel(ToWorld(A.X, A.Y, Z + Deep), ToWorld(C.X, C.Y, Z + Deep), ToWorld(D.X, D.Y, Z + Deep), ToWorld(E.X, E.Y, Z + Deep), In, Tint, Stuff);
+			B.Panel(ToWorld(A.X, A.Y, Z + Deep), ToWorld(C.X, C.Y, Z + Deep), ToWorld(C.X, C.Y, Z - Deep), ToWorld(A.X, A.Y, Z - Deep), In, Tint, Stuff);
+			B.Panel(ToWorld(E.X, E.Y, Z + Deep), ToWorld(D.X, D.Y, Z + Deep), ToWorld(D.X, D.Y, Z - Deep), ToWorld(E.X, E.Y, Z - Deep), In, Tint, Stuff);
+		}
+		B.Lump(ToWorld(0, High + 1.12, Z + .66), FVector(.10, .27, .27), 7, 14, 0, 1, Hex(0xffc85a), Gold);
+		// A sun in rings of gold stands on top.
+		const FVector Crown = ToWorld(0, High + 2.35, Z);
+		auto Ring = [&](double R, double Thick, uint8 Stuff, uint32 Color)
+		{
+			TArray<FVector> Line; TArray<double> Thicks;
+			for (int32 I = 0; I <= 24; I++) { const double A = UE_DOUBLE_TWO_PI * I / 24; Line.Add(Crown + FVector(0, FMath::Cos(A), FMath::Sin(A)) * R * 100); Thicks.Add(Thick); }
+			B.Tube(Line, Thicks, 6, Hex(Color), Stuff);
+		};
+		Ring(.80, .055, Gold, 0xffc85a);
+		Ring(.52, .030, Light, 0xffe0a0);
+		B.Lump(Crown, FVector(.24, .30, .30), 8, 14, 0, 1, Hex(0xffc85a), Gold);
+		for (int32 I = 0; I < 12; I++) { const double A = I * UE_DOUBLE_TWO_PI / 12; const FVector Way(0, FMath::Cos(A), FMath::Sin(A)); B.Rod(Crown + Way * 84, Crown + Way * (I % 2 ? 112 : 136), .055, 0, 6, Hex(0xffc85a), Gold); }
 	}
 	return Mesh;
 }

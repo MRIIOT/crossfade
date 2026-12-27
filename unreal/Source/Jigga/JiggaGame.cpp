@@ -43,7 +43,8 @@ const FDye Dyes[] = {
 	{ TEXT("Red"), FLinearColor(1, .03f, .07f), FLinearColor(1, .16f, .20f), FLinearColor(.92f, .02f, .06f) }, { TEXT("Green"), FLinearColor(.06f, 1, .22f), FLinearColor(.25f, 1, .40f), FLinearColor(.03f, .72f, .16f) },
 	{ TEXT("Purple"), FLinearColor(.50f, .12f, 1), FLinearColor(.64f, .34f, 1), FLinearColor(.40f, .08f, .95f) }, { TEXT("Pink"), FLinearColor(1, .10f, .62f), FLinearColor(1, .32f, .74f), FLinearColor(.95f, .07f, .50f) },
 	{ TEXT("Yellow"), FLinearColor(1, .74f, .03f), FLinearColor(1, .84f, .25f), FLinearColor(.95f, .56f, .02f) }, { TEXT("White"), FLinearColor(.80f, .90f, 1), FLinearColor(.88f, .95f, 1), FLinearColor(.52f, .60f, .72f) } };
-const TCHAR* Worlds[] = { TEXT("Nightfall"), TEXT("Neon City"), TEXT("Aurora") };
+const TCHAR* Worlds[] = { TEXT("Nightfall"), TEXT("Neon City"), TEXT("Aurora"), TEXT("Deep Reef"), TEXT("Sky Temple") };
+static_assert(UE_ARRAY_COUNT(Worlds) == AJiggaPawn::WorldCount);
 constexpr double SaberLength = 1.02, SaberRadius = 0.012;
 FJiggaMesh MakeHilt(const FLinearColor& Color)
 {
@@ -433,6 +434,8 @@ void AJiggaPawn::LoadPrefs()
 	Int(TEXT("World"), World);
 	Int(TEXT("LeftColor"), Dyed[0]);
 	Int(TEXT("RightColor"), Dyed[1]);
+	Int(TEXT("SortBy"), SortBy);
+	SortBy = FMath::Clamp(SortBy, 0, 4);
 #if !UE_BUILD_SHIPPING
 	FParse::Value(FCommandLine::Get(), TEXT("JiggaWorld="), World);
 	FParse::Value(FCommandLine::Get(), TEXT("JiggaLeft="), Dyed[0]);
@@ -467,6 +470,7 @@ void AJiggaPawn::SavePrefs()
 	GConfig->SetInt(Prefs, TEXT("World"), World, GGameUserSettingsIni);
 	GConfig->SetInt(Prefs, TEXT("LeftColor"), Dyed[0], GGameUserSettingsIni);
 	GConfig->SetInt(Prefs, TEXT("RightColor"), Dyed[1], GGameUserSettingsIni);
+	GConfig->SetInt(Prefs, TEXT("SortBy"), SortBy, GGameUserSettingsIni);
 	for (int32 I = 0; I < 3; I++) GConfig->SetInt(Prefs, *FString::Printf(TEXT("Modifiers%d"), I), Changes[I], GGameUserSettingsIni);
 	GConfig->SetInt(Prefs, TEXT("WordModel"), Models.Words, GGameUserSettingsIni);
 	GConfig->SetInt(Prefs, TEXT("VoiceModel"), Models.Voice, GGameUserSettingsIni);
@@ -749,7 +753,15 @@ void AJiggaPawn::Home()
 	Mode = EMode::Menu;
 	FirstSong = 0;
 	RefreshLibrary();
-	if (Songs.Num()) Select(Songs[0]);
+	if (Songs.Num())
+	{
+		// Stay on the last song, wherever the chosen order puts it.
+		FString Last;
+		GConfig->GetString(TEXT("Jigga"), TEXT("LastPlayed"), Last, GGameUserSettingsIni);
+		const int32 At = SortBy ? FMath::Max(0, Songs.Find(Last)) : 0;
+		FirstSong = FMath::Clamp(At - 2, 0, FMath::Max(0, Songs.Num() - 6));
+		Select(Songs[At]);
+	}
 	else { Audio->Preview(); Selected.Empty(); Message = TEXT("Search for a song to get started"); }
 }
 
@@ -1086,7 +1098,7 @@ void AJiggaPawn::PressButtons(float Dt)
 
 void AJiggaPawn::Demo(double Time)
 {
-	if (Mode == EMode::Menu && Message.IsEmpty() && DemoAge > 4 && !bButtonTest && !bSearching && !bSettings && !FParse::Param(FCommandLine::Get(), TEXT("JiggaOrbit"))) PrepareLevel();
+	if (Mode == EMode::Menu && Message.IsEmpty() && DemoAge > 4 && !bButtonTest && !bSearching && !bSettings && !bBrowsing && !FParse::Param(FCommandLine::Get(), TEXT("JiggaOrbit"))) PrepareLevel();
 	if (Mode == EMode::Loading && Track && DemoAge > 7 && !bButtonTest && !bStartWhenReady)
 	{
 		FParse::Value(*DemoOptions, TEXT("JiggaStart="), PracticeStart);
@@ -1184,6 +1196,7 @@ void AJiggaPawn::Tick(float Dt)
 	PointAtMenu();
 	if (bButtonTest) PressButtons(Dt);
 	ScrollLibrary(Dt);
+	LearnGenres();
 
 	if (Mode == EMode::Playing)
 	{
@@ -1211,6 +1224,7 @@ void AJiggaPawn::Tick(float Dt)
 			Audio->SetClicks({});
 			Mode = EMode::Loading;
 		}
+		else if (bBackButton && bBrowsing) OpenBrowser(false);
 		else if (bBackButton && bDeleting) bDeleting = false;
 		else if (bBackButton && bSettings) bSettings = false;
 		else if (bPauseButton && Mode == EMode::Paused) Resume();
@@ -1285,6 +1299,7 @@ void AJiggaPawn::Tick(float Dt)
 	}
 	const float Pulse = Mode == EMode::Playing ? FMath::Exp(-FMath::Max(0.0, Time - Current().Beat.Beats[Beat]) * 9) : 0;
 	for (int32 H = 0; H < 2; H++) CubeSkins[H]->SetScalarParameterValue(TEXT("Pulse"), Pulse);
+	for (int32 H = 0; H < 2; H++) ArrowSkins[H]->SetScalarParameterValue(TEXT("Clock"), FMath::Fmod(Time, 62.831853));
 	for (int32 I = 0; I < 3; I++) Arena[I]->SetScalarParameterValue(TEXT("Clock"), Mode == EMode::Playing || Mode == EMode::Paused ? Time : GetWorld()->GetTimeSeconds());
 	for (int32 I = 0; I < 3; I++) Arena[I]->SetScalarParameterValue(TEXT("Pulse"), Pulse);
 
@@ -1407,6 +1422,13 @@ void AJiggaPawn::Tick(float Dt)
 		{
 			ToggleSearch();
 			EditQuery(MenuQuery);
+		}
+		int32 Order = 0;
+		if (Shot < 4 && FParse::Value(FCommandLine::Get(), TEXT("JiggaBrowse="), Order))
+		{
+			if (!bBrowsing && DemoAge > 2) { bSettings = bDeleting = false; OpenBrowser(true); }
+			const int32 Want = (Order + Shot) % 5;
+			if (bBrowsing && SortBy != Want) { SortBy = Want; RefreshLibrary(); }
 		}
 		if (Shot < 4 && DemoAge > At[Shot]) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("shot%d.png"), ++Shot), true, false);
 		if (DemoAge > 16) FPlatformMisc::RequestExit(false);
@@ -1859,6 +1881,7 @@ void AJiggaPawn::DrawMenu()
 		SearchPageIndex, Choice, Results.Num(), Received, Total, bWaiting, bDownloading, *SearchText, *SearchError);
 	Key += FString::Printf(TEXT("|%d|%d|%d|%d|%d|%d|%d|%d|%d|%s"), bModelPage + 2 * bLookPage, World, Dyed[0], Dyed[1], Models.Words, Models.Voice, Models.Swears, Models.bLyrics, Models.bKaraoke, bBusy && Track ? *Waiting() : TEXT(""));
 	Key += Words && bBusy ? FString::Printf(TEXT("|%d|%d"), Words->IsLearning(), !Words->Problem().IsEmpty()) : FString();
+	Key += FString::Printf(TEXT("|%d|%d|%d|%d|%s"), bBrowsing, SortBy, BrowsePage, GroupPage, *Shelved);
 	if (Key == MenuKey) return;
 	MenuKey = Key;
 	FJiggaCanvas& C = Menu;
@@ -1866,7 +1889,7 @@ void AJiggaPawn::DrawMenu()
 	C.Buttons.Reset();
 	C.Strokes.Reset();
 	const double W = MenuPixels.X;
-	C.Logo = bSearching ? nullptr : Nightfall.Get();
+	C.Logo = bSearching || (bBrowsing && !bBusy) ? nullptr : Nightfall.Get();
 	if (Mode == EMode::Paused)
 	{
 		DrawPause();
@@ -1892,6 +1915,7 @@ void AJiggaPawn::DrawMenu()
 		if (bSettings && bLookPage) DrawLooks();
 		else if (bSettings && bModelPage) DrawModels();
 		else if (bSettings) DrawSettings();
+		else if (bBrowsing) DrawBrowser();
 		else DrawLibrary();
 	}
 	else DrawModifiers();
