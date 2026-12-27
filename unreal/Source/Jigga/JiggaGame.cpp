@@ -293,6 +293,15 @@ void AJiggaPawn::BeginPlay()
 	FFileHelper::LoadFileToString(Id, *(FJiggaAudio::MusicFolder() / TEXT("../fetch.txt")));
 #endif
 	DemoOptions = FString(FCommandLine::Get()) + TEXT(" ") + DemoOptions;
+	if (bButtonTest)
+	{
+		// Every step expects the usual settings, whatever was saved here before.
+		Models.Words = FJiggaWords::HasWordModel(1) ? 1 : 0;
+		Models.Voice = FJiggaWords::HasVoiceModel() ? 1 : 0;
+		Models.Swears = 1;
+		Models.bLyrics = Models.bKaraoke = false;
+		for (int32& Each : Changes) Each = 0;
+	}
 	FParse::Value(*DemoOptions, TEXT("JiggaWordModel="), Models.Words);
 	FParse::Value(*DemoOptions, TEXT("JiggaVoiceModel="), Models.Voice);
 	FParse::Value(*DemoOptions, TEXT("JiggaSwears="), Models.Swears);
