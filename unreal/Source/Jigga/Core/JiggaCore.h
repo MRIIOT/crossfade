@@ -19,8 +19,9 @@ constexpr double BleepEvery = 4;
 
 // How suddenly the music, its kicks and its snares get louder in each frame.
 constexpr int SoundRate = 200;
-// Level is how loud it is overall.
-struct Sounds { std::vector<float> Flux, Kick, Snare, Level; };
+// Level is how loud it is overall. Voice is zero except where a syllable of the
+// singing begins, or a note of whatever carries the tune. An average one is 1.
+struct Sounds { std::vector<float> Flux, Kick, Snare, Level, Voice; };
 
 struct Tempo
 {
@@ -83,7 +84,8 @@ struct Vec { double X = 0, Y = 0, Z = 0; };
 constexpr int AnyWay = -1;
 struct Note { int Id; double Time; Hand Side; Vec Position; int Cut = AnyWay; double Speed = 4; bool bWrongWay = false;
 	int Flow = AnyWay;           // Which way a good player goes, arrow or not
-	double Hold = 0; Vec End;    // Seconds to follow its trail, and where that ends
+	double Hold = 0; Vec End;    // Seconds to follow its trail, and the block where that ends
+	int EndFlow = AnyWay;        // Which way that block is cut
 	bool bCall = false, bEcho = false; // A phrase to remember, and its hidden repeat
 	int Bleep = 0;               // Blocks sharing a number are one censored word
 };
@@ -94,7 +96,10 @@ struct Blade { Hand Side; Vec Base, Tip; };
 
 // Side is -1 to block the left half, 1 the right half or 0 for above.
 struct Wall { double From, To; int Side; double Speed = 4; };
-constexpr double TrailReach = 0.26; // How near its path a saber has to be
+// How near its path a saber has to be to feel it at all, and to feel all of it.
+constexpr double TrailReach = 0.36, TrailCore = 0.05;
+// A trail counts between the swings through its two blocks.
+constexpr double TrailStart = 0.25, TrailStop = 0.3;
 constexpr double WallEdge = 0.06, WallBottom = -0.18, HeadSize = 0.08;
 struct Bomb { int Id; double Time; Vec Position; double Speed = 4; };
 constexpr double BombSize = 0.12;
@@ -133,7 +138,7 @@ public:
 	int Accuracy() const { return Hits + Misses ? int(100.0 * Hits / (Hits + Misses) + 0.5) : 0; }
 	int Multiplier() const { return Combo / 8 >= 3 ? 4 : 1 + Combo / 8; }
 
-	struct Trail { jigga::Note Note; double Held = 0, Paid = 0; bool bOn = false; };
+	struct Trail { jigga::Note Note; double Held = 0, Paid = 0, Grip = 0; bool bOn = false; }; // Grip fades from 1 to 0 across its reach
 
 	std::vector<Note> Notes, Visible;
 	std::vector<Trail> Trails; // Being followed now

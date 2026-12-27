@@ -383,7 +383,7 @@ static jigga::Tempo AnalyzeStereo(const std::vector<int16>& PCM, int32 SampleRat
 namespace
 {
 // Change this whenever beat detection does, so that songs are heard again.
-constexpr uint32 BeatVersion = 0x4a420001;
+constexpr uint32 BeatVersion = 0x4a420002;
 
 struct FBeatHead
 {
@@ -442,6 +442,7 @@ void SaveBeat(const FJiggaTrack& Track, int32 SampleRate)
 	Put(Out, Track.Found.Heard.Kick);
 	Put(Out, Track.Found.Heard.Snare);
 	Put(Out, Track.Found.Heard.Level);
+	Put(Out, Track.Found.Heard.Voice);
 	// Swap the finished file in, so that half of one is never read.
 	const FString File = BeatFile(Track.Id), Part = File + TEXT(".part");
 	if (FFileHelper::SaveArrayToFile(Out, *Part)) IFileManager::Get().Move(*File, *Part);
@@ -458,7 +459,7 @@ bool LoadBeat(FJiggaTrack& Track, FBeatHead& Head)
 	Beat.Offset = Head.Offset;
 	Beat.Swing = Head.Swing;
 	int64 At = sizeof Head;
-	return Take(In, At, Beat.Beats) && Take(In, At, Beat.Heard.Flux) && Take(In, At, Beat.Heard.Kick) && Take(In, At, Beat.Heard.Snare) && Take(In, At, Beat.Heard.Level);
+	return Take(In, At, Beat.Beats) && Take(In, At, Beat.Heard.Flux) && Take(In, At, Beat.Heard.Kick) && Take(In, At, Beat.Heard.Snare) && Take(In, At, Beat.Heard.Level) && Take(In, At, Beat.Heard.Voice);
 }
 
 /** Use the beats the player has tapped for this song, if any. */

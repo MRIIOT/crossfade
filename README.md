@@ -89,7 +89,7 @@ The modifiers screen can change any of these for the chosen difficulty:
 | Walls | Lean left or right, or duck, to keep your head out of them | No walls |
 | Bombs | Touching one costs energy and your streak | No bombs |
 | Energy | Misses, bombs and walls drain the meter under the combo dial. Hits refill it. The song ends when it is empty | Every song plays to its end |
-| Trails | Long sounds leave a trail after their block. Keep the blade on it for extra points | Blocks only |
+| Trails | Long sounds join two blocks with a ribbon. Keep the blade on it for extra points | Blocks only |
 | The drop | Fewer blocks as the music builds, then both sabers as it lands | Blocks follow the music as usual |
 | Memory | Some phrases come back with only a glimpse of their blocks. Play them again from memory | Every block stays in sight |
 | Bleeps | A `#!` block lands as each hidden swear word is cut. Slash it with both sabers for a bonus. Needs **Swear words** on and a learned song | Swear words are hidden without a block |

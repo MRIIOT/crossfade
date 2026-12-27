@@ -38,7 +38,7 @@ struct Slot
 {
 	double Time = 0;
 	int Tick = 0;
-	double Sound = 0, Kick = 0, Snare = 0;
+	double Sound = 0, Kick = 0, Snare = 0, Voice = 0;
 	// Drums carry the rhythm. Overall attack alone favours bright hi-hats.
 	double Weight() const { return 0.6 * Sound + 0.25 * Kick + 0.15 * Snare; }
 };
@@ -158,7 +158,8 @@ void Choose(Group& G, const Rules& R, int Spacing, double TempoScale, double Dri
 	for (int I = 0; I < Size; I++)
 	{
 		Order[I] = I;
-		Appeal[I] = G.Mean[I].Weight() * (G.Mean[I].Tick % R.Parts == 0 ? R.OnBeat : G.Mean[I].Tick % R.Parts * 2 == R.Parts ? 1 : 0.9);
+		// Words pull blocks onto their syllables.
+		Appeal[I] = (G.Mean[I].Weight() + 0.5 * std::min(1.5, G.Mean[I].Voice)) * (G.Mean[I].Tick % R.Parts == 0 ? R.OnBeat : G.Mean[I].Tick % R.Parts * 2 == R.Parts ? 1 : 0.9);
 	}
 	std::stable_sort(Order.begin(), Order.end(), [&](int A, int B) { return Appeal[A] > Appeal[B]; });
 	while (Wanted > 0 && !Order.empty())
@@ -173,7 +174,7 @@ void Choose(Group& G, const Rules& R, int Spacing, double TempoScale, double Dri
 		if (Spacing == 1 && Drive != 1) for (auto It = Order.begin(); It != Order.end(); ++It) if (Pull(*It) > Pull(*Best)) Best = It;
 		const int I = *Best;
 		Order.erase(Best);
-		if (G.Mean[I].Weight() < Floor) continue;
+		if (G.Mean[I].Weight() + 0.3 * G.Mean[I].Voice < Floor) continue;
 		bool bNear = false;
 		for (int J = 0; J < Size; J++)
 		{
@@ -185,6 +186,38 @@ void Choose(Group& G, const Rules& R, int Spacing, double TempoScale, double Dri
 		Wanted--;
 	}
 }
+}
+
+// How quickly the words come in each row, from -1 for none to 1, and which steps
+// they fall on. Empty for a song that hardly has any.
+static std::vector<double> Singing(const Options& Setup, std::vector<Slots>& Rows)
+{
+	const auto& Voice = Setup.Beat.Heard.Voice;
+	std::vector<double> Rates;
+	double Syllables = 0, Seconds = 0;
+	for (size_t R = 0; R < Rows.size(); R++)
+	{
+		const double From = Rows[R][0].Time, To = R + 1 < Rows.size() ? Rows[R + 1][0].Time : Rows[R].back().Time + 0.1;
+		int Count = 0;
+		for (size_t I = size_t(std::max(0.0, From) * SoundRate); I < size_t(To * SoundRate) && I < Voice.size(); I++)
+		{
+			if (Voice[I] <= 0) continue;
+			Count++;
+			Slot* Nearest = &Rows[R][0];
+			for (Slot& S : Rows[R]) if (std::abs(S.Time - double(I) / SoundRate) < std::abs(Nearest->Time - double(I) / SoundRate)) Nearest = &S;
+			Nearest->Voice = std::max(Nearest->Voice, (double)Voice[I]);
+		}
+		Rates.push_back(Count / std::max(0.1, To - From));
+		Syllables += Count;
+		Seconds += To - From;
+	}
+	const double Usual = Syllables / std::max(1.0, Seconds);
+	double Spread = 0;
+	for (double V : Rates) Spread += (V - Usual) * (V - Usual) / Rates.size();
+	Spread = std::max(std::sqrt(Spread), 0.15 * Usual);
+	if (Usual < 0.7) { for (Slots& Each : Rows) for (Slot& S : Each) S.Voice = 0; return {}; }
+	for (double& V : Rates) V = std::clamp((V - Usual) / (1.5 * Spread), -1.0, 1.0);
+	return Rates;
 }
 
 int FirstBeat(const Options& Setup, const std::vector<double>& Grid) { return OpeningBeat(Listen(Setup, Grid, 2), 2); }
@@ -289,14 +322,20 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 	if (Part) Rows.emplace_back(All.begin(), All.begin() + Part);
 	for (size_t I = Part; I < All.size(); I += Row) Rows.emplace_back(All.begin() + I, All.begin() + std::min(I + Row, All.size()));
 
-	// Each eight bars start easy and end with a run, and louder parts of the
-	// song are busier. A phrase from memory has to repeat exactly, so it can't.
+	// The beat says when blocks may come, and the singing how many: quick words
+	// bring runs, and held notes and gaps bring rests. Besides that, each eight
+	// bars start easy and end with a run, and louder parts of the song are busier.
+	// A phrase from memory has to repeat exactly, so it can't.
 	const Pacing Pace = Mods.bMemory ? Pacing() : SongPacing(Setup, Grid);
 	constexpr double Phrase[4] = { -0.30, 0, -0.10, 0.38 };
 	std::vector<double> Drives(Rows.size(), 1);
 	const int Opening = Part ? 1 : 0;
 	for (int I = Opening; I < (int)Rows.size() && !Pace.Points.empty(); I++)
-		Drives[I] = std::clamp(1 + Phrase[(I - Opening) % 4] + 0.35 * Pace.At((Rows[I][0].Time + Rows[I].back().Time) / 2), 0.5, 1.5);
+		Drives[I] = 1 + Phrase[(I - Opening) % 4] + 0.35 * Pace.At((Rows[I][0].Time + Rows[I].back().Time) / 2);
+	const std::vector<double> Words = Pace.Points.empty() ? std::vector<double>() : Singing(Setup, Rows);
+	for (int I = Opening; I < (int)Rows.size() && !Words.empty(); I++)
+		Drives[I] = 1 + 0.4 * (Drives[I] - 1) + 0.5 * Words[I];
+	for (double& D : Drives) D = std::clamp(D, 0.5, 1.5);
 
 	std::vector<Group> Groups;
 	std::vector<std::pair<int, int>> Uses; // Group, and how often it came before
@@ -328,7 +367,7 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 	{
 		G.Mean = Rows[G.Rows[0]];
 		for (int I = 0; I < (int)G.Mean.size(); I++)
-			for (auto Key : Keys)
+			for (auto Key : { &Slot::Sound, &Slot::Kick, &Slot::Snare, &Slot::Voice })
 			{
 				double Sum = 0;
 				for (int Each : G.Rows) Sum += Rows[Each][I].*Key;
@@ -380,6 +419,7 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 	// only a rest lets it start over.
 	const double Beat = Length * R.Parts, Usually = [&] { double Sum = 0; for (float V : Setup.Beat.Heard.Level) Sum += V; return Sum / std::max<size_t>(1, Setup.Beat.Heard.Level.size()); }();
 	double Busy[2] = { -Never, -Never }, Trailed = 0;
+	int Tied = -1; // The saber whose trail still needs a block to end on
 	// How many seconds a sound rings on without much else happening.
 	auto Rings = [&](const Hit& H)
 	{
@@ -506,6 +546,7 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 			if (bSolo) { const int Way = Swing(Setup.Solo, H, Kick, bDown); Put(H, Side, 0, Width, Height, Setup.Solo, Way); }
 			else for (int Hand = 0; Hand < 2; Hand++) { const int Way = Swing(Hand, H, Kick, bDown); Put(H, Hand, Hand ? 1 : -1, Width, Height, Hand, Way); }
 			Last[0] = Last[1] = H.Time;
+			Tied = -1;
 			Streak = 0;
 			continue;
 		}
@@ -521,6 +562,7 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 			Next = Busy[0] > H.Time ? 1 : 0;
 			if (Busy[Next] > H.Time || H.Time - Last[Next] < R.Same) continue;
 		}
+		else if (Tied >= 0) { Next = Tied; Tied = -1; }
 		Streak = Next == Side ? Streak + 1 : 1;
 		Side = Next;
 		Counts[Side]++;
@@ -532,8 +574,9 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 		{
 			Trailed = H.Time;
 			Strokes[Hand].Time = H.Time + Hold;
-			Last[Side] = H.Time + Hold;
-			Busy[Hand] = H.Time + Hold + 0.3;
+			Last[Side] = H.Time;
+			Busy[Hand] = H.Time + Hold - 0.05;
+			if (!bSolo) Tied = Side;
 		}
 		Put(H, Side, Side ? 1 : -1, Width, Height, Hand, Way, Hold);
 	}

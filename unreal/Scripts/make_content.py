@@ -148,6 +148,15 @@ col += float3(.34, .13, .69) * glow * (.32 + .68 * pow(max(0., cos((z - 2.9) * 2
 col += float3(.60, .20, .69) * exp(-abs(z - 11.) * .23) * exp(-x * .55);
 col += float3(.58, .48, .85) * step(.76, ln) * t.neon(x - 1.27, .012);
 col += float3(1., .46, .78) * t.neon(z - .85, .012) * step(x, 1.56);
+// The planet shines back from the polished ground, broken up by ripples.
+float2 m = float2(p.x, 1.52) / max(z, .5) - float2(0., .106);
+float ripple = t.noise(Noise, NoiseSampler, float2(p.x * 1.7, z * 5.)) - .5;
+float shine = 1. - smoothstep(-.05, .06, length(m + ripple * float2(.10, .03)) - .239);
+shine *= smoothstep(3., 9., z) * (.7 + .6 * ripple);
+col += lerp(float3(.95, .36, .30), float3(.55, .12, .50), saturate(m.y * 2.2 + .5)) * shine * (.34 + .10 * Pulse) * lerp(1., .55, step(x, 1.56));
+// Plates of the plain beside the track.
+float2 plate = abs(frac(float2(x - 1.9, z + Clock * 2.) / float2(2.2, 5.)) - .5) * float2(2.2, 5.);
+col += float3(.20, .09, .42) * step(1.95, x) * (1. - fog) * exp(-(min(1.1 - plate.x, 2.5 - plate.y)) * 26.);
 col *= 1. - .3 * Charge;
 col += float3(.25, .8, 1.) * Charge * (t.neon(x - 1.5, .03) + .5 * t.neon(x - .52, .012));
 col += float3(1., .42, .95) * Drop * exp(-abs(z - 2. - (1. - Drop) * 45.) * .4) * step(x, 40.);
@@ -158,6 +167,18 @@ col += float3(.35, .12, .55) * Heat * step(x, 1.5) * (.25 + .35 * Pulse) * exp(-
 col += float3(.45, .85, 1.) * Sweep * exp(-abs(z - 1. - (1. - Sweep) * 38.) * .55) * step(x, 40.);
 col *= .45 + .55 * smoothstep(-2., 3., z);
 return t.finish(col);
+'''
+
+# The mountains and structures have their light painted on. Lamps breathe with the beat.
+SCENE = HEAD + '''
+float3 c = Color;
+float z = P.x * .01;
+float lamp = 1. - Lamp;
+float run = pow(.5 + .5 * cos(z * .55 + P.z * .004 + Clock * 3.), 6.);
+float glow = .62 + .30 * Pulse + Heat * (.25 + .9 * run) + .8 * Charge * run;
+glow += 1.6 * Sweep * exp(-abs(z - 2. - (1. - Sweep) * 42.) * .25);
+c = lerp(c * (1. - .35 * Charge + .5 * Drop), c * glow, lamp);
+return t.finish(c);
 '''
 
 CUBE = HEAD + '''
@@ -291,6 +312,8 @@ def material(name, code, inputs, additive=False, cover=False):
             source = node(unreal.MaterialExpressionTextureCoordinate, y)
         elif key == 'Color':
             source = node(unreal.MaterialExpressionVertexColor, y)
+        elif key == 'Lamp':
+            source = node(unreal.MaterialExpressionVertexColor, y)
         elif key == 'Noise':
             source = node(unreal.MaterialExpressionTextureObject, y)
             source.set_editor_property('texture', noise)
@@ -302,7 +325,7 @@ def material(name, code, inputs, additive=False, cover=False):
         else:
             source = node(unreal.MaterialExpressionScalarParameter, y)
             source.set_editor_property('parameter_name', key)
-        assert edit.connect_material_expressions(source, '', custom, key), (name, key)
+        assert edit.connect_material_expressions(source, 'A' if key == 'Lamp' else '', custom, key), (name, key)
     assert edit.connect_material_property(custom, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     if cover:
         alpha = node(unreal.MaterialExpressionVertexColor, 600)
@@ -342,7 +365,8 @@ def make_input():
 make_input()
 noise = make_noise()
 material('M_Sky', SKY, ['P', 'Noise', 'Pulse', 'Charge', 'Drop', 'Heat', 'Sweep'])
-material('M_Track', TRACK, ['P', 'Clock', 'Pulse', 'Charge', 'Drop', 'Heat', 'Sweep'])
+material('M_Track', TRACK, ['P', 'Noise', 'Clock', 'Pulse', 'Charge', 'Drop', 'Heat', 'Sweep'])
+material('M_Scene', SCENE, ['P', 'Color', 'Lamp', 'Clock', 'Pulse', 'Charge', 'Drop', 'Heat', 'Sweep'])
 material('M_Cube', CUBE, ['P', 'N', 'W', 'V', 'Tint'])
 material('M_Mark', MARK, ['UV', 'Tint', 'Dot'], additive=True)
 material('M_Light', LIGHT, ['UV', 'Color'], cover=True)

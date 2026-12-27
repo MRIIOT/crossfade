@@ -139,7 +139,7 @@ private:
 	UPROPERTY() TObjectPtr<USceneComponent> Sabers[2];
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Beams[2];
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Lasers[2];
-	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Arena[2];
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Arena[3]; // The sky, the ground and what stands on it
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CubeSkins[2];
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GlowSkins[2];
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FlatSkins[3];
@@ -155,6 +155,7 @@ private:
 	FJiggaLights Lights;
 	TArray<UProceduralMeshComponent*> Bombs;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BeamSkins[2];
+	float Touched[2] = {}; // How brightly a ribbon lights each saber
 	TArray<FVector> Trace[2]; // Where each blade was, tip then middle, newest first
 	float EdgeFlash = 0, BuildUp = 0;
 	float Heat = 0, Sweep = 0; // How far a streak has lit the world, and its latest wave

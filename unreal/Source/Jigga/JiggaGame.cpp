@@ -169,12 +169,12 @@ void AJiggaPawn::BeginPlay()
 	Audio = MakeUnique<FJiggaAudio>();
 	LoadPrefs();
 
-	const TCHAR* Backdrop[2] = { TEXT("M_Sky"), TEXT("M_Track") };
-	for (int32 I = 0; I < 2; I++) Arena[I] = UMaterialInstanceDynamic::Create(Material(Backdrop[I]), this);
+	const TCHAR* Backdrop[3] = { TEXT("M_Sky"), TEXT("M_Track"), TEXT("M_Scene") };
+	for (int32 I = 0; I < 3; I++) Arena[I] = UMaterialInstanceDynamic::Create(Material(Backdrop[I]), this);
 	AddMesh(FJiggaMesh::Sky(), Arena[0]);
 	AddMesh(FJiggaMesh::Floor(), Arena[1]);
 	UMaterialInterface* Vertex = Material(TEXT("M_Vertex"));
-	AddMesh(FJiggaMesh::Scenery(), Vertex);
+	AddMesh(FJiggaMesh::Scenery(), Arena[2]);
 
 	FlatSkins[2] = Tinted(TEXT("M_Flat"), FLinearColor::White);
 	const FJiggaMesh Block = FJiggaMesh::RoundedBox(FVector(50), 14, 5);
@@ -1132,8 +1132,8 @@ void AJiggaPawn::Tick(float Dt)
 		}
 	}
 	const float Pulse = Mode == EMode::Playing ? FMath::Exp(-FMath::Max(0.0, Time - Current().Beat.Beats[Beat]) * 9) : 0;
-	Arena[1]->SetScalarParameterValue(TEXT("Clock"), Mode == EMode::Playing || Mode == EMode::Paused ? Time : GetWorld()->GetTimeSeconds());
-	for (int32 I = 0; I < 2; I++) Arena[I]->SetScalarParameterValue(TEXT("Pulse"), Pulse);
+	for (int32 I = 1; I < 3; I++) Arena[I]->SetScalarParameterValue(TEXT("Clock"), Mode == EMode::Playing || Mode == EMode::Paused ? Time : GetWorld()->GetTimeSeconds());
+	for (int32 I = 0; I < 3; I++) Arena[I]->SetScalarParameterValue(TEXT("Pulse"), Pulse);
 
 	const bool bPlaying = Mode == EMode::Playing;
 	MenuCard->SetVisibility(!bPlaying);

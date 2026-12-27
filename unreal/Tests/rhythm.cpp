@@ -386,6 +386,42 @@ void Elements()
 			Check(Loose.TrailsHeld == 0 && Loose.TrailsLost == Good.TrailsHeld && Loose.Score <= Good.Score, std::string(S.Name) + ": trails held without a saber");
 		}
 	Check(Trails > 0, "no trails in any song");
+	// Each trail ends on the next block for its saber, and is felt less further away.
+	int Joined = 0;
+	for (int Sabers : { 1, 2 })
+	{
+		O.Sabers = Sabers;
+		const std::vector<Note> Notes = MakeChart(O);
+		for (size_t I = 0; I < Notes.size(); I++)
+		{
+			const Note& N = Notes[I];
+			if (!N.Hold) continue;
+			const auto To = std::find_if(Notes.begin() + I + 1, Notes.end(), [&](const Note& M) { return M.Side == N.Side; });
+			const Vec End = Follow(N, N.Time + N.Hold);
+			Check(To != Notes.end() && std::abs(To->Time - N.Time - N.Hold) < 1e-6 && std::hypot(To->Position.X - End.X, To->Position.Y - End.Y) < 1e-6, "a trail doesn't end on a block");
+			Joined++;
+			double Felt = 2;
+			for (double Off : { 0.05, 0.15, 0.25, 0.33, 0.6 })
+			{
+				Game G(O);
+				double Grip = 0;
+				for (double T = 0; T < N.Time + N.Hold / 2; T += 1 / 72.0)
+				{
+					Blade B = PlayWell(G.Notes, N.Side, T);
+					if (T > N.Time + 0.2) for (Vec* P : { &B.Base, &B.Tip }) P->X += N.Side ? Off : -Off;
+					G.Update(T, { B });
+					if (T < N.Time + N.Hold / 2 - 0.05) continue;
+					for (const Game::Trail& Each : G.Trails) Grip = Each.Grip;
+				}
+				Check(Grip <= Felt && (Off != 0.25 || (Grip > 0 && Grip < 0.9)), "a trail feels as strong " + std::to_string(Off) + " m from it: " + std::to_string(Grip) + ", closer " + std::to_string(Felt));
+				Felt = Grip;
+			}
+			Check(Felt == 0, "a trail is felt from too far away");
+			break;
+		}
+	}
+	Check(Joined == 2, "no trails to follow with one saber or two");
+	O.Sabers = 2;
 
 	// Slowed audio keeps its length, pitch and timing.
 	std::vector<int16_t> Clicks(size_t(8 * 48000 * 2));

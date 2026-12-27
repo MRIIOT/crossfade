@@ -176,53 +176,130 @@ FJiggaMesh FJiggaMesh::Scenery()
 	FJiggaMesh Mesh;
 	FRandomStream Random(2389);
 	auto Rand = [&]() { return Random.FRand(); };
+	// The planet lights everything from behind, and the sky fills in from above.
+	const FVector Sun = FVector(1, 0, 0.16).GetSafeNormal();
+	const FLinearColor Warm = Hex(0xff8a52), Haze = Hex(0x7a2f78);
+	auto Face = [&](const FVector& A, const FVector& B, const FVector& C, const FVector& Inside, const FLinearColor& Tint, float Far = 0, float Shine = 1)
+	{
+		FVector N = FVector::CrossProduct(B - A, C - A).GetSafeNormal();
+		if (FVector::DotProduct(N, A - Inside) < 0) N = -N;
+		const float Front = FMath::Max(0.0, FVector::DotProduct(N, Sun)), Top = 0.5f + 0.5f * N.Z;
+		// Faces seen at a slant catch a thin edge of light.
+		const float Rim = FMath::Pow(1 - FMath::Abs(float(FVector::DotProduct(N, ((A + B + C) / 3).GetSafeNormal()))), 3.f);
+		FLinearColor Lit = Tint * (0.45f + 0.75f * Top) + Warm * (Shine * (0.55f * Front + 0.16f * Rim));
+		Lit = FMath::Lerp(Lit, Haze, Far);
+		Lit.A = 1;
+		Mesh.Triangle(A, B, C, Lit);
+	};
+	// Lamps are marked by having no alpha.
+	auto Lamp = [&](const FVector& A, const FVector& B, const FVector& C, const FVector& D, uint32 Color) { FLinearColor L = Hex(Color); L.A = 0; Mesh.Quad(A, B, C, D, L); };
 
-	// Concentric, irregular mountains with faceted ridges, all around the player.
-	const double Radii[] = { 64, 44, 28, 15 };
-	const uint32 Tints[] = { 0xa7458c, 0x552575, 0x281455, 0x120c31 };
+	// Four ranges of faceted mountains, all around the player. The further, the hazier.
+	const double Radii[] = { 66, 46, 30, 17 };
+	const uint32 Tints[] = { 0x6d2f7c, 0x47206c, 0x2a1658, 0x160f38 };
 	for (int32 I = 0; I < 4; I++)
 	{
-		const int32 N = 180 - I * 25;
+		const int32 N = 150 - I * 22;
 		const FLinearColor Tint = Hex(Tints[I]);
+		const float Far = 0.42f - I * 0.13f;
+		constexpr int32 Tiers = 4;
 		TArray<FVector> Ridge;
-		auto Point = [](double A, double Y, double R) { return ToWorld(FMath::Sin(A) * R, Y, -FMath::Cos(A) * R); };
 		for (int32 J = 0; J < N; J++)
 		{
 			const double A = double(J) / N * PI * 2 - PI, Rise = FMath::Min(0.6, FMath::Abs(A));
-			const double Height = (Rise * (0.12 + Rand() * 0.38) + Rand() * 0.045 - I * 0.034 - 0.01) * Radii[I];
-			Ridge.Add(Point(A, Height, Radii[I] * (0.96 + Rand() * 0.12)));
-			Ridge.Add(Point(A + 0.02, Height * 0.51 - 0.87, Radii[I] * (0.81 + Rand() * 0.08)));
-			Ridge.Add(Point(A, -13, Radii[I] * 0.75));
+			// Tall peaks stand between lower shoulders.
+			const double Peak = J % 3 == 0 ? 0.30 + Rand() * 0.34 : 0.10 + Rand() * 0.22;
+			const double Height = (Rise * Peak + Rand() * 0.04 - I * 0.034 - 0.01) * Radii[I];
+			for (int32 T = 0; T < Tiers; T++)
+			{
+				const double Down = double(T) / (Tiers - 1), Turn = A + (T ? (Rand() - 0.5) * 2.6 / N : 0), R = Radii[I] * (1.04 - 0.30 * Down + (Rand() - 0.5) * 0.07);
+				Ridge.Add(ToWorld(FMath::Sin(Turn) * R, T == Tiers - 1 ? -4 : FMath::Lerp(Height, -2.0, FMath::Pow(Down, 0.8)), -FMath::Cos(Turn) * R));
+			}
 		}
 		for (int32 J = 0; J < N; J++)
-		{
-			const FVector* P = &Ridge[J * 3];
-			const FVector* Q = &Ridge[(J + 1) % N * 3];
-			const float Shimmer = 0.48f + Rand() * 1.1f;
-			Mesh.Triangle(P[0], P[1], Q[0], Tint * Shimmer);
-			Mesh.Triangle(P[1], Q[0], Q[1], Tint * (Shimmer * 0.62f));
-			Mesh.Triangle(P[1], P[2], Q[1], Tint * 0.56f);
-			Mesh.Triangle(P[2], Q[1], Q[2], Tint * 0.35f);
-		}
+			for (int32 T = 0; T + 1 < Tiers; T++)
+			{
+				const FVector* P = &Ridge[J * Tiers + T];
+				const FVector* Q = &Ridge[(J + 1) % N * Tiers + T];
+				const FVector Inside = (P[0] + Q[0]) * 0.75 - FVector(0, 0, 3000);
+				const float Mist = FMath::Min(0.8f, Far + 0.12f * T);
+				const FLinearColor Rock = Tint * (0.8f + 0.4f * Rand());
+				Face(P[0], P[1], Q[0], Inside, Rock, Mist);
+				Face(P[1], Q[0], Q[1], Inside, Rock * 0.85f, Mist);
+			}
 	}
 
-	// Oblique, illuminated frames running down both sides of the track.
-	auto Strip = [&](double X, double Y, double Z, double W, double H, uint32 Color)
+	// A solid beam with cut corners between two points. Wide is across, Deep is along the track.
+	auto Beam = [&](const FVector& From, const FVector& To, double Wide, double Deep, const FLinearColor& Tint, double Taper = 1)
 	{
-		const double Lean = FMath::Sign(X) * 0.44 * H;
-		Mesh.Quad(ToWorld(X, Y, Z), ToWorld(X + W, Y, Z), ToWorld(X + Lean + W, Y + H, Z), ToWorld(X + Lean, Y + H, Z), Hex(Color));
+		const FVector Along = (To - From).GetSafeNormal(), Side = FVector::CrossProduct(Along, FVector::ForwardVector).GetSafeNormal();
+		const FVector2D Shape[8] = { { -1, -.5 }, { -.6, -1 }, { .6, -1 }, { 1, -.5 }, { 1, .5 }, { .6, 1 }, { -.6, 1 }, { -1, .5 } };
+		auto At = [&](const FVector& Middle, int32 I, double Scale) { return Middle + (Side * Shape[I % 8].X * Wide + FVector::ForwardVector * Shape[I % 8].Y * Deep) * (50 * Scale); };
+		const FVector Inside = (From + To) / 2;
+		for (int32 I = 0; I < 8; I++)
+		{
+			Face(At(From, I, 1), At(From, I + 1, 1), At(To, I + 1, Taper), Inside, Tint);
+			Face(At(From, I, 1), At(To, I + 1, Taper), At(To, I, Taper), Inside, Tint);
+			Face(At(To, I, Taper), At(To, I + 1, Taper), To, Inside, Tint);
+		}
 	};
+	// A strip of light on the side of a beam that faces the player.
+	auto Seam = [&](const FVector& From, const FVector& To, double Off, double Wide, double Deep, uint32 Color)
+	{
+		const FVector Along = (To - From).GetSafeNormal(), Side = FVector::CrossProduct(Along, FVector::ForwardVector).GetSafeNormal();
+		const FVector Out = Side * Off * 100 - FVector(Deep * 50 + 1, 0, 0), Half = Side * Wide * 50;
+		Lamp(From + Out - Half, From + Out + Half, To + Out + Half, To + Out - Half, Color);
+	};
+
+	// Leaning towers down both sides of the track.
+	const FLinearColor Metal = Hex(0x2b1b5c);
 	for (const double S : { -1.0, 1.0 })
 		for (int32 I = 0; I < 10; I++)
 		{
-			const double Z = -2.9 - I * 2.7, Height = 4.8 + FMath::Cos(I * 0.87) * 1.4, X = 2.57 - 0.074 * Z;
-			Strip(X * S, -2, Z, 0.47, Height, 0x160e35);
-			Strip((X + 0.03) * S, -2, Z + 0.01, 0.024, Height, 0xb37cff);
-			Strip((X + 0.06) * S, -2, Z + 0.01, 0.13, Height, 0x452083);
-			Strip((X + 0.36) * S, -2, Z + 0.01, 0.023, Height * 0.62, 0x7941d1);
-			Strip((X + 0.82) * S, -2, Z - 0.5, 0.023, Height * 0.83, 0xd24ec3);
-			Strip((X + 0.51) * S, -2, Z + 0.01, 0.022, Height * 0.39, 0x7741af);
+			const double Z = -2.9 - I * 2.7, Height = 4.8 + FMath::Cos(I * 0.87) * 1.4, X = 2.85 - 0.074 * Z, Lean = 0.44 * Height;
+			const FVector Foot = ToWorld(X * S, -2, Z), Top = ToWorld((X + Lean) * S, -2 + Height, Z);
+			Beam(Foot, Top, 0.46, 0.7, Metal, 0.72);
+			auto Up = [&](double U) { return FMath::Lerp(Foot, Top, U); };
+			Seam(Up(0), Up(0.97), 0.10 * -S, 0.022, 0.7, 0xb37cff);
+			Seam(Up(0.12), Up(0.62), -0.08 * -S, 0.05, 0.7, 0x5a2bb0);
+			// A lower fin behind, and a ring where they meet the ground.
+			Beam(ToWorld((X + 0.75) * S, -2, Z - 0.6), ToWorld((X + 0.75 + Lean * 0.7) * S, -2 + Height * 0.7, Z - 0.6), 0.16, 0.9, Metal * 0.8f, 0.5);
+			Seam(ToWorld((X + 0.75) * S, -2, Z - 0.6), ToWorld((X + 0.75 + Lean * 0.66) * S, -2 + Height * 0.66, Z - 0.6), 0, 0.022, 0.9, I % 2 ? 0xd24ec3 : 0x38c6e8);
 		}
+
+	// Gates over the track, each large enough to frame the planet.
+	for (const FVector& G : { FVector(-10.5, 5.6, 7.4), FVector(-20, 7.6, 10.2), FVector(-34, 11.5, 15.8) })
+	{
+		const double W = G.Y, H = G.Z;
+		const FVector2D Path[6] = { { -W, -2 }, { -W * 1.12, H * 0.45 }, { -W * 0.52, H }, { W * 0.52, H }, { W * 1.12, H * 0.45 }, { W, -2 } };
+		for (int32 I = 0; I < 5; I++)
+		{
+			const FVector From = ToWorld(Path[I].X, Path[I].Y, G.X), To = ToWorld(Path[I + 1].X, Path[I + 1].Y, G.X);
+			const double Thick = 0.055 * W;
+			Beam(From, To, Thick, Thick * 1.6, Metal * 0.9f);
+			Seam(FMath::Lerp(From, To, 0.06), FMath::Lerp(From, To, 0.94), 0, Thick * 0.12, Thick * 1.6, I == 2 ? 0xff8f5a : 0x9a5cff);
+		}
+	}
+
+	// Crystals hang over the plain, clear of the planet and the score.
+	for (int32 I = 0; I < 64; I++)
+	{
+		const double Turn = (I % 2 ? 1 : -1) * (0.52 + Rand() * 2.4), Far = 11 + Rand() * 34, Up = Far * (0.06 + Rand() * 0.55), Size = Far * (0.010 + 0.034 * Rand() * Rand());
+		const FVector Middle = ToWorld(FMath::Sin(Turn) * Far, Up, -FMath::Cos(Turn) * Far);
+		const FVector Axis = FVector(Rand() - 0.5, Rand() - 0.5, 1.6).GetSafeNormal();
+		FVector Side, Other;
+		Axis.FindBestAxisVectors(Side, Other);
+		const FVector Top = Middle + Axis * Size * 210, Bottom = Middle - Axis * Size * 150;
+		const FLinearColor Tint = Hex(I % 5 == 0 ? 0x2aa7c9 : I % 3 ? 0x5b2f9c : 0xa83c94);
+		constexpr int32 Sides = 6;
+		for (int32 J = 0; J < Sides; J++)
+		{
+			auto Waist = [&](int32 K) { const double A = 2 * PI * K / Sides; return Middle + (Side * FMath::Cos(A) + Other * FMath::Sin(A)) * Size * 62; };
+			const FLinearColor Facet = Tint * (0.75f + 0.45f * Rand());
+			Face(Waist(J), Waist(J + 1), Top, Middle, Facet, float(Far / 110));
+			Face(Waist(J), Waist(J + 1), Bottom, Middle, Facet * 0.7f, float(Far / 110));
+		}
+	}
 
 	// Stars, leaving the planet clear.
 	for (int32 I = 0; I < 3600; I++)
