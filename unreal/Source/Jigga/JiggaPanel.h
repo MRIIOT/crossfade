@@ -42,7 +42,7 @@ public:
 
 private:
 	FSlateBrush LogoBrush;
-	int32 NodFrame = 0;
+	float Nod = 0;
 	double TitleStart = 0;
 	bool bAnimated = false;
 	virtual void Tick(const FGeometry&, double, float) override;

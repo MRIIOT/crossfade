@@ -1,6 +1,6 @@
 # JIGGA neon portrait
 
-The library pairs the chrome lettering and the underline from [the original portrait](../../unreal/Content/MenuArt/JiggaPortrait.png) with [six drawings of the nod](../../unreal/Content/MenuArt/JiggaNod.png). The drawings occupy 512-pixel square cells in reading order. The panel aligns each collar and displays the deepest chin tuck on the beat. If the sheet is unavailable, the original portrait stays still.
+The library pairs the chrome lettering and the underline from [the original portrait](../../unreal/Content/MenuArt/JiggaPortrait.png) with the upright drawing in the top middle cell of the [portrait sheet](../../unreal/Content/MenuArt/JiggaNod.png). The head moves forward on each beat with a small dip and a slight increase in apparent size. The neck flexes while the base of the collar stays fixed. If the sheet is unavailable, the original portrait stays still.
 
 The built-in image generation tool used the original portrait to make the sprite sheet with this prompt.
 
