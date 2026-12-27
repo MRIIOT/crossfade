@@ -38,7 +38,7 @@ function makeFFT(size) {
 // frequency on its own finds drums in dense, compressed mixes where overall
 // loudness barely moves. Also return the rises in the kick and snare ranges,
 // which decide which pulses are beats and which are offbeats.
-function attacks(buffer) {
+export function attacks(buffer) {
   const frames = Math.ceil(buffer.length / buffer.sampleRate * RATE);
   const flux = new Float32Array(frames);
   const kick = new Float32Array(frames);
