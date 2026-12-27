@@ -1,10 +1,22 @@
 # Jigga
 
+[![Watch the Jigga trailer on Quest 3](docs/jigga-trailer.jpg)](docs/JIGGA-Trailer.mp4)
+
+**[▶ Watch the 30-second trailer](docs/JIGGA-Trailer.mp4)** · [Download the MP4](https://github.com/MRIIOT/jigga/releases/download/1.0.0/JIGGA-Trailer.mp4) · [Get Jigga 1.0.0 for Quest](https://github.com/MRIIOT/jigga/releases/tag/1.0.0)
+
+Recorded on Quest 3 using the automated Hard demo. The music and game effects were mixed in after capture.
+
 Jigga is a VR rhythm game for Meta Quest, made with Unreal Engine 5.9. It plays your own music. Swing through the colored blocks as they reach the four corner guides. Each song's blocks follow its own drums and accents.
 
-![Jigga gameplay with the score, combo dial and time remaining above the lanes](docs/menu/orbit/hud.jpg)
+## Install on Quest
 
-## Install
+1. [Enable Developer Mode and connect your Quest over USB](docs/quest.md#set-up-the-headset). Allow USB debugging in the headset.
+2. [Download Jigga-1.0.0-Quest.apk](https://github.com/MRIIOT/jigga/releases/download/1.0.0/Jigga-1.0.0-Quest.apk). From the download folder, run `adb install -r Jigga-1.0.0-Quest.apk`.
+3. Open **Jigga** under **Unknown Sources**. The APK contains no songs. Select **+ Add Music** to start your library.
+
+If you installed a development build, back up your saved songs and settings before uninstalling it. Android requires a matching signing key for an in-place update.
+
+## Build from source
 
 With Unreal Engine 5.9, its Android support, the Android SDK and NDK 27 installed, and a Quest in Developer Mode connected over USB:
 
@@ -37,6 +49,8 @@ adb push og_sounds/Can-I-Get-A.m4a /sdcard/Android/data/com.jigga.game/files/Mus
 Select **Quit** from the song list, pause or results screen to close the game.
 
 ### Reading the HUD
+
+![Jigga gameplay with the score, combo dial and time remaining above the lanes](docs/menu/orbit/hud.jpg)
 
 Your score is on the left and the time remaining is on the right. The vinyl dial in the middle shows your combo. Its ring fills toward the maximum 4× multiplier at 24 consecutive hits. The segmented meter beneath it shows energy when enabled.
 
