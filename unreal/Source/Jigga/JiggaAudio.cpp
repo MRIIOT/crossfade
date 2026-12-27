@@ -415,7 +415,7 @@ float FJiggaAudio::PreviewNod()
 			});
 		});
 	}
-	return jigga::PreviewPulse(State.Beats, Time);
+	return jigga::PreviewFrame(State.Beats, Time);
 }
 
 void FJiggaAudio::Preview(const FString& Path, bool bVolumeOnly)

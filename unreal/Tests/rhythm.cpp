@@ -171,12 +171,13 @@ const Song Invented[] = {
 void Test()
 {
 	Doubles Preview{0, .6, 1.2, 1.6, 2, 2.4, 2.8};
-	Check(PreviewPulse({}, 0) == 0 && PreviewPulse(Preview, 3) == 0, "idle portrait");
-	Check(PreviewPulse(Preview, .6) == 1 && PreviewPulse(Preview, 1.6) == 1, "portrait lands on changing beats");
-	Check(PreviewPulse(Preview, .6 * .62) < .001, "portrait lifts between beats");
-	const float Before = PreviewPulse(Preview, 1.35);
-	JoinPreview(Preview, {1.21, 1.61, 2.01, 2.41, 2.81, 3.21}, 1.35);
-	Check(PreviewPulse(Preview, 1.35) == Before && PreviewPulse(Preview, 2.41) == 1, "continuous portrait across analysis windows");
+	Check(PreviewFrame({}, 0) == 0 && PreviewFrame(Preview, 3) == 0, "idle portrait");
+	Check(PreviewFrame(Preview, 0) == 6 && PreviewFrame(Preview, 1.2) == 19 && PreviewFrame(Preview, 2) == 34, "three distinct reaches");
+	Check(PreviewFrame(Preview, .6) == 14 && PreviewFrame(Preview, 1.6) == 27, "portrait retracts on alternate beats");
+	Check(PortraitPose(34).X > PortraitPose(6).X && PortraitPose(6).X > PortraitPose(14).X, "reference travel");
+	const float Before = PreviewFrame(Preview, 1.75);
+	JoinPreview(Preview, {1.21, 1.61, 2.01, 2.41, 2.81, 3.21}, 1.75);
+	Check(PreviewFrame(Preview, 1.75) == Before && PreviewFrame(Preview, 2.81) == 6, "continuous portrait across analysis windows");
 	std::map<std::string, std::string> Rhythms;
 	for (const Song& S : Invented)
 	{
