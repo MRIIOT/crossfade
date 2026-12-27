@@ -34,7 +34,7 @@ const FLinearColor White(FColor(245, 250, 255)), Ice(FColor(82, 244, 255)), Warm
 const FLinearColor Paint[2] = { Hex(0xff531c), Hex(0x00dfff) };
 const FLinearColor Tint[2] = { FLinearColor(1, 0.23f, 0.035f), FLinearColor(0.01f, 0.77f, 1) };
 constexpr double SaberLength = 1.02, SaberRadius = 0.012;
-const FVector2D MenuPixels(1280, 800), HudPixels(960, 236);
+const FVector2D MenuPixels(1280, 800), HudPixels(960, 260);
 constexpr double MenuWidth = 3.12, MenuDistance = 2.35, MenuHeight = -0.05;
 const TCHAR* Prefs = TEXT("Jigga");
 const TCHAR* Levels[] = { TEXT("Easy"), TEXT("Normal"), TEXT("Hard") };
@@ -268,7 +268,7 @@ void AJiggaPawn::BeginPlay()
 		MenuCard->SetPivot(FVector2D(.5, (MenuPixels.Y * .5 + Top) / (MenuPixels.Y + Top)));
 		MenuCard->SetSlateWidget(SNew(SBox).Padding(FMargin(0, Top, 0, 0))[MenuPanel.ToSharedRef()]);
 	}
-	HudCard = AddPanel(HudPanel, HudPixels, 1.76, 0.64, 2.70);
+	HudCard = AddPanel(HudPanel, HudPixels, 2.42, 0.80, 2.70);
 
 	Music = FJiggaSource::Open();
 	Home();
@@ -878,6 +878,48 @@ void AJiggaPawn::Tick(float Dt)
 	if (bDemo && FParse::Param(FCommandLine::Get(), TEXT("JiggaShots")))
 	{
 		static int32 Shot = 0;
+		// Offline screen tour using fixture artwork and the built-in practice clock.
+		if (FParse::Param(FCommandLine::Get(), TEXT("JiggaScreens")))
+		{
+			if (!Shot && !bSearching)
+			{
+				ToggleSearch();
+				SearchText = TEXT("Night Drive");
+				Results = {
+					{TEXT("1"),TEXT("Night Drive"),TEXT("Lunar Vibes"),TEXT("Sunset"),225},
+					{TEXT("2"),TEXT("Coastal Run"),TEXT("Oceanic Beats"),TEXT("Wave0"),227},
+					{TEXT("3"),TEXT("Midnight City"),TEXT("Neon Horizons"),TEXT("Wave1"),130},
+					{TEXT("4"),TEXT("After Hours"),TEXT("Red Eclipse"),TEXT("Wave2"),440}
+				};
+				for (const auto& Match : Results) Covers.Add(Match.Thumb, Orbit[Match.Thumb]);
+			}
+			if (Shot == 1 && DemoAge > 3) Choice = 0;
+			if (Shot == 2 && bSearching && DemoAge > 5)
+			{
+				bSearching = false;
+				Choice = INDEX_NONE;
+				Track = FJiggaAudio::Training();
+				Selected = Pinned = Track->Id;
+				jigga::Options Options;
+				Options.Beat = Track->Beat;
+				Options.Duration = Track->Duration;
+				if (!Mods().bEnergy) Changes[Level] ^= 1 << 9;
+				Game = MakeUnique<jigga::Game>(Options);
+				Mode = EMode::Playing;
+				Audio->Play(Track,0);
+			}
+			if (Shot == 3 && Mode == EMode::Playing && DemoAge > 11)
+			{
+				Audio->Stop();
+				bNewBest = true;
+				Mode = EMode::Results;
+			}
+			const double Times[] = {2,4,10,12};
+			if (Shot < 4 && DemoAge > Times[Shot])
+				FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("orbit%d.png"),++Shot),true,false);
+			if (DemoAge > 14) FPlatformMisc::RequestExit(false);
+			return;
+		}
 		const double At[] = { FParse::Param(FCommandLine::Get(), TEXT("JiggaOrbit")) ? 3.5 : 6.5, 9, 11.3, 14.2 };
 		if (Shot == 3 && Mode == EMode::Playing && FParse::Param(FCommandLine::Get(), TEXT("JiggaPauseShot"))) Pause();
 		if (FParse::Param(FCommandLine::Get(), TEXT("JiggaOrbit")))
@@ -985,24 +1027,68 @@ void AJiggaPawn::DrawHud(double Time)
 	if (Key == HudKey) return;
 	HudKey = Key;
 	FJiggaCanvas C;
-	C.Box(0, 0, 960, 150, FLinearColor(0.004f, 0.008f, 0.03f, 0.9f));
-	C.Box(0, 0, 960, 5, FLinearColor(0.09f, 0.9f, 1, 0.9f));
+	const FLinearColor Glass(FColor(8,7,32,242)), Violet(FColor(204,143,255)), Gold(FColor(255,207,82));
+	for (int I=0; I<2; ++I)
+	{
+		const int X = I ? 625 : 5;
+		const auto Edge = I ? Violet : Ice;
+		for (int Inset : {-4,0,3})
+		{
+			C.Box(X+Inset,30+Inset,330-Inset*2,114-Inset*2,Inset<0 ? Edge.CopyWithNewOpacity(.18f) : Inset ? Glass : Edge);
+			C.Items.Last().bWing = true;
+		}
+		const int Centre = I ? 799 : 161;
+		C.Text(I ? TEXT("TIME LEFT") : TEXT("SCORE"),Centre,58,23,Muted);
+		C.Text(I ? Left : Grouped(Game->Score),Centre,98,48,White,218);
+	}
+	for (int I=0; I<3; ++I) C.Strokes.Add({{{268.f+I*13,98},{279.f+I*13,77}},Ice,4});
+	C.Box(704,124,190,5,FLinearColor(FColor(61,48,112)),2);
+	const double Remaining = 1. - FMath::Clamp(Time/FMath::Max(.01,Current().Duration),0.,1.);
+	if (Remaining>0) C.Box(704,124,190*Remaining,5,Violet,2);
+	C.Box(398,3,164,164,Glass,82);
+	C.Image(Orbit[TEXT("Vinyl")],480,85,162,162);
+	C.Box(419,24,122,122,Glass,61);
+	auto Arc = [&](double From, double To, FLinearColor Color, float Width)
+	{
+		if (To<=From) return;
+		FJiggaCanvas::FStroke Line{{},Color,Width};
+		for (int I=0; I<=64; ++I)
+		{
+			const double A = UE_TWO_PI * (From+(To-From)*I/64.);
+			Line.Points.Add(FVector2f(480+74*FMath::Sin(A),85-74*FMath::Cos(A)));
+		}
+		C.Strokes.Add(MoveTemp(Line));
+	};
+	const int Mult = Game->Multiplier();
+	const double Fill = FMath::Clamp(Game->Combo/24.,0.,1.);
+	Arc(.5,1.33,FLinearColor(FColor(69,54,113)),7);
+	Arc(.5,.5+.83*Fill,Ice.CopyWithNewOpacity(.22f),14);
+	Arc(.5,.5+.83*Fill,Ice,7);
+	if (Fill>.75) Arc(1.1225,.5+.83*Fill,Violet,7);
+	C.Text(TEXT("COMBO"),480,58,21,Muted);
+	C.Text(FString::FromInt(Game->Combo),480,98,52,White,110);
+	C.Box(518,113,55,55,Gold,28);
+	C.Box(521,116,49,49,Glass,25);
+	C.Text(FString::Printf(TEXT("x%d"),Mult),545,140,25,Gold);
 	if (Power >= 0)
 	{
-		C.Box(0, 138, 960, 12, FLinearColor(0.02f, 0.02f, 0.07f, 0.95f));
-		C.Box(0, 138, 6 * Power, 12, Power < 32 ? FLinearColor(1, 0.05f, 0.09f) : Power < 72 ? FLinearColor(1, 0.36f, 0.05f) : FLinearColor(0.09f, 0.9f, 1), 6);
-	}
-	const FString Values[] = { Grouped(Game->Score), FString::Printf(TEXT("%d  x%d"), Game->Combo, Game->Multiplier()), Left };
-	const TCHAR* Labels[] = { TEXT("SCORE"), TEXT("COMBO"), TEXT("TIME LEFT") };
-	for (int32 I = 0; I < 3; I++)
-	{
-		C.Text(Labels[I], 166 + I * 314, 38, 30, Muted);
-		C.Text(Values[I], 166 + I * 314, 98, 62, I == 1 ? Ice : White, 290);
+		const auto Charge = Power < 32 ? FLinearColor(FColor(255,62,90)) : Power < 72 ? Warm : Ice;
+		C.Box(355,172,250,30,Glass,15);
+		C.Image(Orbit[TEXT("Energy")],374,187,22,22,Charge);
+		for (int I=0; I<10; ++I)
+		{
+			C.Box(392+I*20,179,17,16,FLinearColor(FColor(63,56,104)),4);
+			const double Portion = FMath::Clamp((Power-I*16)/16.,0.,1.);
+			if (Portion>0) C.Box(392+I*20,179,17*Portion,16,Charge,4);
+		}
 	}
 	if (!Note.IsEmpty())
 	{
-		C.Box(230, 162, 500, 66, FLinearColor(0.003f, 0.004f, 0.018f, 0.9f));
-		C.Text(Note, 480, 195, 40, Note == TEXT("MISS") || Note == TEXT("BOMB") || Note == TEXT("LEAN") || Note == TEXT("DUCK") || Note == TEXT("LET GO") || Note.StartsWith(TEXT("WRONG WAY")) || !AreSabersTracked() ? Warm : Ice, 470);
+		const bool Warning = Note == TEXT("MISS") || Note == TEXT("BOMB") || Note == TEXT("LEAN") || Note == TEXT("DUCK") || Note == TEXT("LET GO") || Note.StartsWith(TEXT("WRONG WAY")) || !AreSabersTracked();
+		const double Y = Power >= 0 ? 231 : 198;
+		const double Width = FMath::Clamp(Note.Len()*20.,180.,570.);
+		C.Box(480-Width/2,Y-23,Width,46,Glass,23);
+		C.Text(Note,480,Y,32,Warning ? Warm : Ice,Width-24);
 	}
 	HudPanel->Show(C);
 }
@@ -1050,10 +1136,20 @@ void AJiggaPawn::DrawPause()
 		C.Text(Values[I], 474 + I*214, 435, 43, I ? White : Ice, 184, 0);
 	}
 
-	const double D = C.Hover(172, 516, 264, 186) ? 260 : 240;
-	C.Image(Orbit[TEXT("Play")], 308, 610, D*1.32, D);
-	C.Text(TEXT("Resume"), 276, 610, 32, White, 141);
-	C.Target(TEXT("Resume"), 304, 609, 264, 186, [this] { Resume(); });
+	DrawPlaybackActions(false);
+}
+
+void AJiggaPawn::DrawPlaybackActions(bool bResults)
+{
+	auto& C = Menu;
+	const FLinearColor Glass(FColor(9, 7, 31, 247));
+	const int XPlay = bResults ? 392 : 308;
+	const int YPlay = bResults ? 624 : 610;
+	const double D = C.Hover(XPlay-132,YPlay-93,264,186) ? 260 : 240;
+	const FString LabelPlay = bResults ? TEXT("Play again") : TEXT("Resume");
+	C.Image(Orbit[TEXT("Play")], XPlay, YPlay, D*1.32, D);
+	C.Text(LabelPlay, XPlay-32, YPlay, 32, White, 141);
+	C.Target(LabelPlay, XPlay, YPlay, 264, 186, [this,bResults] { if (bResults) Start(); else Resume(); });
 	auto Action = [&](int32 X, const TCHAR* Label, const TCHAR* Icon, TFunction<void()> Run)
 	{
 		const double Size = C.Hover(X-84, 520, 168, 192) ? 157 : 143;
@@ -1063,11 +1159,72 @@ void AJiggaPawn::DrawPause()
 		C.Text(Label, X, 677, 27, White);
 		C.Target(Label, X, 616, 168, 192, MoveTemp(Run));
 	};
-	Action(554, TEXT("Restart"), TEXT("Restart"), [this] { Start(); });
-	Action(780, TEXT("Songs"), TEXT("Songs"), [this] { Home(); });
-	Action(1006, TEXT("Quit"), TEXT("Power"), [this] { Quit(); });
+	if (!bResults) Action(554, TEXT("Restart"), TEXT("Restart"), [this] { Start(); });
+	Action(bResults ? 655 : 780, TEXT("Songs"), TEXT("Songs"), [this] { Home(); });
+	Action(bResults ? 875 : 1006, TEXT("Quit"), TEXT("Power"), [this] { Quit(); });
 	C.Box(328, 735, 624, 50, Glass, 25);
-	C.Text(TEXT("A / X    Resume          B / Y    Return to songs"), 640, 760, 24, Muted);
+	C.Text(bResults ? TEXT("B / Y    Return to songs") : TEXT("A / X    Resume          B / Y    Return to songs"), 640, 760, 24, Muted);
+}
+
+void AJiggaPawn::DrawResults()
+{
+	auto& C = Menu;
+	DrawBrand();
+	const FLinearColor Gold(FColor(255,213,86)), Violet(FColor(179,118,255)), Glass(FColor(9,7,31,249));
+	const bool Failed = Game->bFailed;
+	const auto Accent = Failed ? Warm : Ice;
+	C.Box(53,155,1174,357,Failed ? Warm : Violet,178);
+	C.Box(57,159,1166,349,Glass,174);
+	Record(241,335,300,Selected,false,false);
+	C.Image(Orbit[TEXT("Halo")],241,335,367,367,Accent);
+	if (bNewBest)
+	{
+		// Gold five-point star on the record rim.
+		FJiggaCanvas::FStroke Star{{},Gold,6};
+		for (int I=0; I<=5; ++I)
+		{
+			const double A = I * UE_TWO_PI * .4;
+			Star.Points.Add(FVector2f(350+21*FMath::Sin(A),226-21*FMath::Cos(A)));
+		}
+		C.Strokes.Add(MoveTemp(Star));
+	}
+	if (!Failed && !IsPractice()) C.Strokes.Add({{{445,200},{454,209},{470,191}}, Ice, 6});
+	C.Text(Failed ? TEXT("OUT OF ENERGY") : IsPractice() ? TEXT("PRACTICE") : TEXT("TRACK COMPLETE"),
+		Failed || IsPractice() ? 444 : 485,200,27,Accent,320,0);
+	C.Text(IsPractice() ? FString(TEXT("Practice scores aren't kept")) : bNewBest ? FString(TEXT("NEW BEST")) :
+		TEXT("Best score  ") + Grouped(Best),1110,200,26,bNewBest ? Gold : Muted,310,2);
+	C.Marquee(Track->Title,445,247,46,White,690,0);
+	C.Text(FString::Printf(TEXT("%s   /   %s   /   %d BPM   /   %s"), Levels[Level],
+		Setup == 2 ? TEXT("Dual sabers") : Setup ? TEXT("Right hand") : TEXT("Left hand"),
+		int32(FMath::RoundToInt(Current().Beat.Bpm)), *Clock(Current().Duration)),445,290,24,Muted,695,0);
+	C.Box(445,312,688,2,Violet);
+	const FString Values[] = { Grouped(Game->Score), FString::Printf(TEXT("%d%%"),Game->Accuracy()), FString::FromInt(Game->MaxCombo) };
+	const TCHAR* Labels[] = { TEXT("SCORE"), TEXT("ACCURACY"), TEXT("BEST COMBO") };
+	for (int I=0; I<3; ++I)
+	{
+		C.Text(Labels[I],445+I*241,334,21,Muted,192,0);
+		C.Text(Values[I],445+I*241,371,43,I ? White : Accent,225,0);
+	}
+	const int Counts[] = {Game->Perfect,Game->Great,Game->Good,Game->Misses};
+	const TCHAR* Grades[] = {TEXT("Perfect"),TEXT("Great"),TEXT("Good"),TEXT("Missed")};
+	const FLinearColor Colors[] = {Ice,Gold,FLinearColor(FColor(250,92,187)),Violet};
+	const int TotalCuts = FMath::Max(1,Counts[0]+Counts[1]+Counts[2]+Counts[3]);
+	double At = 445;
+	C.Box(445,405,688,11,FLinearColor(FColor(47,43,82)),5);
+	for (int I=0; I<4; ++I)
+	{
+		const double Width = 688. * Counts[I] / TotalCuts;
+		if (Width>0) C.Box(At,405,FMath::Max(1.,Width-1),11,Colors[I],5);
+		At += Width;
+		C.Text(FString::Printf(TEXT("%d %s"),Counts[I],Grades[I]),445+I*175,437,22,Colors[I],165,0);
+	}
+	TArray<FString> Extras{FString::Printf(TEXT("Avg cut %d"),Game->AverageCut())};
+	const int Trails = Game->TrailsHeld+Game->TrailsLost;
+	if (Trails) Extras.Add(FString::Printf(TEXT("%d/%d trails"),Game->TrailsHeld,Trails));
+	if (Mods().bBombs) Extras.Add(FString::Printf(TEXT("%d bombs hit"),Game->BombsHit));
+	if (Mods().bWalls) Extras.Add(FString::Printf(TEXT("%d walls hit"),Game->WallsHit));
+	C.Text(FString::Join(Extras,TEXT("    /    ")),445,472,21,Muted,660,0);
+	DrawPlaybackActions(true);
 }
 
 void AJiggaPawn::DrawMenu()
@@ -1092,45 +1249,17 @@ void AJiggaPawn::DrawMenu()
 	C.Items.Reset();
 	C.Buttons.Reset();
 	C.Strokes.Reset();
-	const double W = MenuPixels.X, H = MenuPixels.Y;
-	C.Logo = (bBrowse || Mode == EMode::Paused) && !bSearching ? Nightfall.Get() : nullptr;
+	const double W = MenuPixels.X;
+	C.Logo = bSearching ? nullptr : Nightfall.Get();
 	if (Mode == EMode::Paused)
 	{
 		DrawPause();
 		MenuPanel->Show(C);
 		return;
 	}
-	if (!C.Logo) C.Box(0, 0, W, H, FLinearColor(0.004f, 0.007f, 0.028f, 0.96f));
 	if (!bBrowse)
 	{
-		C.Box(0, 0, W * 0.24, 7, Ice);
-		C.Text(TEXT("JIGGA"), 48, 62, 66, White, 0, 0);
-		C.Text(Game->bFailed ? TEXT("OUT OF ENERGY") : IsPractice() ? TEXT("PRACTICE") : TEXT("RESULTS"), W - 48, 62, 38, Game->bFailed ? Warm : Ice, 0, 2);
-		C.Box(48, 112, W - 96, 3, FLinearColor(FColor(65, 70, 106)));
-
-		C.Text(Track->Title, W / 2, 180, 58, White, 1100);
-		C.Text(FString::Printf(TEXT("%s   /   %s   /   %d BPM   /   %s"), Levels[Level], Setup == 2 ? TEXT("Dual sabers") : Setup ? TEXT("Right hand") : TEXT("Left hand"),
-			int32(FMath::RoundToInt(Current().Beat.Bpm)), *Clock(Current().Duration)), W / 2, 246, 32, Muted, 1100);
-		const FString Values[] = { Grouped(Game->Score), FString::Printf(TEXT("%d%%"), Game->Accuracy()), FString::FromInt(Game->MaxCombo) };
-		const TCHAR* Labels[] = { TEXT("SCORE"), TEXT("ACCURACY"), TEXT("BEST COMBO") };
-		for (int32 I = 0; I < 3; I++)
-		{
-			C.Text(Values[I], 250 + I * 390, 350, 76, I ? White : Ice, 360);
-			C.Text(Labels[I], 250 + I * 390, 420, 30, Muted);
-		}
-		C.Text(FString::Printf(TEXT("%d perfect   %d great   %d good   %d missed   /   average cut %d"), Game->Perfect, Game->Great, Game->Good, Game->Misses, Game->AverageCut()), W / 2, 482, 32, White);
-		{
-			TArray<FString> Extras;
-			if (Game->TrailsHeld + Game->TrailsLost) Extras.Add(FString::Printf(TEXT("%d of %d trails held"), Game->TrailsHeld, Game->TrailsHeld + Game->TrailsLost));
-			if (Mods().bBombs) Extras.Add(FString::Printf(TEXT("%d bombs hit"), Game->BombsHit));
-			if (Mods().bWalls) Extras.Add(FString::Printf(TEXT("%d walls hit"), Game->WallsHit));
-			C.Text(FString::Join(Extras, TEXT("   /   ")), W / 2, 524, 27, Muted);
-		}
-		C.Text(bNewBest ? FString(TEXT("New best score!")) : IsPractice() ? FString(TEXT("Practice scores aren't kept")) : TEXT("Best score  ") + Grouped(Best), W / 2, 568, 32, bNewBest ? Warm : Muted);
-		C.Button(90, 610, 380, 100, TEXT("Play again"), 42, true, [this] { Start(); });
-		C.Button(490, 610, 460, 100, TEXT("Choose a song"), 40, false, [this] { Home(); });
-		C.Button(970, 610, 220, 100, TEXT("Quit"), 36, false, [this] { Quit(); });
-		C.Text(TEXT("B / Y   Return to songs"), W / 2, 754, 28, Muted);
+		DrawResults();
 		MenuPanel->Show(C);
 		return;
 	}
@@ -1143,7 +1272,7 @@ void AJiggaPawn::DrawMenu()
 	}
 	if (!bBusy)
 	{
-		if (!Nightfall) C.Text(TEXT("JIGGA"), W / 2, 77, 92, Ice);
+		if (!Nightfall && bSettings) C.Text(TEXT("JIGGA"), W / 2, 77, 92, Ice);
 		if (bSettings) DrawSettings();
 		else DrawLibrary();
 	}
