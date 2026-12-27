@@ -16,7 +16,8 @@ constexpr double Window = 0.16;
 
 // How suddenly the music, its kicks and its snares get louder in each frame.
 constexpr int SoundRate = 200;
-struct Sounds { std::vector<float> Flux, Kick, Snare; };
+// Level is how loud it is overall.
+struct Sounds { std::vector<float> Flux, Kick, Snare, Level; };
 
 struct Tempo
 {
@@ -44,6 +45,12 @@ struct Modifiers
 	bool bQuick = true;     // Sixteenth notes
 	bool bDoubles = true;   // Both sabers at once
 	int Pace = 1;           // Block speed: 0 slow, 1 medium, 2 fast
+	bool bWalls = true;     // Lean and duck
+	bool bBombs = false;    // Leave these alone
+	bool bEnergy = true;    // The song ends if it runs out
+	bool bTrails = true;    // Follow long sounds after cutting their block
+	bool bDrop = true;      // Thin out the build-up, then use both sabers
+	bool bMemory = false;   // Repeat a phrase without seeing its blocks
 };
 Modifiers UsualFor(Difficulty Level);
 
@@ -55,6 +62,8 @@ struct Options
 	Hand Solo = Right;
 	Difficulty Level = Difficulty::Normal;
 	std::optional<Modifiers> Chosen; // Otherwise the usual ones
+	double Slow = 1;    // How many times longer everything takes
+	double StartAt = 0; // In slowed time. Leave out what comes before
 	Modifiers Mods() const { return Chosen ? *Chosen : UsualFor(Level); }
 };
 
@@ -62,18 +71,37 @@ struct Options
 struct Vec { double X = 0, Y = 0, Z = 0; };
 // Cuts are eighths of a turn, counterclockwise from right: 2 is up, 6 is down.
 constexpr int AnyWay = -1;
-struct Note { int Id; double Time; Hand Side; Vec Position; int Cut = AnyWay; double Speed = 4; bool bWrongWay = false; };
+struct Note { int Id; double Time; Hand Side; Vec Position; int Cut = AnyWay; double Speed = 4; bool bWrongWay = false;
+	int Flow = AnyWay;           // Which way a good player goes, arrow or not
+	double Hold = 0; Vec End;    // Seconds to follow its trail, and where that ends
+	bool bCall = false, bEcho = false; // A phrase to remember, and its hidden repeat
+};
 Vec Direction(int Cut);
 struct Blade { Hand Side; Vec Base, Tip; };
 
+// Side is -1 to block the left half, 1 the right half or 0 for above.
+struct Wall { double From, To; int Side; };
+constexpr double WallEdge = 0.06, WallBottom = -0.18, HeadSize = 0.08;
+struct Bomb { int Id; double Time; Vec Position; double Speed = 4; };
+constexpr double BombSize = 0.12;
+// The build-up starts at From, and lands at Time.
+struct Drop { double From, Time, To; };
+struct Chart { std::vector<Note> Notes; std::vector<Wall> Walls; std::vector<Bomb> Bombs; std::vector<Drop> Drops; };
+
+Chart MakeLevel(const Options& Setup);
 std::vector<Note> MakeChart(const Options& Setup);
+// Where a trail crosses the cutting distance.
+Vec Follow(const Note& N, double Time);
+// Where the head of a player who avoids every wall would be.
+Vec DodgeWell(const std::vector<Wall>& Walls, double Time);
 // Where a player who cuts every block well would hold this saber.
 Blade PlayWell(const std::vector<Note>& Notes, Hand Side, double Time);
 
 struct Event
 {
-	bool bHit;
-	jigga::Note Note;
+	enum EKind { Block, Trail, Bomb, Wall } Kind = Block;
+	bool bHit = false;
+	jigga::Note Note{}; // A bomb has only its position here
 	Hand BladeSide = Left;
 	int Points = 0; // With the multiplier
 	int Quality = 0; // Up to 40 for timing, 40 for the swing and 20 for the centre
@@ -85,13 +113,22 @@ class Game
 {
 public:
 	explicit Game(const Options& Setup);
-	std::vector<Event> Update(double Time, const std::vector<Blade>& Blades);
+	std::vector<Event> Update(double Time, const std::vector<Blade>& Blades, const Vec* Head = nullptr);
 	void ClearBlades() { for (int H = 0; H < 2; H++) { bHasPrevious[H] = false; Swings[H].clear(); } }
 	int AverageCut() const { return Hits ? int(double(Quality) / Hits + 0.5) : 0; }
 	int Accuracy() const { return Hits + Misses ? int(100.0 * Hits / (Hits + Misses) + 0.5) : 0; }
 	int Multiplier() const { return Combo / 8 >= 3 ? 4 : 1 + Combo / 8; }
 
+	struct Trail { jigga::Note Note; double Held = 0, Paid = 0; bool bOn = false; };
+
 	std::vector<Note> Notes, Visible;
+	std::vector<Trail> Trails; // Being followed now
+	std::vector<Wall> Walls;
+	std::vector<Bomb> Bombs;   // Still to come or on the way
+	std::vector<Drop> Drops;
+	double Energy = 0.6;
+	int BombsHit = 0, WallsHit = 0, TrailsHeld = 0, TrailsLost = 0;
+	bool bFailed = false, bInWall = false;
 	int Score = 0, Combo = 0, MaxCombo = 0, Hits = 0, Misses = 0, Perfect = 0, Great = 0, Good = 0;
 	bool bFinished = false;
 
@@ -99,8 +136,12 @@ private:
 	struct Moment { double Time; Vec Along; };
 	double SwingBefore(const Blade& Now) const;
 
+	void Spend(double Amount);
+
 	double Duration;
 	Modifiers Mods;
+	Difficulty Level;
+	int LastWall = -1;
 	long long Quality = 0;
 	std::vector<Moment> Swings[2];
 	size_t Next = 0;

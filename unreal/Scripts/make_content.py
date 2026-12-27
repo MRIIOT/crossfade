@@ -109,6 +109,8 @@ float orbit = length(tilt * float2(1., 5.9));
 float ring = exp(-abs(orbit - .443) * 45.) * .28 + exp(-abs(orbit - .435) * 190.) * .64;
 ring += .78 * exp(-abs(orbit - .48) * 330.) + .32 * exp(-abs(orbit - .531) * 380.);
 col += facing * float3(1., .52, .27) * ring * (1. - step(0., tilt.y) * disc);
+// Darkens through a build-up, then opens up as the drop lands.
+col *= 1. - .45 * Charge + .6 * Drop;
 col += (t.noise(Noise, NoiseSampler, Parameters.SvPosition.xy) - .5) * .026;
 return t.finish(col);
 '''
@@ -137,6 +139,9 @@ col += float3(.34, .13, .69) * glow * (.32 + .68 * pow(max(0., cos((z - 2.9) * 2
 col += float3(.60, .20, .69) * exp(-abs(z - 11.) * .23) * exp(-x * .55);
 col += float3(.58, .48, .85) * step(.76, ln) * t.neon(x - 1.27, .012);
 col += float3(1., .46, .78) * t.neon(z - .85, .012) * step(x, 1.56);
+col *= 1. - .3 * Charge;
+col += float3(.25, .8, 1.) * Charge * (t.neon(x - 1.5, .03) + .5 * t.neon(x - .52, .012));
+col += float3(1., .42, .95) * Drop * exp(-abs(z - 2. - (1. - Drop) * 45.) * .4) * step(x, 40.);
 col *= .45 + .55 * smoothstep(-2., 3., z);
 return t.finish(col);
 '''
@@ -179,6 +184,13 @@ if (n.z > .85) {
   col += (tint + .44) * exp(-abs(front - .84) * 43.);
 }
 return t.finish(col);
+'''
+
+# Everything the effects draw. The texture coordinates fade the edges.
+LIGHT = '''
+float2 u = abs(UV * 2. - 1.);
+float a = (1. - u.x) * (1. - u.y);
+return pow(Color.rgb, 2.2) * a * a;
 '''
 
 GLOW = '''
@@ -280,9 +292,10 @@ def make_input():
 
 make_input()
 noise = make_noise()
-material('M_Sky', SKY, ['P', 'Noise'])
-material('M_Track', TRACK, ['P', 'Clock', 'Pulse'])
+material('M_Sky', SKY, ['P', 'Noise', 'Charge', 'Drop'])
+material('M_Track', TRACK, ['P', 'Clock', 'Pulse', 'Charge', 'Drop'])
 material('M_Cube', CUBE, ['P', 'N', 'W', 'V', 'Tint'])
+material('M_Light', LIGHT, ['UV', 'Color'], additive=True)
 material('M_Glow', GLOW, ['UV', 'Tint'], additive=True)
 material('M_Beam', BEAM, ['UV', 'Tint'], additive=True)
 material('M_Flat', 'return Tint.rgb;', ['Tint'], additive=True)

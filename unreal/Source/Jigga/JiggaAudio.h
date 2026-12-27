@@ -15,10 +15,12 @@ struct FJiggaTrack
 	std::vector<int16> Samples; // Interleaved stereo
 	double Duration = 0;
 	jigga::Tempo Beat;
+	/** The same song lasting Factor times as long. Takes seconds. */
+	std::shared_ptr<FJiggaTrack> Slowed(double Factor) const;
 };
 
 /**
- * Plays one song and short cut sounds. Song time is measured from what the
+ * Plays one song and sound effects over it. Song time is measured from what the
  * headset is actually emitting, so output latency never shifts the cubes.
  */
 class FJiggaAudio
@@ -44,12 +46,15 @@ public:
 	/** The song position heard at a CLOCK_MONOTONIC time in seconds. */
 	double SongTimeAt(double HostTime);
 	static double HostNow();
-	void Cut() { CutRequests++; }
+	/** Play a file from Content/Sfx, starting From seconds into it. */
+	void Cue(const TCHAR* Name, float Gain = 1, double From = 0);
+	/** How loudly the trail sound loops. */
+	void Hum(float Level) { HumLevel = Level; }
 	/** Reopen the output if the route changed, and keep the clock current. */
 	void Tick();
 	double LatencyMs() const { return Latency * 1000; }
 
-	std::atomic<float> Volume{ 0.78f }, Effects{ 0.55f };
+	std::atomic<float> Volume{ 0.78f }, Effects{ 0.8f };
 
 	void Render(int16* Out, int32 Frames, int64 FirstFrame);
 
@@ -65,10 +70,13 @@ private:
 	std::atomic<int64> SongOrigin{ 0 }; // Stream frame of song time zero
 	std::atomic<bool> bAnchored{ false };
 	double Resting = 0;
-	std::vector<float> CutSound;
-	std::atomic<int32> CutRequests{ 0 };
-	int32 CutsStarted = 0;
-	int32 Voices[6];
+	struct FVoice { const std::vector<int16>* Sound = nullptr; size_t At = 0; float Gain = 1; };
+	TMap<FString, TUniquePtr<std::vector<int16>>> Sounds;
+	FVoice Voices[12];
+	int32 NextVoice = 0;
+	std::atomic<float> HumLevel{ 0 };
+	float HumNow = 0;
+	size_t HumAt = 0;
 	void* Stream = nullptr;
 	double ClockOffset = 0;          // Stream time minus host time
 	bool bClock = false;

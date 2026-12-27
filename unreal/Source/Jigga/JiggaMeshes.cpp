@@ -120,6 +120,36 @@ FJiggaMesh FJiggaMesh::Dot()
 	return Mesh;
 }
 
+FJiggaMesh FJiggaMesh::Bomb()
+{
+	FJiggaMesh Mesh;
+	constexpr int32 Rings = 7, Sides = 12;
+	auto At = [](int32 R, int32 S, double Radius)
+	{
+		const double Up = PI * R / Rings - PI / 2, Turn = 2 * PI * S / Sides;
+		return FVector(FMath::Cos(Up) * FMath::Cos(Turn), FMath::Cos(Up) * FMath::Sin(Turn), FMath::Sin(Up)) * Radius;
+	};
+	for (int32 R = 0; R < Rings; R++)
+		for (int32 S = 0; S < Sides; S++)
+			Mesh.Quad(At(R, S, 8), At(R, S + 1, 8), At(R + 1, S + 1, 8), At(R + 1, S, 8), Hex((R + S) % 2 ? 0x1d0f2b : 0x34133a));
+	// Spikes along the axes and corners of a cube.
+	for (int32 X = -1; X <= 1; X++)
+		for (int32 Y = -1; Y <= 1; Y++)
+			for (int32 Z = -1; Z <= 1; Z++)
+			{
+				if (FMath::Abs(X) + FMath::Abs(Y) + FMath::Abs(Z) == 2 || !(X || Y || Z)) continue;
+				const FVector Out = FVector(X, Y, Z).GetSafeNormal();
+				FVector Side, Up;
+				Out.FindBestAxisVectors(Side, Up);
+				for (int32 I = 0; I < 4; I++)
+				{
+					auto Foot = [&](int32 J) { const double A = PI / 2 * J; return Out * 7.2 + (Side * FMath::Cos(A) + Up * FMath::Sin(A)) * 2.4; };
+					Mesh.Triangle(Foot(I), Foot(I + 1), Out * 13.5, Hex(I % 2 ? 0xff2d4d : 0xff7a5c));
+				}
+			}
+	return Mesh;
+}
+
 FJiggaMesh FJiggaMesh::Sky()
 {
 	FJiggaMesh Mesh;

@@ -28,11 +28,13 @@ Select **Quit** from the song list, pause or results screen to close the game.
 
 | | Easy | Normal | Hard |
 |---|---|---|---|
-| Blocks per second, in a typical song | 2 to 2.6 | 2.6 to 3.4 | 3.8 to 4.8 |
+| Blocks per second, in a typical song | 2 to 2.5 | 2.6 to 3.2 | 3.6 to 4.5 |
 | Rhythm | Eighth notes | Some sixteenths in slower songs | Sixteenths |
 | Block speed | 4 m/s | 5 m/s | 6.5 m/s |
 | Arrows | Up and down | Diagonals too | Every direction |
 | A cut against the arrow | Half points | Doesn't count | Doesn't count |
+| Walls and energy | Off | On | On |
+| Bombs | Off | Off | On |
 
 The modifiers screen can change any of these for the chosen difficulty:
 
@@ -44,6 +46,14 @@ The modifiers screen can change any of these for the chosen difficulty:
 | Fast notes | Sixteenth notes, where there is time for them | Eighth notes only |
 | Doubles | Both sabers on some of the biggest accents | One block at a time |
 | Block speed | Slow, medium or fast: 4, 5 or 6.5 m/s | |
+| Walls | Lean left or right, or duck, to keep your head out of them | No walls |
+| Bombs | Touching one costs energy and your streak | No bombs |
+| Energy | Misses, bombs and walls drain the bar under the score, and hits refill it. The song ends when it is empty | Every song plays to its end |
+| Trails | Long sounds leave a trail after their block. Keep the blade on it for extra points | Blocks only |
+| The drop | Fewer blocks as the music builds, then both sabers as it lands | Blocks follow the music as usual |
+| Memory | Some phrases come back with only a glimpse of their blocks. Play them again from memory | Every block stays in sight |
+
+**Practice** plays a song at 80% or 60% speed without changing its pitch, or starts a quarter, half or three quarters of the way in. It lasts until you choose another song, and its scores aren't kept.
 
 The game remembers your choices for each difficulty, and keeps a separate best score for each combination. **Reset** restores the usual ones.
 
@@ -54,6 +64,12 @@ With swing scoring, each cut earns up to 100 points: 40 for timing, 40 for the s
 Songs must be at least five seconds long. The headset can load MP3, M4A, MP4, AAC, WAV, FLAC, OGG, Opus and WebM files, depending on its codecs. **Pulse training** is a one-minute practice track that needs no music.
 
 The game finds the beat when a song loads. It targets 80–160 beats per minute, may use half or double time, and follows swing and small tempo changes. Quiet or rhythmically ambiguous music can give imperfect results. The game corrects for the headset's own audio delay. With Bluetooth headphones, raise **Beat delay** if blocks arrive before the sound.
+
+## Sound effects
+
+The sounds in `unreal/Content/Sfx` were made with ElevenLabs. To make one again, delete it or name it, and give the file that holds your API key: `python tools/make-sfx.py path/to/key.txt Bomb`. Keep the key out of Git. `keys/` is ignored.
+
+[The running list](docs/roadmap.md) shows what is built and what might come next.
 
 ## Test
 

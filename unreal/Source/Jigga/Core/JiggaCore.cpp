@@ -1,5 +1,6 @@
 #include "JiggaCore.h"
 #include "JiggaPattern.h"
+#include "JiggaStage.h"
 
 #include <algorithm>
 #include <cmath>
@@ -73,7 +74,7 @@ private:
 Signals Attacks(const std::vector<const float*>& Input, size_t Length, double SampleRate)
 {
 	const int Frames = (int)std::ceil(Length / SampleRate * RATE);
-	Signals Out{ Floats(Frames), Floats(Frames), Floats(Frames) };
+	Signals Out{ Floats(Frames), Floats(Frames), Floats(Frames), Floats(Frames) };
 
 	// Average down to about 22 kHz. Higher frequencies add little but time.
 	const int Skip = (int)std::max(1LL, Round(SampleRate / 22050));
@@ -120,6 +121,12 @@ Signals Attacks(const std::vector<const float*>& Input, size_t Length, double Sa
 		{
 			const int M = Size - K;
 			Current[K] = (float)std::log1p(Gain * std::sqrt(Re[K] * Re[K] + Im[K] * Im[K] + Re[M] * Re[M] + Im[M] * Im[M]));
+		}
+		if (I >= 0 && I < Frames)
+		{
+			double Sum = 0;
+			for (int K = Low[0]; K < Mid[1]; K++) Sum += Current[K];
+			Out.Level[I] = float(Sum / std::max(1, Mid[1] - Low[0]));
 		}
 		if (I > 0)
 		{
@@ -625,23 +632,37 @@ Modifiers UsualFor(Difficulty Level)
 	Modifiers M;
 	M.bStrict = M.bQuick = Level != Difficulty::Easy;
 	M.Pace = (int)Level;
+	M.bWalls = M.bEnergy = Level != Difficulty::Easy;
+	M.bBombs = Level == Difficulty::Hard;
 	return M;
 }
 
-std::vector<Note> MakeChart(const Options& Setup)
+namespace
 {
-	const Doubles Grid = PlayableBeats(Setup);
+std::vector<Note> MakeNotes(const Options& Setup, const Doubles& Grid)
+{
 	std::vector<Note> Notes;
 	int Steps[2] = {};
 	const Modifiers Mods = Setup.Mods();
 	const double Speed = Mods.Pace == 0 ? 4 : Mods.Pace == 1 ? 5 : 6.5;
 	auto Place = [&](double Time, Hand Side, int Lane, double Width, double Y, int Cut)
 	{
-		Notes.push_back({ (int)Notes.size(), Time, Side, { Lane * Width * (Setup.Sabers == 1 ? 0.5 : 1), Y, HitZ - Speed * Lead }, Mods.bArrows ? Cut : AnyWay, Speed });
+		Notes.push_back({ (int)Notes.size(), Time, Side, { Lane * Width * (Setup.Sabers == 1 ? 0.5 : 1), Y, HitZ - Speed * Lead }, Cut, Speed });
+		Notes.back().Flow = Cut;
 	};
 	if (!Setup.Beat.Heard.Flux.empty())
 	{
-		for (const Step& S : SongPattern(Setup, Grid)) Place(S.Time, Setup.Sabers == 1 ? Setup.Solo : Hand(S.Side), S.Lane, S.Width, S.Height, S.Cut);
+		for (const Step& S : SongPattern(Setup, Grid))
+		{
+			Place(S.Time, Setup.Sabers == 1 ? Setup.Solo : Hand(S.Side), S.Lane, S.Width, S.Height, S.Cut);
+			Note& N = Notes.back();
+			N.bCall = S.bCall;
+			N.bEcho = S.bEcho;
+			N.Hold = S.Hold;
+			// Carry on the way the cut went, ready for the next to swing back.
+			const Vec Way = Direction(S.Cut);
+			if (N.Hold) N.End = { std::clamp(N.Position.X + Way.X * 0.16, -0.46, 0.46), std::clamp(N.Position.Y + Way.Y * 0.16, -0.53, -0.10), HitZ };
+		}
 		return Notes;
 	}
 	// Fixed phrases, for Pulse training and music without a pulse.
@@ -674,6 +695,64 @@ std::vector<Note> MakeChart(const Options& Setup)
 	return Notes;
 }
 
+}
+
+Chart MakeLevel(const Options& Setup)
+{
+	Chart Out;
+	const Doubles Grid = PlayableBeats(Setup);
+	Out.Notes = MakeNotes(Setup, Grid);
+	const Modifiers Mods = Setup.Mods();
+	if (Mods.bDrop && !Setup.Beat.Heard.Flux.empty()) Out.Drops = FindDrops(Setup, Grid);
+	if (Grid.size() >= 10) AddStage(Setup, Grid, Out);
+	for (Note& N : Out.Notes)
+	{
+		if (!Mods.bArrows) N.Cut = AnyWay;
+		N.Time *= Setup.Slow; N.Hold *= Setup.Slow; N.Speed /= Setup.Slow;
+	}
+	for (Wall& W : Out.Walls) { W.From *= Setup.Slow; W.To *= Setup.Slow; }
+	for (Bomb& B : Out.Bombs) { B.Time *= Setup.Slow; B.Speed /= Setup.Slow; }
+	for (Drop& D : Out.Drops) { D.From *= Setup.Slow; D.Time *= Setup.Slow; D.To *= Setup.Slow; }
+	if (Setup.StartAt > 0)
+	{
+		const double From = Setup.StartAt + 2.2;
+		// Nobody can repeat a phrase they didn't see from its beginning.
+		bool bWhole = true, bCalling = false;
+		for (Note& N : Out.Notes)
+		{
+			if (N.bCall && !bCalling) bWhole = N.Time >= From;
+			bCalling = N.bCall;
+			if (!bWhole) N.bCall = N.bEcho = false;
+		}
+		std::erase_if(Out.Notes, [&](const Note& N) { return N.Time < From; });
+		std::erase_if(Out.Walls, [&](const Wall& W) { return W.From < From; });
+		std::erase_if(Out.Bombs, [&](const Bomb& B) { return B.Time < From; });
+		std::erase_if(Out.Drops, [&](const Drop& D) { return D.Time < From; });
+	}
+	return Out;
+}
+
+std::vector<Note> MakeChart(const Options& Setup) { return MakeLevel(Setup).Notes; }
+
+Vec Follow(const Note& N, double Time)
+{
+	const double U = N.Hold > 0 ? std::clamp((Time - N.Time) / N.Hold, 0.0, 1.0) : 0;
+	const double Bend = 0.09 * std::sin(PI2 / 2 * U) * (N.Position.X < 0 ? -1 : 1);
+	return { N.Position.X + (N.End.X - N.Position.X) * U + Bend, N.Position.Y + (N.End.Y - N.Position.Y) * U, HitZ };
+}
+
+Vec DodgeWell(const std::vector<Wall>& Walls, double Time)
+{
+	Vec Head;
+	for (const Wall& W : Walls)
+	{
+		const double Near = std::clamp(1 + std::min(Time - W.From + 0.08, W.To + 0.08 - Time) / 0.45, 0.0, 1.0), Ease = Near * Near * (3 - 2 * Near);
+		if (W.Side) Head.X -= W.Side * 0.24 * Ease;
+		else Head.Y -= 0.34 * Ease;
+	}
+	return Head;
+}
+
 Blade PlayWell(const std::vector<Note>& Notes, Hand Side, double Time)
 {
 	constexpr double Half = 0.1, Turn = 1.2;
@@ -681,7 +760,7 @@ Blade PlayWell(const std::vector<Note>& Notes, Hand Side, double Time)
 	int Count = 0;
 	auto Swing = [&](const Note& N, int Turnabout, double U)
 	{
-		const Vec Base{ N.Position.X * 0.6, N.Position.Y * 0.6 - 0.1, -0.12 }, Way = Direction(N.Cut != AnyWay ? N.Cut : Turnabout % 2 ? 2 : 6);
+		const Vec Base{ N.Position.X * 0.6, N.Position.Y * 0.6 - 0.1, -0.12 }, Way = Direction(N.Cut != AnyWay ? N.Cut : N.Flow != AnyWay ? N.Flow : Turnabout % 2 ? 2 : 6);
 		const Vec Ahead = Unit({ N.Position.X - Base.X, N.Position.Y - Base.Y, HitZ - Base.Z });
 		const double A = std::clamp(U, -1.0, 1.0) * Turn, C = std::cos(A), S = std::sin(A);
 		return Pose{ Base, Unit({ Ahead.X * C + Way.X * S, Ahead.Y * C + Way.Y * S, Ahead.Z * C }) };
@@ -698,16 +777,40 @@ Blade PlayWell(const std::vector<Note>& Notes, Hand Side, double Time)
 	if (After) P = Swing(*After, Count, (Time - After->Time) / Half);
 	if (Before)
 	{
-		const Pose From = Swing(*Before, Count - 1, 1);
-		const double End = Before->Time + Half, U = After ? std::clamp((Time - End) / std::max(1e-6, After->Time - Half - End), 0.0, 1.0) : 0;
+		Pose From = Swing(*Before, Count - 1, 1);
+		double End = Before->Time + Half;
+		if (Before->Hold > 0)
+		{
+			auto Aim = [&](double At)
+			{
+				const Vec On = Follow(*Before, At), Base{ On.X * 0.6, On.Y * 0.6 - 0.1, -0.12 };
+				return Pose{ Base, Unit({ On.X - Base.X, On.Y - Base.Y, HitZ - Base.Z }) };
+			};
+			const Pose On = Aim(Time);
+			const double Joined = std::clamp((Time - End) / 0.1, 0.0, 1.0);
+			From = { Mix(From.Base, On.Base, Joined), Unit(Mix(From.Along, On.Along, Joined)) };
+			End = Before->Time + Before->Hold;
+		}
+		const double U = After ? std::clamp((Time - End) / std::max(1e-6, After->Time - Half - End), 0.0, 1.0) : 0;
 		P = U < 1 ? Pose{ Mix(From.Base, P.Base, U), Unit(Mix(From.Along, P.Along, U)) } : P;
 	}
 	return { Side, P.Base, { P.Base.X + P.Along.X * 1.02, P.Base.Y + P.Along.Y * 1.02, P.Base.Z + P.Along.Z * 1.02 } };
 }
 
 Game::Game(const Options& Setup)
-	: Notes(MakeChart(Setup)), Duration(Setup.Duration), Mods(Setup.Mods())
+	: Duration(Setup.Duration * Setup.Slow), Mods(Setup.Mods()), Level(Setup.Level)
 {
+	Chart Made = MakeLevel(Setup);
+	Notes = std::move(Made.Notes);
+	Walls = std::move(Made.Walls);
+	Bombs = std::move(Made.Bombs);
+	Drops = std::move(Made.Drops);
+}
+
+void Game::Spend(double Amount)
+{
+	Energy = std::clamp(Energy - Amount, 0.0, 1.0);
+	if (Energy <= 0 && Mods.bEnergy) bFailed = true;
 }
 
 // Degrees the blade turned to arrive here, up to where it last changed course.
@@ -725,7 +828,7 @@ double Game::SwingBefore(const Blade& Now) const
 	return Most;
 }
 
-std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades)
+std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, const Vec* Head)
 {
 	std::vector<Event> Events;
 	if (bFinished || Time < Last) return Events;
@@ -766,17 +869,96 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades)
 			MaxCombo = std::max(MaxCombo, ++Combo);
 			const int Points = Value * Multiplier();
 			Score += Points;
-			Events.push_back({ true, N, Cutter->Side, Points, Value, Cut.bWrongWay ? "wrong way" : bPerfect ? "perfect" : bGreat ? "great" : "good", Cut.Delta });
+			Spend(-0.004 - 0.00012 * Value);
+			if (N.Hold > 0) Trails.push_back({ N });
+			Events.push_back({ Event::Block, true, N, Cutter->Side, Points, Value, Cut.bWrongWay ? "wrong way" : bPerfect ? "perfect" : bGreat ? "great" : "good", Cut.Delta });
 		}
 		else if (Time > N.Time + Window)
 		{
 			Misses++;
 			Combo = 0;
-			Events.push_back({ false, N, N.Side, 0, 0, N.bWrongWay ? "wrong way" : "miss" });
+			Spend(Level == Difficulty::Easy ? 0.03 : 0.045);
+			Events.push_back({ Event::Block, false, N, N.Side, 0, 0, N.bWrongWay ? "wrong way" : "miss" });
 		}
 		else Remaining.push_back(N);
 	}
 	Visible = std::move(Remaining);
+
+	for (size_t I = 0; I < Trails.size();)
+	{
+		Trail& T = Trails[I];
+		const Note& N = T.Note;
+		T.bOn = false;
+		// The cut itself carries the blade past the start of the trail.
+		if (Time > N.Time + 0.2 && Time <= N.Time + N.Hold)
+		{
+			for (const Blade& B : Blades) if (B.Side == N.Side) T.bOn |= Distance(B, Follow(N, Time)) < 0.2;
+			if (T.bOn && Dt < 0.125) T.Held += Dt;
+			for (; T.Held - T.Paid >= 0.1; T.Paid += 0.1) Score += 6 * Multiplier();
+		}
+		if (Time <= N.Time + N.Hold) { I++; continue; }
+		const bool bHeld = T.Held >= 0.65 * (N.Hold - 0.2);
+		(bHeld ? TrailsHeld : TrailsLost)++;
+		Spend(bHeld ? -0.03 : 0.03);
+		Event E;
+		E.Kind = Event::Trail;
+		E.bHit = bHeld;
+		E.Note = N;
+		E.BladeSide = N.Side;
+		E.Rating = bHeld ? "held" : "let go";
+		Events.push_back(E);
+		Trails.erase(Trails.begin() + I);
+	}
+
+	for (size_t I = 0; I < Bombs.size() && Bombs[I].Time <= Time + Lead;)
+	{
+		Bomb& B = Bombs[I];
+		B.Position.Z = HitZ + B.Speed * (Time - B.Time);
+		int Struck = -1;
+		if (Dt > 0 && Dt <= 0.125)
+			for (const Blade& Each : Blades)
+				if (bHasPrevious[Each.Side])
+					for (int S = 1; S <= 4; S++)
+					{
+						const double U = S / 4.0;
+						const Blade Mid{ Each.Side, Mix(Previous[Each.Side].Base, Each.Base, U), Mix(Previous[Each.Side].Tip, Each.Tip, U) };
+						if (Distance(Mid, { B.Position.X, B.Position.Y, B.Position.Z - B.Speed * Dt * (1 - U) }) < BombSize) Struck = Each.Side;
+					}
+		if (Struck >= 0)
+		{
+			BombsHit++;
+			Combo = 0;
+			Spend(0.12);
+			Event E;
+			E.Kind = Event::Bomb;
+			E.Note.Position = B.Position;
+			E.BladeSide = Hand(Struck);
+			E.Rating = "bomb";
+			Events.push_back(E);
+		}
+		if (Struck >= 0 || B.Position.Z > 0.6) Bombs.erase(Bombs.begin() + I);
+		else I++;
+	}
+
+	bInWall = false;
+	if (Head)
+		for (int I = 0; I < (int)Walls.size(); I++)
+		{
+			const Wall& W = Walls[I];
+			if (Time < W.From + 0.04 || Time > W.To) continue;
+			if (W.Side ? Head->X * W.Side < -WallEdge - HeadSize : Head->Y < WallBottom - HeadSize) continue;
+			bInWall = true;
+			if (Dt > 0 && Dt < 0.125) Spend(0.12 * Dt);
+			if (LastWall == I) continue;
+			LastWall = I;
+			WallsHit++;
+			Combo = 0;
+			Spend(0.08);
+			Event E;
+			E.Kind = Event::Wall;
+			E.Rating = W.Side ? "lean" : "duck";
+			Events.push_back(E);
+		}
 	bHasPrevious[0] = bHasPrevious[1] = false;
 	for (const Blade& B : Blades)
 	{
@@ -787,7 +969,7 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades)
 		Past.erase(Past.begin(), std::find_if(Past.begin(), Past.end(), [&](const Moment& M) { return M.Time >= Time - Remembered; }));
 	}
 	Last = Time;
-	bFinished = Time >= Duration;
+	bFinished = Time >= Duration || bFailed;
 	return Events;
 }
 }

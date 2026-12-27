@@ -1,0 +1,117 @@
+"""Create Jigga's sound effects with ElevenLabs, as 48 kHz mono WAV files.
+
+python tools/make-sfx.py path/to/key.txt [name ...]
+Without names, makes only the sounds that are missing. Needs numpy.
+The key is only sent to ElevenLabs. Never commit it.
+"""
+import json
+import sys
+import time
+import urllib.error
+import urllib.request
+import wave
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+
+OUT = Path(__file__).resolve().parent.parent / 'unreal/Content/Sfx'
+STYLE = 'Neon retro-futuristic synthwave game sound effect, clean, dry, isolated, no music, no voice. '
+# Name: (seconds to ask for, seconds to keep, peak level, description)
+SOUNDS = {
+    # Menus
+    'Hover': (0.5, 0.09, .35, 'Tiny soft glassy digital tick, a very short UI hover blip'),
+    'Select': (0.5, 0.28, .6, 'Short crisp synth UI click with a bright neon ping, confirm button'),
+    'On': (0.5, 0.35, .6, 'Quick rising two-note electric switch turning on, bright synth'),
+    'Off': (0.5, 0.35, .55, 'Quick falling two-note electric switch powering off, soft synth'),
+    'Dial': (0.5, 0.22, .55, 'One mechanical rotary dial click with a subtle synth tone'),
+    'Back': (0.5, 0.3, .55, 'Short soft reverse whoosh with a low synth blip, UI go back'),
+    'Open': (0.7, 0.6, .5, 'Smooth airy synth swoosh, holographic panel opening'),
+    'Play': (1.2, 1.1, .75, 'Powerful energy surge, laser sword igniting with a rising synth chord, game start'),
+    'Ready': (0.8, 0.8, .5, 'Gentle two-note crystalline synth chime, loading complete'),
+    'Saved': (1.0, 1.0, .6, 'Cheerful short sparkling synth arpeggio, item collected'),
+    'Delete': (0.6, 0.5, .6, 'Short digital dissolve, glitchy crumble falling in pitch'),
+    'Error': (0.5, 0.4, .55, 'Short low double buzz, soft digital error tone'),
+    # In a song
+    'Cut1': (0.5, 0.24, .8, 'Very short sharp laser sword slicing through glass, punchy instant attack'),
+    'Cut2': (0.5, 0.24, .8, 'Very short energy blade slash with crisp electric snap, punchy instant attack'),
+    'Cut3': (0.5, 0.24, .8, 'Very short plasma blade cutting a crystal cube, tight, instant attack'),
+    'Perfect': (0.5, 0.4, .5, 'Very short bright crystalline sparkle ping, high pitched, instant attack'),
+    'Wrong': (0.5, 0.25, .6, 'Short dull metallic clank, energy blade bouncing off a shield'),
+    'Miss': (0.5, 0.3, .55, 'Short soft low muffled whoosh and thud, a missed target'),
+    'Bomb': (1.2, 1.1, .9, 'Punchy electric explosion with deep bass impact and crackling sparks'),
+    'Wall': (0.8, 0.7, .8, 'Heavy electric force field zap and low hum, hitting an energy barrier'),
+    'Trail': (2.0, 2.0, .45, 'Steady continuous humming energy beam, constant tone and volume, seamless loop'),
+    'Held': (0.7, 0.6, .55, 'Short bright rising synth shimmer, success'),
+    'Boost': (0.6, 0.55, .5, 'Quick rising power-up synth sweep'),
+    'Build': (3.0, 3.0, .7, 'Tense synth riser, white noise sweep steadily rising in pitch and volume to a peak'),
+    'Drop': (2.0, 1.9, .95, 'Massive cinematic bass drop impact, deep sub boom with a bright shockwave'),
+    'Low': (0.8, 0.7, .5, 'Two low pulsing synth warning beeps, energy running low'),
+    # Between songs
+    'Pause': (0.6, 0.5, .55, 'Synth tape slowing to a stop, falling pitch, short'),
+    'Resume': (0.6, 0.5, .55, 'Synth tape spinning up to speed, rising pitch, short'),
+    'Failed': (2.0, 1.9, .75, 'Power shutting down, energy core dying, falling synth drone'),
+    'Finish': (2.2, 2.2, .7, 'Triumphant short synthwave fanfare stinger, level complete'),
+    'Best': (2.0, 2.0, .7, 'Glittering celebratory synth arpeggio rising into a bright shimmer, new high score'),
+}
+RATE = 48000
+
+
+def fetch(key, text, seconds):
+    body = json.dumps({'text': STYLE + text, 'duration_seconds': seconds, 'prompt_influence': .6}).encode()
+    request = urllib.request.Request('https://api.elevenlabs.io/v1/sound-generation?output_format=pcm_48000', body,
+                                     {'xi-api-key': key, 'Content-Type': 'application/json', 'User-Agent': 'sfx-tool'})
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(request, timeout=90) as reply:
+                return np.frombuffer(reply.read(), '<i2').astype(np.float32) / 32768
+        except urllib.error.HTTPError as error:
+            if error.code != 429 or attempt == 3:
+                raise RuntimeError(f'HTTP {error.code}: {error.read()[:300].decode(errors="replace")}')
+            time.sleep(3 * (attempt + 1))
+
+
+def finish(name, sound, keep, peak):
+    level = np.abs(sound).max()
+    if level < .003:
+        raise RuntimeError('silent')
+    # Start on the attack, so that a cut is heard as it happens.
+    if name != 'Build':
+        first = int(np.argmax(np.abs(sound) > level * .12))
+        sound = sound[max(0, first - 48):]
+    sound = sound[:int(keep * RATE)].copy()
+    if name == 'Trail':
+        # Blend the end into the start, so that it can loop.
+        n = RATE // 4
+        ramp = np.sqrt(np.linspace(0, 1, n, dtype=np.float32))
+        sound[:n] = sound[:n] * ramp + sound[-n:] * ramp[::-1]
+        sound = sound[:-n]
+    else:
+        n = int(len(sound) * (.03 if name == 'Build' else .4))
+        sound[-n:] *= np.linspace(1, 0, n, dtype=np.float32) ** 1.5
+        sound[:24] *= np.linspace(0, 1, 24, dtype=np.float32)
+    return sound * (peak / np.abs(sound).max())
+
+
+def make(key, name):
+    seconds, keep, peak, text = SOUNDS[name]
+    try:
+        sound = finish(name, fetch(key, text, seconds), keep, peak)
+    except RuntimeError as error:
+        return f'{name}: FAILED, {error}'
+    with wave.open(str(OUT / f'{name}.wav'), 'wb') as out:
+        out.setparams((1, 2, RATE, 0, 'NONE', ''))
+        out.writeframes((sound * 32767).astype('<i2').tobytes())
+    third = max(1, len(sound) // 3)
+    parts = ' '.join(f'{np.sqrt(np.mean(sound[i * third:(i + 1) * third] ** 2)):.2f}' for i in range(3))
+    return f'{name}: {len(sound) / RATE:.2f} s, loudness by thirds {parts}, peak at {np.argmax(np.abs(sound)) / RATE * 1000:.0f} ms'
+
+
+if __name__ == '__main__':
+    key = Path(sys.argv[1]).read_text().strip()
+    OUT.mkdir(parents=True, exist_ok=True)
+    names = sys.argv[2:] or [n for n in SOUNDS if not (OUT / f'{n}.wav').exists()]
+    with ThreadPoolExecutor(3) as pool:
+        results = list(pool.map(lambda n: make(key, n), names))
+    print('\n'.join(results))
+    sys.exit(any('FAILED' in r for r in results))

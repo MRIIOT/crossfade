@@ -14,7 +14,7 @@ $core = "$root\unreal\Source\Jigga\Core"
 Set-Content "$out\build.bat" @"
 @call "$studio\VC\Auxiliary\Build\vcvars64.bat" >nul 2>nul
 @cd /d "$out"
-@cl /nologo /std:c++20 /O2 /EHsc /W4 "/I$core" "$root\unreal\Tests\rhythm.cpp" "$core\JiggaCore.cpp" "$core\JiggaPattern.cpp" /Fe:rhythm.exe
+@cl /nologo /std:c++20 /O2 /EHsc /W4 "/I$core" "$root\unreal\Tests\rhythm.cpp" "$core\*.cpp" /Fe:rhythm.exe
 "@
 & cmd /c "$out\build.bat"
 if ($LASTEXITCODE -ne 0) { throw 'The rhythm code did not compile.' }

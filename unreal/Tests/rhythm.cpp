@@ -5,6 +5,7 @@
 #include "JiggaCore.h"
 #include "JiggaPattern.h"
 #include "PreviewPulse.h"
+#include "JiggaStage.h"
 
 #include <algorithm>
 #include <cmath>
@@ -43,7 +44,8 @@ Limits LimitsFor(Difficulty Level, int Sabers)
 
 void CheckPlayable(const std::string& Name, const Options& O)
 {
-	const std::vector<Note> Notes = MakeChart(O);
+	const Chart Made = MakeLevel(O);
+	const std::vector<Note>& Notes = Made.Notes;
 	const Limits L = LimitsFor(O.Level, O.Sabers);
 	const std::string Where = Name + ", level " + std::to_string((int)O.Level) + ", " + std::to_string(O.Sabers) + " saber: ";
 	double Last[2] = { -9, -9 }, Previous = -9;
@@ -62,7 +64,7 @@ void CheckPlayable(const std::string& Name, const Options& O)
 		if (Before && N.Time - Before->Time < 1.2) 
 		{
 			// A saber may repeat its direction to join a pair, given time.
-			const bool bRewound = N.Time - Before->Time >= 0.5 && Times[N.Time] == 2;
+			const bool bRewound = (N.Time - Before->Time >= 0.5 && Times[N.Time] == 2) || Before->Hold > 0;
 			Jerks += N.Cut != AnyWay && !bRewound && Turn(N.Cut, (Before->Cut + 4) % 8) > (N.Time - Before->Time < 0.6 ? 1 : 3);
 		}
 		const Note* Other = Swung[1 - N.Side];
@@ -82,8 +84,10 @@ void CheckPlayable(const std::string& Name, const Options& O)
 		{
 			std::vector<Blade> Blades;
 			for (Hand H : { Left, Right }) if (O.Sabers == 2 || H == O.Solo) Blades.push_back(PlayWell(Path, H, T));
-			G.Update(T, Blades);
+			const Vec Head = DodgeWell(G.Walls, T);
+			G.Update(T, Blades, &Head);
 		}
+		if (!bBackwards) Check(!G.BombsHit && !G.WallsHit && !G.TrailsLost && !G.bFailed, Where + std::to_string(G.BombsHit) + " bombs and " + std::to_string(G.WallsHit) + " walls hit, " + std::to_string(G.TrailsLost) + " trails lost, energy " + std::to_string(G.Energy));
 		const std::string Got = std::to_string(G.Hits) + " of " + std::to_string(Notes.size()) + " cut, " + std::to_string(G.Perfect) + " perfect, average " + std::to_string(G.AverageCut());
 		if (!bBackwards) Check(G.Misses == 0 && G.Perfect >= 0.9 * G.Hits, Where + "following the arrows: " + Got);
 		else Check(G.Perfect <= 0.1 * Notes.size(), Where + "swinging backwards: " + Got);
@@ -95,7 +99,8 @@ void CheckPlayable(const std::string& Name, const Options& O)
 		Same = std::min(Same, N.Time - Last[N.Side]);
 		Last[N.Side] = Previous = N.Time;
 		Count[N.Side]++;
-		bPlaces &= std::abs(N.Position.X) <= 0.461 && N.Position.Y >= -0.531 && N.Position.Y <= -0.099;
+		bPlaces &= std::abs(N.Position.X) <= (O.Mods().bWalls ? 0.601 : 0.461) && N.Position.Y >= -0.531 && N.Position.Y <= -0.099;
+		if (Made.Walls.size()) continue;
 		if (O.Sabers == 2) bPlaces &= (N.Position.X < 0) == (N.Side == Left);
 		else bPlaces &= N.Side == O.Solo && std::abs(N.Position.X) <= 0.231;
 	}
@@ -167,6 +172,170 @@ const Song Invented[] = {
 	{ "garage 132, swung", 132, "x.........x.....", "....x.......x...", "..x.", "x..x..x...x..x..", 0.6 },
 	{ "long breakdown 128", 128, "x...", "....x...", "x.x.", "x.....x.", 0.5, 0.4, 0.65 },
 };
+
+// Walls, bombs, energy, trails, drops, memory and practice.
+void Elements()
+{
+	const std::vector<float> Audio = Render(Invented[10], 60);
+	Options O;
+	O.Duration = 60;
+	O.Beat = AnalyzeTempo({ Audio.data() }, Audio.size(), Rate);
+	auto Play = [](const Options& Setup, auto Blades, auto Head)
+	{
+		Game G(Setup);
+		for (double T = 0; !G.bFinished; T += 1 / 72.0) { const Vec At = Head(G, T); G.Update(T, Blades(G, T), &At); }
+		return G;
+	};
+	auto Well = [](const Game& G, double T) { return std::vector<Blade>{ PlayWell(G.Notes, Left, T), PlayWell(G.Notes, Right, T) }; };
+	auto Nobody = [](const Game&, double) { return std::vector<Blade>(); };
+	auto Dodge = [](const Game& G, double T) { return DodgeWell(G.Walls, T); };
+	auto Still = [](const Game&, double) { return Vec{}; };
+
+	for (int L = 0; L < 3; L++)
+	{
+		O.Level = Difficulty(L);
+		Modifiers All = UsualFor(O.Level);
+		All.bWalls = All.bBombs = All.bEnergy = All.bTrails = All.bDrop = true;
+		O.Chosen = All;
+		const std::string Name = "level " + std::to_string(L) + ": ";
+		const Chart Made = MakeLevel(O);
+		int Trails = 0;
+		for (const Note& N : Made.Notes) Trails += N.Hold > 0;
+		printf("Elements, level %d: %d walls, %d bombs, %d trails, %d drops\n", L, (int)Made.Walls.size(), (int)Made.Bombs.size(), Trails, (int)Made.Drops.size());
+		Check(Made.Walls.size() >= 3 && Made.Bombs.size() >= 4, Name + "too few walls or bombs");
+		Check(Made.Drops.size() == 1 && std::abs(Made.Drops[0].Time - 0.65 * 60) < 2.5, Name + "the drop after the breakdown wasn't found");
+		if (Made.Drops.size())
+		{
+			int Together = 0;
+			for (const Note& N : Made.Notes) Together += std::abs(N.Time - Made.Drops[0].Time) < 0.02;
+			Check(Together == 2, Name + "the drop lands on " + std::to_string(Together) + " blocks");
+		}
+		for (const Wall& W : Made.Walls)
+			for (const Note& N : Made.Notes)
+			{
+				// The wall passes the cutting distance a little before it reaches the head.
+				const double Early = -HitZ / N.Speed;
+				if (N.Time < W.From - Early - 0.03 || N.Time > W.To - Early + 0.03) continue;
+				const bool bInside = W.Side ? N.Position.X * W.Side > -WallEdge - 0.1 : N.Position.Y > WallBottom - 0.1;
+				Check(!bInside, Name + "a block is inside a wall");
+			}
+
+		Check(Play(O, Well, Still).WallsHit == (int)Made.Walls.size(), Name + "standing still should hit every wall");
+		const Game Lazy = Play(O, Nobody, Dodge);
+		Check(Lazy.bFailed && Lazy.WallsHit == 0, Name + "doing nothing should run out of energy");
+		O.Chosen->bEnergy = false;
+		Check(!Play(O, Nobody, Dodge).bFailed, Name + "failed with energy switched off");
+		auto Drag = [&](const Game& G, double T)
+		{
+			std::vector<Blade> Out = Well(G, T);
+			for (const Bomb& B : G.Bombs) if (std::abs(B.Time - T) < 0.1) Out[1] = { Right, { B.Position.X, B.Position.Y, 0 }, { B.Position.X, B.Position.Y, -1 } };
+			return Out;
+		};
+		Check(Play(O, Drag, Dodge).BombsHit >= 0.8 * Made.Bombs.size(), Name + "bombs didn't notice a saber");
+
+		// Memory: every hidden phrase copies the one before it.
+		O.Chosen = UsualFor(O.Level);
+		O.Chosen->bMemory = true;
+		std::vector<Note> Call, Echo;
+		int Phrases = 0;
+		bool bSame = true;
+		auto Compare = [&]
+		{
+			if (Echo.empty()) return;
+			Phrases++;
+			bSame &= Call.size() == Echo.size();
+			for (size_t I = 0; I < Call.size() && I < Echo.size(); I++)
+				bSame &= Call[I].Side == Echo[I].Side && Call[I].Cut == Echo[I].Cut && Call[I].Position.X == Echo[I].Position.X && Call[I].Position.Y == Echo[I].Position.Y
+					&& std::abs((Echo[I].Time - Echo[0].Time) - (Call[I].Time - Call[0].Time)) < 0.03;
+			Call.clear(); Echo.clear();
+		};
+		for (const Note& N : MakeChart(O))
+		{
+			if (N.bCall) { Compare(); Call.push_back(N); }
+			else if (N.bEcho) Echo.push_back(N);
+			else Compare();
+		}
+		Compare();
+		Check(Phrases >= 3 && bSame, Name + std::to_string(Phrases) + " hidden phrases" + (bSame ? "" : ", and one differs from its call"));
+		CheckPlayable("memory", O);
+
+		// Practice: the same level, slower or from partway in.
+		O.Chosen.reset();
+		const std::vector<Note> Usual = MakeChart(O);
+		O.Slow = 1.5;
+		const std::vector<Note> Slower = MakeChart(O);
+		bool bScaled = Usual.size() == Slower.size();
+		for (size_t I = 0; I < Usual.size() && bScaled; I++) bScaled &= std::abs(Slower[I].Time - 1.5 * Usual[I].Time) < 1e-6 && Slower[I].Cut == Usual[I].Cut;
+		Check(bScaled, Name + "slower practice changes the blocks");
+		for (O.StartAt = 5; O.StartAt < 55; O.StartAt += 1.5)
+		{
+			O.Chosen = UsualFor(O.Level);
+			O.Chosen->bMemory = true;
+			bool bShown = false;
+			for (const Note& N : MakeChart(O)) { bShown |= N.bCall; Check(bShown || !N.bEcho, "a phrase from memory was never shown"); }
+			O.Chosen.reset();
+		}
+		O.StartAt = 45;
+		const Chart Late = MakeLevel(O);
+		Check(Late.Notes.size() && Late.Notes[0].Time >= 47.2 && Late.Notes.size() < Slower.size(), Name + "practice starts in the wrong place");
+		O.Slow = 1;
+		O.StartAt = 0;
+	}
+
+	// Following a trail pays. Letting it go doesn't.
+	int Trails = 0;
+	for (int L = 0; L < 3; L++)
+		for (const Song& S : { Invented[4], Invented[6], Invented[10] })
+		{
+			std::vector<float> Ringing = Render(S, 60);
+			// A long chord under every other bar.
+			for (size_t I = 0; I < Ringing.size(); I++)
+				if (std::fmod((I / Rate - Offset) * S.Bpm / 60 + 8, 8) < 4)
+					for (double Hz : { 220.0, 277.0, 330.0, 660.0, 1320.0 }) Ringing[I] += float(0.06 * std::sin(6.28318 * Hz * I / Rate));
+			O.Beat = AnalyzeTempo({ Ringing.data() }, Ringing.size(), Rate);
+			O.Level = Difficulty(L);
+			O.Chosen = UsualFor(O.Level);
+			const Game Good = Play(O, Well, Dodge);
+			auto Drop = [&](const Game& G, double T)
+			{
+				std::vector<Blade> Out = Well(G, T);
+				for (const Game::Trail& Each : G.Trails) if (T > Each.Note.Time + 0.15) Out[Each.Note.Side].Tip.Y += 2;
+				return Out;
+			};
+			const Game Loose = Play(O, Drop, Dodge);
+			Trails += Good.TrailsHeld;
+			Check(Loose.TrailsHeld == 0 && Loose.TrailsLost == Good.TrailsHeld && Loose.Score <= Good.Score, std::string(S.Name) + ": trails held without a saber");
+		}
+	Check(Trails > 0, "no trails in any song");
+
+	// Slowed audio keeps its length, pitch and timing.
+	std::vector<int16_t> Clicks(size_t(8 * 48000 * 2));
+	for (int B = 0; B < 16; B++)
+		for (int I = 0; I < 4800; I++)
+			for (int C = 0; C < 2; C++) Clicks[size_t((B * 24000 + 2400 + I) * 2 + C)] = int16_t(20000 * std::exp(-I / 900.0) * std::sin(I * 0.0576));
+	for (double Factor : { 1.25, 1.6667 })
+	{
+		const std::vector<int16_t> Slow = Stretch(Clicks, Factor);
+		Check(std::abs(Slow.size() / double(Clicks.size()) - Factor) < 0.001, "slowed audio has the wrong length");
+		double Worst = 0;
+		for (int B = 0; B < 16; B++)
+		{
+			const long long Expected = (long long)((B * 24000 + 2400) * Factor);
+			long long Found = -99999;
+			for (long long I = Expected - 4000; I < Expected + 4000 && Found < 0; I++) if (I >= 0 && std::abs(Slow[size_t(I * 2)]) > 6000) Found = I;
+			Worst = std::max(Worst, std::abs(double(Found - Expected)) / 48);
+		}
+		std::vector<int16_t> Tone(size_t(4 * 48000 * 2));
+		for (size_t I = 0; I < Tone.size(); I++) Tone[I] = int16_t(12000 * std::sin(6.28318 * 440 * double(I / 2) / 48000));
+		const std::vector<int16_t> Long = Stretch(Tone, Factor);
+		int Crossings = 0;
+		for (size_t I = 48000; I < 48000 * 3; I++) Crossings += (Long[I * 2] < 0) != (Long[I * 2 + 2] < 0);
+		const double Heard = Crossings / 4.0;
+		printf("Slowed %.2f times: beats within %.1f ms, 440 Hz becomes %.0f Hz\n", Factor, Worst, Heard);
+		Check(Worst < 22, "slowed beats move by " + std::to_string(Worst) + " ms");
+		Check(std::abs(Heard - 440) < 6, "slowing changes the pitch");
+	}
+}
 
 void Test()
 {
@@ -243,7 +412,10 @@ void Test()
 					O.Beat = Each;
 					O.Level = Difficulty(L);
 					O.Sabers = Sabers;
-					const Modifiers M{ (Mask & 1) != 0, (Mask & 2) != 0, (Mask & 4) != 0, (Mask & 8) != 0, (Mask & 16) != 0, Mask / 32 };
+					Modifiers M{ (Mask & 1) != 0, (Mask & 2) != 0, (Mask & 4) != 0, (Mask & 8) != 0, (Mask & 16) != 0, Mask / 32 };
+					// Spread the 64 combinations of the rest across these.
+					const int Rest = (Mask * 37 + L * 11 + Sabers * 5) % 64;
+					M.bWalls = Rest & 1; M.bBombs = Rest & 2; M.bEnergy = Rest & 4; M.bTrails = Rest & 8; M.bDrop = Rest & 16; M.bMemory = Rest & 32;
 					O.Chosen = M;
 					const std::string Name = "modifiers " + std::to_string(Mask);
 					if (!Each.Heard.Flux.empty()) CheckPlayable(Name, O);
@@ -265,6 +437,8 @@ void Test()
 					Check(M.bQuick || !Fine, Name + ": sixteenths remain");
 					if (M.bQuick && L == 2 && !Each.Heard.Flux.empty()) Check(Fine > 0, Name + ": no sixteenths");
 				}
+
+	Elements();
 
 	// Pulse training has beats but no recording to follow.
 	Options Training;
@@ -331,7 +505,7 @@ void Test()
 // ---- Real songs
 
 struct Point { double Time, Sound, Kick, Snare; char Mark; bool bByEar; std::string Place; };
-struct Studied { std::string Name; Tempo Beat; std::vector<Note> Notes; std::vector<Point> Points; };
+struct Studied { std::string Name; Tempo Beat; std::vector<Note> Notes; std::vector<Point> Points; double Length = 0; };
 
 void Report(Difficulty Level, int Count, char** Files)
 {
@@ -356,6 +530,7 @@ void Report(Difficulty Level, int Count, char** Files)
 		S.Name = S.Name.substr(0, std::min<size_t>(26, S.Name.rfind('.')));
 		S.Beat = O.Beat;
 		S.Notes = MakeChart(O);
+		S.Length = O.Duration;
 		for (Difficulty D : { Difficulty::Easy, Difficulty::Normal, Difficulty::Hard })
 			for (int Sabers : { 2, 1 }) { Options P = O; P.Level = D; P.Sabers = Sabers; CheckPlayable(S.Name, P); }
 		// These steps match the blocks only where no beats were skipped or added.
@@ -445,6 +620,30 @@ void Report(Difficulty Level, int Count, char** Files)
 	double Sum[5] = {};
 	for (const Doubles& T : Totals) for (int I = 0; I < 5; I++) Sum[I] += T[I] / Totals.size();
 	printf("  %-27s %8.0f%% %6.0f%% %8.0f%% %7.0f%% %15.2f\n", "average", Sum[0], Sum[1], Sum[2], Sum[3], Sum[4]);
+
+	printf("\nWhat else is in each song?\n");
+	for (const Studied& S : Songs)
+	{
+		Options O;
+		O.Level = Level;
+		O.Beat = S.Beat;
+		O.Duration = S.Length;
+		O.Chosen = UsualFor(Level);
+		O.Chosen->bWalls = O.Chosen->bBombs = true;
+		const Chart Made = MakeLevel(O);
+		int Trails = 0, Ducks = 0, Echoes = 0;
+		for (const Note& N : Made.Notes) Trails += N.Hold > 0;
+		for (const Wall& W : Made.Walls) Ducks += !W.Side;
+		O.Chosen->bMemory = true;
+		for (const Note& N : MakeChart(O)) Echoes += N.bEcho;
+		printf("  %-27s %3d walls (%d ducks)  %3d bombs  %3d trails  %4d blocks from memory  drops at", S.Name.c_str(), (int)Made.Walls.size(), Ducks, (int)Made.Bombs.size(), Trails, Echoes);
+		for (const Drop& D : Made.Drops) printf(" %d:%02d", int(D.Time) / 60, int(D.Time) % 60);
+		printf("\n");
+		O.Chosen->bEnergy = true;
+		CheckPlayable(S.Name + ", everything on", O);
+		O.Chosen->bMemory = false;
+		CheckPlayable(S.Name + ", everything but memory", O);
+	}
 
 	printf("\n3. How do the cuts go?\n  %-27s", "song");
 	for (const char* Way : { "right", "up-rt", "up", "up-lf", "left", "dn-lf", "down", "dn-rt" }) printf(" %6s", Way);
