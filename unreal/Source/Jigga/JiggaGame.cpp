@@ -752,6 +752,7 @@ void AJiggaPawn::Tick(float Dt)
 
 	const bool bPlaying = Mode == EMode::Playing;
 	MenuCard->SetVisibility(!bPlaying);
+	MenuPanel->SetNod(Mode == EMode::Menu && !bSearching && !bSettings && Portrait ? Audio->PreviewNod() : 0.f);
 	HudCard->SetVisibility(bPlaying);
 	if (bPlaying) DrawHud(Time);
 	else DrawMenu();

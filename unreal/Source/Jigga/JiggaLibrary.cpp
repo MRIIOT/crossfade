@@ -370,6 +370,7 @@ void AJiggaPawn::DrawLibrary()
 		C.Items.Last().UV = FBox2f(FVector2f(0, 0), FVector2f(.68f, 1));
 		C.Image(Portrait, 858, 6, 312, 316);
 		C.Items.Last().UV = FBox2f(FVector2f(.68f, 0), FVector2f(1, 1));
+		C.Items.Last().bPortrait = true;
 		C.Image(Nightfall, 564, 78, 496, 166);
 	}
 	// Keep search accessible from every scroll position without using a song slot.

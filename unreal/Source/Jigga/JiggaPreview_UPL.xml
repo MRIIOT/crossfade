@@ -8,8 +8,27 @@
     private String jiggaPath = "";
     private boolean jiggaPaused;
     private float jiggaVolume;
+    private volatile long jiggaStartMs = -1;
+    private final android.os.Handler jiggaClock = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable jiggaSample = new Runnable() {
+        public void run() {
+            if (jiggaPreview == null) return;
+            try {
+                jiggaStartMs = jiggaPreview.isPlaying()
+                    ? android.os.SystemClock.elapsedRealtime() - jiggaPreview.getCurrentPosition() : -1;
+                jiggaClock.postDelayed(this, 150);
+            } catch (IllegalStateException e) { jiggaStartMs = -1; }
+        }
+    };
+
+    public long AndroidThunkJava_JiggaPreviewMs() {
+        long start = jiggaStartMs;
+        return start < 0 ? -1 : android.os.SystemClock.elapsedRealtime() - start;
+    }
 
     private void jiggaRelease() {
+        jiggaClock.removeCallbacks(jiggaSample);
+        jiggaStartMs = -1;
         if (jiggaPreview != null) {
             jiggaPreview.release();
             jiggaPreview = null;
@@ -26,6 +45,7 @@
                 if (p != jiggaPreview) return;
                 p.setVolume(jiggaVolume, jiggaVolume);
                 p.start();
+                jiggaSample.run();
                 android.util.Log.i("JiggaPreview", "Preview started");
             });
             player.setOnErrorListener((p, what, extra) -> {
@@ -62,6 +82,6 @@
         <insert>if (jiggaPaused) { jiggaPaused = false; jiggaOpen(); }</insert>
     </gameActivityOnResumeAdditions>
     <proguardAdditions>
-        <insert>-keepclassmembers class com.epicgames.unreal.GameActivity { public void AndroidThunkJava_JiggaPreview(java.lang.String,float); }</insert>
+        <insert>-keepclassmembers class com.epicgames.unreal.GameActivity { public void AndroidThunkJava_JiggaPreview(java.lang.String,float); public long AndroidThunkJava_JiggaPreviewMs(); }</insert>
     </proguardAdditions>
 </root>

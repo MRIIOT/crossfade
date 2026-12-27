@@ -6,7 +6,7 @@
 /** A list of boxes and text, in panel pixels, with the areas that can be selected. */
 struct FJiggaCanvas
 {
-	struct FItem { bool bText; FVector2D At, Size; FString Text; float Height; FLinearColor Color; int32 Align; float Radius = 0; TWeakObjectPtr<UObject> Art = nullptr; bool bSpin = false; bool bMarquee = false; FBox2f UV = FBox2f(ForceInit); };
+	struct FItem { bool bText; FVector2D At, Size; FString Text; float Height; FLinearColor Color; int32 Align; float Radius = 0; TWeakObjectPtr<UObject> Art = nullptr; bool bSpin = false; bool bMarquee = false; FBox2f UV = FBox2f(ForceInit); bool bPortrait = false; };
 	struct FButton { FString Label; FBox2D Area; TFunction<void()> Action; };
 	TArray<FItem> Items;
 	TArray<FButton> Buttons;
@@ -35,12 +35,14 @@ public:
 	void Construct(const FArguments& Args) { Size = Args._Size; }
 	void Show(const FJiggaCanvas& Canvas);
 	void SetTips(FVector2D Left, FVector2D Right);
+	void SetNod(float Value);
 	virtual FVector2D ComputeDesiredSize(float) const override { return Size; }
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Culling, FSlateWindowElementList& Out,
 		int32 Layer, const FWidgetStyle& Style, bool bParentEnabled) const override;
 
 private:
 	FSlateBrush LogoBrush;
+	float Nod = 0;
 	double TitleStart = 0;
 	bool bAnimated = false;
 	virtual void Tick(const FGeometry&, double, float) override;

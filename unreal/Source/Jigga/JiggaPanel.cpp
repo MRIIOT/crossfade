@@ -67,6 +67,13 @@ void FJiggaCanvas::Button(double X, double Y, double W, double H, const FString&
 	if (Action) Buttons.Add({ Label, FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), MoveTemp(Action) });
 }
 
+void SJiggaPanel::SetNod(float Value)
+{
+	if (Nod == Value) return;
+	Nod = Value;
+	Invalidate(EInvalidateWidgetReason::Paint);
+}
+
 // Laser motion must repaint even while the cached menu and hover target stay unchanged.
 void SJiggaPanel::SetTips(FVector2D Left, FVector2D Right)
 {
@@ -99,7 +106,13 @@ int32 SJiggaPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, co
 				Cover.SetUVRegion(FBox2f(Margin, FVector2f(1.f) - Margin));
 			}
 			const auto Bounds = Geometry.ToPaintGeometry(FVector2f(Item.Size), FSlateLayoutTransform(FVector2f(Item.At)));
-			if (Item.bSpin)
+			if (Item.bPortrait && Nod > 0)
+			{
+				// Hinge at the luminous stroke where the two texture slices meet.
+				FSlateDrawElement::MakeRotatedBox(Out, Layer, Bounds, &Cover, ESlateDrawEffect::None,
+					Nod * .076f, FVector2f(0, Item.Size.Y * .92f), FSlateDrawElement::RelativeToElement, Item.Color);
+			}
+			else if (Item.bSpin)
 			{
 				const float Angle = float(FMath::Fmod(FPlatformTime::Seconds(), 9.0) * UE_TWO_PI / 9.0);
 				FSlateDrawElement::MakeRotatedBox(Out, Layer, Bounds, &Cover, ESlateDrawEffect::None,

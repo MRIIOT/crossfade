@@ -38,6 +38,7 @@ public:
 
 	/** Stream a local file via Android. An empty path releases the preview. */
 	void Preview(const FString& Path = FString(), bool bVolumeOnly = false);
+	float PreviewNod();
 	void Play(std::shared_ptr<FJiggaTrack> Track, double Position);
 	void Stop();
 	/** The song position heard at a CLOCK_MONOTONIC time in seconds. */
@@ -53,6 +54,8 @@ public:
 	void Render(int16* Out, int32 Frames, int64 FirstFrame);
 
 private:
+	struct FPreview;
+	std::shared_ptr<FPreview> PreviewState;
 	void Open();
 	void Close();
 

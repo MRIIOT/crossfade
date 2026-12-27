@@ -4,6 +4,7 @@
 //   rhythm report <level> <file>...   compare songs (44.1 kHz stereo float32)
 #include "JiggaCore.h"
 #include "JiggaPattern.h"
+#include "PreviewPulse.h"
 
 #include <algorithm>
 #include <cmath>
@@ -169,6 +170,13 @@ const Song Invented[] = {
 
 void Test()
 {
+	Doubles Preview{0, .6, 1.2, 1.6, 2, 2.4, 2.8};
+	Check(PreviewPulse({}, 0) == 0 && PreviewPulse(Preview, 3) == 0, "idle portrait");
+	Check(PreviewPulse(Preview, .6) == 1 && PreviewPulse(Preview, 1.6) == 1, "portrait lands on changing beats");
+	Check(PreviewPulse(Preview, .6 * .62) < .001, "portrait lifts between beats");
+	const float Before = PreviewPulse(Preview, 1.35);
+	JoinPreview(Preview, {1.21, 1.61, 2.01, 2.41, 2.81, 3.21}, 1.35);
+	Check(PreviewPulse(Preview, 1.35) == Before && PreviewPulse(Preview, 2.41) == 1, "continuous portrait across analysis windows");
 	std::map<std::string, std::string> Rhythms;
 	for (const Song& S : Invented)
 	{
