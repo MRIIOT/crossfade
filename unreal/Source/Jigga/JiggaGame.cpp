@@ -456,6 +456,7 @@ void AJiggaPawn::PoseSabers()
 void AJiggaPawn::PointAtMenu()
 {
 	Pointer = FVector2D(-1);
+	FVector2D Tips[2] = { FVector2D(-1), FVector2D(-1) };
 	for (int32 H = 0; H < 2; H++)
 	{
 		const bool bShow = Mode != EMode::Playing && bTracked[H] && !bDemo;
@@ -472,12 +473,21 @@ void AJiggaPawn::PointAtMenu()
 			if (Reach > 0 && FBox2D(FVector2D(0), MenuPixels).IsInside(At))
 			{
 				Distance = Reach;
+				Tips[H] = At;
 				if (H == Pointing || !bTracked[1 - H]) Pointer = At;
 			}
 		}
 		Lasers[H]->SetWorldLocationAndRotation(From, Along.ToOrientationQuat());
 		Lasers[H]->SetWorldScale3D(FVector(Distance / 100, 1, 1));
 	}
+#if !UE_BUILD_SHIPPING && !PLATFORM_ANDROID
+	if (bDemo && FParse::Param(FCommandLine::Get(), TEXT("JiggaTips")))
+	{
+		Tips[0] = FVector2D(124, 321);
+		Tips[1] = Pointer = FVector2D(593, 195);
+	}
+#endif
+	MenuPanel->SetTips(Tips[0], Tips[1]);
 }
 
 void AJiggaPawn::Quit()
@@ -804,6 +814,7 @@ void AJiggaPawn::DrawMenu()
 	FJiggaCanvas& C = Menu;
 	C.Items.Reset();
 	C.Buttons.Reset();
+	C.Badges.Reset();
 	const double W = MenuPixels.X, H = MenuPixels.Y;
 	C.Logo = bBrowse && !bSearching ? Nightfall.Get() : nullptr;
 	if (!C.Logo) C.Box(0, 0, W, H, FLinearColor(0.004f, 0.007f, 0.028f, 0.96f));

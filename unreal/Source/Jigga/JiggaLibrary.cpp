@@ -266,10 +266,14 @@ void AJiggaPawn::DrawLibrary()
 	const TCHAR* Hands[] = { TEXT("Left"), TEXT("Right"), TEXT("Both") };
 	auto Cycle = [&](int32 X, const FString& Label, const FString& Value, TFunction<void()> Advance)
 	{
-		C.Box(X, 313, 150, 139, Ink, 16);
-		C.Text(Label, X + 75, 341, 21, Lilac, 136);
-		C.Button(X, 369, 150, 83, Value + TEXT("  >"), 26, true, MoveTemp(Advance));
-		C.Buttons.Last().Label = Label;
+		const bool bHover = C.Hover(X, 290, 150, 186);
+		const bool bSabers = Label == TEXT("SABERS");
+		C.Box(X, 290, 150, 186, bHover ? Snow : bSabers ? Cyan : FLinearColor(FColor(255, 146, 52)), 72);
+		C.Box(X + 3, 293, 144, 180, bHover ? FLinearColor(FColor(50, 40, 104)) : Ink, 69);
+		C.Badges.Add({ FVector2f(X + 75, 351), bSabers ? Setup : Level, bSabers, bHover });
+		C.Text(Value, X + 75, 408, 31, Snow, 134);
+		C.Text(Label, X + 75, 438, 18, Lilac, 110);
+		C.Buttons.Add({ Label, FBox2D(FVector2D(X, 290), FVector2D(X + 150, 476)), MoveTemp(Advance) });
 	};
 	Cycle(10, TEXT("DIFFICULTY"), Difficulties[Level], [this] { Level = (Level + 1) % 3; SavePrefs(); });
 	Cycle(1120, TEXT("SABERS"), Hands[Setup], [this] { Setup = (Setup + 1) % 3; SavePrefs(); });

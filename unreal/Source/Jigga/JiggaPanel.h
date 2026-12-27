@@ -10,6 +10,8 @@ struct FJiggaCanvas
 	struct FButton { FString Label; FBox2D Area; TFunction<void()> Action; };
 	TArray<FItem> Items;
 	TArray<FButton> Buttons;
+	struct FBadge { FVector2f Center; int32 Value; bool bSabers, bHover; };
+	TArray<FBadge> Badges;
 	FVector2D Pointer = FVector2D(-1);
 
 	UObject* Logo = nullptr;
@@ -28,7 +30,8 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& Args) { Size = Args._Size; }
-	void Show(const FJiggaCanvas& Canvas) { LogoBrush.SetResourceObject(Canvas.Logo); Items = Canvas.Items; Invalidate(EInvalidateWidgetReason::Paint); }
+	void Show(const FJiggaCanvas& Canvas) { LogoBrush.SetResourceObject(Canvas.Logo); Items = Canvas.Items; Badges = Canvas.Badges; Invalidate(EInvalidateWidgetReason::Paint); }
+	void SetTips(FVector2D Left, FVector2D Right);
 	virtual FVector2D ComputeDesiredSize(float) const override { return Size; }
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Culling, FSlateWindowElementList& Out,
 		int32 Layer, const FWidgetStyle& Style, bool bParentEnabled) const override;
@@ -37,4 +40,6 @@ private:
 	FSlateBrush LogoBrush;
 	FVector2D Size;
 	TArray<FJiggaCanvas::FItem> Items;
+	TArray<FJiggaCanvas::FBadge> Badges;
+	FVector2D Tips[2] = { FVector2D(-1), FVector2D(-1) };
 };
