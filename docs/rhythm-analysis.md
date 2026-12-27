@@ -1,6 +1,6 @@
 # How blocks follow the song
 
-Every song used to get the same blocks. The native Quest game now builds them from each song's own sounds. The WebXR game still has the fixed patterns.
+Every song used to get the same blocks. The native Quest game now builds them from each song's own sounds.
 
 Test the native code on a PC, and compare the songs in a folder (needs Visual Studio's C++ tools and ffmpeg):
 
