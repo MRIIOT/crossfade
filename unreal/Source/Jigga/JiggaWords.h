@@ -38,6 +38,9 @@ public:
 	/** Where a song's swear words are, if it has been learned. */
 	static std::vector<jigga::Span> KnownSwears(const FString& Id, int32 Model);
 
+	/** When each known swear word begins. Empty while the song is being learned, or unfiltered. */
+	std::vector<double> SwearTimes();
+
 	/** A copy of a learned song with the voice cut from its swear words, or nothing if there isn't one yet. */
 	static FString CleanCopy(const FString& Id, int32 Model);
 	/** Remove what was saved for a song. */

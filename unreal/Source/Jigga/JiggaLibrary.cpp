@@ -516,6 +516,10 @@ void AJiggaPawn::DrawModifiers()
 			{ TEXT("Memory"), TEXT("MEMORY"), TEXT("Repeat phrases without seeing them"), TEXT("Memory"), 64, Now.bMemory, 12 },
 		},
 		{
+			{ TEXT("Bleeps"), TEXT("BLEEPS"), !Models.Filter() ? TEXT("Turn on Swear words to use this") : Words && Words->IsLearning() ? TEXT("Starts once the song is learned") : TEXT("Slash hidden words with every saber"),
+				TEXT("Swears"), 66, Models.Filter() && Now.bBleeps, 13, nullptr, Models.Filter() > 0 },
+		},
+		{
 			{ TEXT("Song speed"), TEXT("SONG SPEED"), TEXT("Slow it down to learn it"), TEXT("Slow"), 62, PracticeSpeed > 0, -2, Speeds[PracticeSpeed] },
 			{ TEXT("Start from"), TEXT("START FROM"), TEXT("Skip ahead to a harder part"), TEXT("Start"), 58, PracticeStart > 0, -3, Starts[PracticeStart] },
 			{ TEXT("Tap the beat"), TEXT("TAP THE BEAT"), TEXT("Blocks feel off? Show it the beat"), TEXT("Tap"), 74, bTapFixed, -4, bTapFixed ? TEXT("Tapped") : TEXT("Auto"), Track && Track->bWhole },
@@ -525,8 +529,8 @@ void AJiggaPawn::DrawModifiers()
 	for (int32 I = 0; I < Shown.Num(); I++)
 	{
 		const FDial& Dial = Shown[I];
-		const bool bRow = Shown.Num() == 3;
-		const double X = 560 + I % 3 * 235, Y = bRow ? 387 : 280 + I / 3 * 214;
+		const bool bRow = Shown.Num() <= 3;
+		const double X = Shown.Num() == 1 ? 795 : 560 + I % 3 * 235, Y = bRow ? 387 : 280 + I / 3 * 214;
 		// The gauge spans its dial, and the sabers have their own colours.
 		const bool bOwn = !Dial.Icon || Dial.Bit == -1 || Dial.Bit == 4;
 		if (this->Dial(X, Y, Dial.Name, Dial.Label, bOwn ? nullptr : Dial.Icon, Dial.Size, Dial.bOn, Dial.Value, Dial.bUsable, [this, Bit = Dial.Bit]
@@ -551,13 +555,13 @@ void AJiggaPawn::DrawModifiers()
 		else if (bOwn) C.Image(Orbit[Dial.Icon], X, Top, Dial.Size, Dial.Size, Dial.bOn ? Snow : Tint);
 	}
 	{
-		const TCHAR* Names[] = { TEXT("Stage"), TEXT("Practice"), TEXT("Blocks") };
+		const TCHAR* Names[] = { TEXT("Stage"), TEXT("Words"), TEXT("Practice"), TEXT("Blocks") };
 		const double Size = C.Hover(1155, 322, 118, 160) ? 124 : 112;
 		C.Image(Orbit[TEXT("Dial")], 1214, 376, Size, Size);
 		C.Image(Orbit[TEXT("More")], 1214, 376, Size * .5, Size * .5);
 		C.Box(1157, 430, 114, 40, Ink, 20);
 		C.Text(Names[Page], 1214, 449, 23, Snow, 104);
-		C.Target(TEXT("More"), 1214, 400, 118, 160, [this] { Page = (Page + 1) % 3; });
+		C.Target(TEXT("More"), 1214, 400, 118, 160, [this] { Page = (Page + 1) % 4; });
 	}
 
 	// The same round buttons as the pause menu.

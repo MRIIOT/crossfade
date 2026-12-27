@@ -26,7 +26,8 @@ void AJiggaPawn::ResetEffects()
 	Lights.Clear();
 	for (TArray<FVector>& Each : Trace) Each.Reset();
 	EdgeFlash = 0;
-	DropAt = -100;
+	DropAt = GlitchAt = -100;
+	LastBleep = 0;
 	BuiltFor = -1;
 	LastMultiplier = 1;
 	bLowEnergy = false;
@@ -38,6 +39,8 @@ void AJiggaPawn::React(const jigga::Event& Event, double Time)
 	using EKind = jigga::Event::EKind;
 	const int32 H = Event.BladeSide;
 	const FVector At = ::ToWorld(Event.Note.Position.X, Event.Note.Position.Y, FMath::Min(-.64, Event.Note.Position.Z));
+	// The halves of a missed censored word leave the reaction to the word itself.
+	if (Event.Kind == EKind::Block && Event.Note.Bleep && !Event.bHit) { LastMultiplier = 1; return; }
 	Feedback = FString(Event.Rating).ToUpper();
 	FeedbackUntil = Time + .42;
 	if (Event.Kind == EKind::Wall || Event.Kind == EKind::Bomb)
@@ -58,6 +61,30 @@ void AJiggaPawn::React(const jigga::Event& Event, double Time)
 	{
 		Audio->Cue(Event.bHit ? TEXT("Held") : TEXT("Miss"), Event.bHit ? .45f : .3f);
 		if (Event.bHit) Lights.Burst(::ToWorld(Event.Note.End.X, Event.Note.End.Y, jigga::HitZ), 16, 230, Neon[Event.Note.Side], .45f);
+		return;
+	}
+	if (Event.Kind == EKind::Bleep)
+	{
+		const FVector Middle = ::ToWorld(0, Event.Note.Position.Y, FMath::Min(-.64, Event.Note.Position.Z));
+		FeedbackUntil = Time + .8;
+		if (!Event.bHit)
+		{
+			// The word stays hidden, but the picture breaks up.
+			GlitchAt = Time;
+			Audio->Cue(TEXT("Glitch"), .7f);
+			EdgeFlash = .7f;
+			EdgeColor = Barrier;
+			for (int32 Side = 0; Side < 2; Side++) if (bTracked[Side]) Rumble(Side, .8f, .18f);
+			return;
+		}
+		Feedback += FString::Printf(TEXT("  +%d"), Event.Points);
+		Audio->Cue(TEXT("Censor"), .75f);
+		for (int32 Side = 0; Side < 2; Side++) if (bTracked[Side]) Rumble(Side, 1, .14f);
+		for (int32 I = 0; I < 3; I++) Lights.Ring(Middle, FVector::RightVector, FVector::UpVector, 230 + I * 170, .4f + I * .12f, 11 - I * 2, I == 1 ? White : Neon[I / 2]);
+		Lights.Burst(Middle, 60, 560, White, .6f);
+		// The word is struck out.
+		Lights.Spark(Middle, FVector(0, 1500, 0), White, .2f, 5, 0);
+		Lights.Spark(Middle, FVector(0, -1500, 0), White, .2f, 5, 0);
 		return;
 	}
 	const bool bWrong = Feedback == TEXT("WRONG WAY");
@@ -193,6 +220,45 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 			Lights.Glow(At, 95 * Size, Danger * (.6f + .2f * FMath::Sin(Time * 7)));
 		}
 
+		// ---- Censored words
+		for (const jigga::Note& N : Game->Visible)
+		{
+			if (!N.Bleep) continue;
+			if (N.Bleep > LastBleep) { LastBleep = N.Bleep; Audio->Cue(TEXT("Crackle"), .3f); }
+			const double Eta = N.Time - Time;
+			const float Size = FMath::Clamp((jigga::Lead - Eta) * 4, .01, 1.) * jigga::CubeSize * 50;
+			const FVector At = ToWorld(N.Position) - FVector(Size + 1.5, 0, 0);
+			auto On = [&](double Y, double Z) { return At + FVector(0, Y * Size, Z * Size); };
+			// #! across the two halves, in light.
+			if (N.Side == jigga::Left)
+				for (const double Off : { -.28, .28 })
+				{
+					Lights.Line(On(Off - .1, -.62), On(Off + .1, .62), 4, White);
+					Lights.Line(On(-.62, Off), On(.62, Off), 4, White);
+				}
+			else
+			{
+				Lights.Line(On(0, -.12), On(0, .66), 6, White);
+				Lights.Line(On(0, -.58), On(0, -.44), 7, White);
+			}
+			// Sparks crawl around the outside, never quite settling.
+			const double Out = N.Side ? 1 : -1;
+			const FVector2D Edge[] = { { -Out, 1 }, { Out, 1 }, { Out, -1 }, { -Out, -1 } };
+			for (int32 I = 0; I < 3; I++)
+			{
+				FVector Last = On(Edge[I].X, Edge[I].Y);
+				for (int32 J = 1; J <= 5; J++)
+				{
+					const FVector2D P = FMath::Lerp(Edge[I], Edge[I + 1], J / 5.);
+					const double Wave = J == 5 ? 0 : .1 * FMath::Sin(Time * 17 + J * 2.4 + I * 1.7 + N.Side);
+					const FVector Next = On(P.X * (1.04 + Wave), P.Y * (1.04 + Wave));
+					Lights.Line(Last, Next, 4, FMath::Lerp(White, Neon[N.Side], J / 5.f));
+					Last = Next;
+				}
+			}
+			if (FMath::FRand() < Dt * 26) Lights.Spark(On(Out, FMath::FRandRange(-1., 1.)), FVector(0, Out * 160, FMath::FRandRange(-90.f, 90.f)), White, .25f, 1.2f, 0);
+		}
+
 		// ---- Trails to follow
 		auto Ribbon = [&](const jigga::Note& N, bool bActive, bool bOn)
 		{
@@ -261,6 +327,18 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 			Lights.Quad(At(-60, Side * 28), At(-60, Side * 72), At(60, Side * 72), At(60, Side * 28), Color, FJiggaLights::Ribbon);
 		}
 		EdgeFlash *= FMath::Exp(-Dt * 3.5f);
+	}
+	// A missed word tears the picture into bands that slide apart and fade.
+	if (const double Since = Time - GlitchAt; bPlaying && Since >= 0 && Since < .55)
+	{
+		const FTransform View = Camera->GetComponentTransform();
+		const float Fade = FMath::Square(1 - Since / .55);
+		for (int32 I = 0; I < 9; I++)
+		{
+			const double Z = -26 + I * 6.4 + 2 * FMath::Sin(I * 2.1), Tall = .5 + .5 * (I * 7 % 4), Slide = FMath::Sin(I * 3.7) * 60 * Since, Wide = 14 + I * 11 % 23;
+			auto At = [&](double Y, double Up) { return View.TransformPosition(FVector(60, Slide + Y, Up)); };
+			Lights.Quad(At(-Wide, Z), At(Wide, Z), At(Wide, Z + Tall), At(-Wide, Z + Tall), (I % 3 ? Neon[I % 2] : Barrier) * (.5f * Fade));
+		}
 	}
 	Lights.End(Dt);
 	MostLights = FMath::Max(MostLights, Lights.Count());

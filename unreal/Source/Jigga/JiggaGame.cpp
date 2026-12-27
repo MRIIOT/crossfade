@@ -293,6 +293,15 @@ void AJiggaPawn::BeginPlay()
 	FFileHelper::LoadFileToString(Id, *(FJiggaAudio::MusicFolder() / TEXT("../fetch.txt")));
 #endif
 	DemoOptions = FString(FCommandLine::Get()) + TEXT(" ") + DemoOptions;
+	if (bButtonTest)
+	{
+		// Every step expects the usual settings, whatever was saved here before.
+		Models.Words = FJiggaWords::HasWordModel(1) ? 1 : 0;
+		Models.Voice = FJiggaWords::HasVoiceModel() ? 1 : 0;
+		Models.Swears = 1;
+		Models.bLyrics = Models.bKaraoke = false;
+		for (int32& Each : Changes) Each = 0;
+	}
 	FParse::Value(*DemoOptions, TEXT("JiggaWordModel="), Models.Words);
 	FParse::Value(*DemoOptions, TEXT("JiggaVoiceModel="), Models.Voice);
 	FParse::Value(*DemoOptions, TEXT("JiggaSwears="), Models.Swears);
@@ -373,6 +382,8 @@ FString AJiggaPawn::BestKey() const
 	FString Key = FString::Printf(TEXT("Best3_%08x_%d_%d"), GetTypeHash(Selected), Level, Setup);
 	// Each choice of modifiers has its own best score.
 	if (Changes[Level]) Key += FString::Printf(TEXT("_%d"), Changes[Level]);
+	// Bleeps pay a bonus, so a play with any of them has its own too.
+	if (Game && Game->Notes.size() && std::any_of(Game->Notes.begin(), Game->Notes.end(), [](const jigga::Note& N) { return N.Bleep > 0; })) Key += TEXT("_bleeps");
 	return Key;
 }
 
@@ -529,8 +540,8 @@ jigga::Modifiers AJiggaPawn::Mods() const
 	jigga::Modifiers M = jigga::UsualFor(jigga::Difficulty(Level));
 	bool* Switches[] = { &M.bArrows, &M.bStrict, &M.bSwings, &M.bQuick, &M.bDoubles };
 	for (int32 I = 0; I < 5; I++) if (Changes[Level] >> I & 1) *Switches[I] = !*Switches[I];
-	bool* Others[] = { &M.bWalls, &M.bBombs, &M.bEnergy, &M.bTrails, &M.bDrop, &M.bMemory };
-	for (int32 I = 0; I < 6; I++) if (Changes[Level] >> (I + 7) & 1) *Others[I] = !*Others[I];
+	bool* Others[] = { &M.bWalls, &M.bBombs, &M.bEnergy, &M.bTrails, &M.bDrop, &M.bMemory, &M.bBleeps };
+	for (int32 I = 0; I < 7; I++) if (Changes[Level] >> (I + 7) & 1) *Others[I] = !*Others[I];
 	M.Pace = (M.Pace + (Changes[Level] >> 5 & 3)) % 3;
 	return M;
 }
@@ -559,9 +570,15 @@ void AJiggaPawn::Start()
 	Options.Chosen = Mods();
 	Options.Slow = Slowness();
 	Options.StartAt = Track->Duration * Slowness() * PracticeStart / 4;
+	if (Words) Options.Swears = Words->SwearTimes();
 	Options.Sabers = Setup == 2 ? 2 : 1;
 	Options.Solo = Setup == 0 ? jigga::Left : jigga::Right;
 	Game = MakeUnique<jigga::Game>(Options);
+	{
+		int32 Bleeps = 0;
+		for (const jigga::Note& N : Game->Notes) Bleeps = FMath::Max(Bleeps, N.Bleep);
+		UE_LOG(LogJigga, Display, TEXT("Bleeps: %d, from %d known swears"), Bleeps, int32(Options.Swears.size()));
+	}
 	Feedback.Empty();
 	FeedbackUntil = 0;
 	SpectrumFrame = INDEX_NONE;
@@ -612,6 +629,7 @@ void AJiggaPawn::Finish()
 	GConfig->Flush(false, GGameUserSettingsIni);
 	UE_LOG(LogJigga, Display, TEXT("%s: score %d, %d hits, %d misses, %d perfect, average cut %d, %d bombs and %d walls hit, %d trails held, %d let go, energy %.2f, most lights %d"), Game->bFailed ? TEXT("Out of energy") : TEXT("Finished"),
 		Game->Score, Game->Hits, Game->Misses, Game->Perfect, Game->AverageCut(), Game->BombsHit, Game->WallsHit, Game->TrailsHeld, Game->TrailsLost, Game->Energy, MostLights);
+	UE_LOG(LogJigga, Display, TEXT("Bleeps hit %d, lost %d"), Game->BleepsHit, Game->BleepsLost);
 }
 
 void AJiggaPawn::Home()
@@ -782,7 +800,7 @@ void AJiggaPawn::Press(const FJiggaCanvas::FButton& Button)
 	else if (Changes[Level] != Was)
 	{
 		const jigga::Modifiers New = Mods();
-		auto Count = [](const jigga::Modifiers& M) { return M.bArrows + M.bStrict + M.bSwings + M.bQuick + M.bDoubles + M.bWalls + M.bBombs + M.bEnergy + M.bTrails + M.bDrop + M.bMemory; };
+		auto Count = [](const jigga::Modifiers& M) { return M.bArrows + M.bStrict + M.bSwings + M.bQuick + M.bDoubles + M.bWalls + M.bBombs + M.bEnergy + M.bTrails + M.bDrop + M.bMemory + M.bBleeps; };
 		Sound = Count(New) > Count(Old) ? TEXT("On") : TEXT("Off");
 	}
 	Audio->Cue(Sound, .5f);
@@ -803,6 +821,7 @@ void AJiggaPawn::PressButtons(float Dt)
 		{ EMode::Menu, RightTrigger, TEXT("PLAY") }, { EMode::Loading, BackButton, nullptr, 0.1f }, { EMode::Menu, RightTrigger, TEXT("PLAY") },
 		{ EMode::Loading, RightTrigger, TEXT("Arrows") }, { EMode::Loading, LeftTrigger, TEXT("Block speed") }, { EMode::Loading, RightTrigger, TEXT("More") },
 		{ EMode::Loading, RightTrigger, TEXT("Bombs") }, { EMode::Loading, LeftTrigger, TEXT("Memory") }, { EMode::Loading, RightTrigger, TEXT("More") },
+		{ EMode::Loading, RightTrigger, TEXT("Bleeps") }, { EMode::Loading, LeftTrigger, TEXT("More") },
 		{ EMode::Loading, RightTrigger, TEXT("Song speed") }, { EMode::Loading, RightTrigger, TEXT("Start from") }, { EMode::Loading, RightTrigger, TEXT("Reset") },
 		// Tap on the beat, then between beats, then go back to what the game found.
 		{ EMode::Loading, RightTrigger, TEXT("Tap the beat") }, { EMode::Tapping, RightTrigger, TEXT("ON"), 25 }, { EMode::Tapping, LeftTrigger, TEXT("Try again") },
@@ -893,15 +912,27 @@ void AJiggaPawn::Demo(double Time)
 		Start();
 	}
 	if (!Game) return;
+	const bool bIdle = FParse::Param(FCommandLine::Get(), TEXT("JiggaIdle"));
 	for (int32 H = 0; H < 2; H++)
 	{
 		Blades[H] = jigga::PlayWell(Game->Notes, jigga::Hand(H), Time);
 		bTracked[H] = true;
 	}
+#if !UE_BUILD_SHIPPING && !PLATFORM_ANDROID
+	// Pictures of the first censored word on its way, and just after.
+	if (Mode == EMode::Playing && FParse::Param(FCommandLine::Get(), TEXT("JiggaBleepShots")))
+		for (const jigga::Note& N : Game->Notes)
+			if (N.Bleep == 1 && N.Side == jigga::Left)
+				for (int32 I = 0; I < 3; I++)
+				{
+					const double At = N.Time + (I == 0 ? -.9 : I == 1 ? -.3 : bIdle ? .3 : .1);
+					if (Time >= At && Time - GetWorld()->GetDeltaSeconds() < At) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("bleep%d%s.png"), I, bIdle ? TEXT("m") : TEXT("")), false, false);
+				}
+#endif
 	// Without a headset, the camera dodges walls too.
 	const bool bClumsy = FParse::Param(FCommandLine::Get(), TEXT("JiggaClumsy"));
 	if (!GEngine->XRSystem.IsValid()) Camera->SetRelativeLocation(bClumsy ? FVector::ZeroVector : ToWorld(jigga::DodgeWell(Game->Walls, Time)));
-	if (FParse::Param(FCommandLine::Get(), TEXT("JiggaIdle"))) for (jigga::Blade& Each : Blades) Each.Base = Each.Tip = { 3, 3, 0 };
+	if (bIdle) for (jigga::Blade& Each : Blades) Each.Base = Each.Tip = { 3, 3, 0 };
 	if (bClumsy)
 		for (const jigga::Bomb& B : Game->Bombs)
 			if (FMath::Abs(B.Time - Time) < .1) Blades[1] = { jigga::Right, { B.Position.X, B.Position.Y, 0 }, { B.Position.X, B.Position.Y, -1.02 } };
@@ -1175,7 +1206,8 @@ void AJiggaPawn::ShowCubes(double Time)
 			if (N.bEcho) Size = FMath::Min(Size, (Eta - 1.45) * 5);
 			const FVector At = ::ToWorld(N.Position.X, N.Position.Y, FMath::Min(N.Position.Z, -0.62));
 			const FVector Scale(FMath::Max(0.001, jigga::CubeSize * Size));
-			Cube.Block->SetWorldLocationAndRotation(At, FRotator(0, 0, (N.Side ? -1 : 1) * FMath::RadiansToDegrees(0.18 * FMath::Max(0.0, Eta))));
+			// The halves of a censored word stay square to each other.
+			Cube.Block->SetWorldLocationAndRotation(At, FRotator(0, 0, N.Bleep ? 0 : (N.Side ? -1 : 1) * FMath::RadiansToDegrees(0.18 * FMath::Max(0.0, Eta))));
 			Cube.Block->SetWorldScale3D(Scale);
 			Cube.Block->SetMaterial(0, CubeSkins[N.Side]);
 			Cube.Block->SetVisibility(true);
@@ -1189,6 +1221,7 @@ void AJiggaPawn::ShowCubes(double Time)
 			Mark->SetWorldScale3D(Scale);
 			Mark->SetVisibility(true);
 			(bAny ? Cube.Arrow : Cube.Dot)->SetVisibility(false);
+			if (N.Bleep) Mark->SetVisibility(false);
 			if (N.bEcho || Eta > 0.54 || Eta < -0.09 || J == Targets.Num()) continue;
 			TargetSkins[J]->SetVectorParameterValue(TEXT("Tint"), Hex(N.Side ? 0x84faff : 0xffb58a) * FMath::Min(1.0, (0.54 - Eta) * 6));
 			Targets[J]->SetWorldLocation(::ToWorld(N.Position.X, N.Position.Y, jigga::HitZ));
@@ -1568,6 +1601,7 @@ void AJiggaPawn::DrawResults()
 	TArray<FString> Extras{FString::Printf(TEXT("Avg cut %d"),Game->AverageCut())};
 	const int Trails = Game->TrailsHeld+Game->TrailsLost;
 	if (Trails) Extras.Add(FString::Printf(TEXT("%d/%d trails"),Game->TrailsHeld,Trails));
+	if (Game->BleepsHit + Game->BleepsLost) Extras.Add(FString::Printf(TEXT("%d/%d bleeps"),Game->BleepsHit,Game->BleepsHit+Game->BleepsLost));
 	if (Mods().bBombs) Extras.Add(FString::Printf(TEXT("%d bombs hit"),Game->BombsHit));
 	if (Mods().bWalls) Extras.Add(FString::Printf(TEXT("%d walls hit"),Game->WallsHit));
 	C.Text(FString::Join(Extras,TEXT("    /    ")),445,472,21,Muted,660,0);

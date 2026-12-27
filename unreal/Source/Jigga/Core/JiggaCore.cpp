@@ -813,6 +813,59 @@ std::vector<Note> MakeNotes(const Options& Setup, const Doubles& Grid)
 	return Notes;
 }
 
+/** Make room for some of the hidden words, and put a block for every saber on each. */
+void AddBleeps(const Options& Setup, const Doubles& Grid, const std::vector<Drop>& Drops, std::vector<Note>& Notes)
+{
+	if (Notes.empty()) return;
+	const double Speed = Notes[0].Speed;
+	double Last = -1e9;
+	int Count = 0;
+	for (double At : Setup.Swears)
+	{
+		// Sit on the beat, or halfway, if one is near enough to sound right.
+		double Near = 0.12, Best = At;
+		for (size_t I = 0; I + 1 < Grid.size(); I++)
+			for (const double Time : { Grid[I], Grid[I] + (Grid[I + 1] - Grid[I]) * Setup.Beat.Swing })
+				if (std::abs(Time - At) < Near) { Near = std::abs(Time - At); Best = Time; }
+		At = Best;
+		if (At < 3 || At - Last < BleepEvery || At > Setup.Duration - 1) continue;
+		// The drop has its own moment.
+		bool bFree = true;
+		for (const Drop& D : Drops) bFree &= std::abs(D.Time - At) > 1;
+		if (!bFree) continue;
+		Last = At;
+		Count++;
+		const double From = At - BleepClear, To = At + BleepClear;
+		// A phrase with a hole in it can't be repeated from memory, so show all of it.
+		for (size_t I = 0; I < Notes.size();)
+		{
+			if (!Notes[I].bCall) { I++; continue; }
+			size_t End = I;
+			while (End < Notes.size() && Notes[End].bCall) End++;
+			while (End < Notes.size() && Notes[End].bEcho) End++;
+			bool bTouched = false;
+			for (size_t J = I; J < End; J++) bTouched |= Notes[J].Time + Notes[J].Hold > From && Notes[J].Time < To;
+			for (size_t J = I; J < End && bTouched; J++) Notes[J].bCall = Notes[J].bEcho = false;
+			I = End;
+		}
+		std::erase_if(Notes, [&](const Note& N) { return N.Time > From && N.Time < To; });
+		for (Note& N : Notes)
+			if (N.Hold > 0 && N.Time < At && N.Time + N.Hold > From)
+				if ((N.Hold = From - N.Time) < 0.6) N.Hold = 0;
+		auto Where = std::find_if(Notes.begin(), Notes.end(), [&](const Note& N) { return N.Time > At; });
+		std::vector<Note> Pair;
+		for (const Hand Side : { Left, Right })
+		{
+			if (Setup.Sabers == 1 && Side != Setup.Solo) continue;
+			Note N{ 0, At, Side, { Setup.Sabers == 1 ? 0 : Side ? 0.15 : -0.15, -0.3, HitZ - Speed * Lead }, AnyWay, Speed };
+			N.Flow = 6;
+			N.Bleep = Count;
+			Pair.push_back(N);
+		}
+		Notes.insert(Where, Pair.begin(), Pair.end());
+	}
+	for (size_t I = 0; I < Notes.size() && Count; I++) Notes[I].Id = (int)I;
+}
 }
 
 Chart MakeLevel(const Options& Setup)
@@ -822,6 +875,7 @@ Chart MakeLevel(const Options& Setup)
 	Out.Notes = MakeNotes(Setup, Grid);
 	const Modifiers Mods = Setup.Mods();
 	if (Mods.bDrop && !Setup.Beat.Heard.Flux.empty()) Out.Drops = FindDrops(Setup, Grid);
+	if (Mods.bBleeps) AddBleeps(Setup, Grid, Out.Drops, Out.Notes);
 	if (Grid.size() >= 10) AddStage(Setup, Grid, Out);
 	for (Note& N : Out.Notes)
 	{
@@ -923,6 +977,11 @@ Game::Game(const Options& Setup)
 	Walls = std::move(Made.Walls);
 	Bombs = std::move(Made.Bombs);
 	Drops = std::move(Made.Drops);
+	for (const Note& N : Notes)
+	{
+		if (N.Bleep >= (int)BleepsLeft.size()) BleepsLeft.resize(size_t(N.Bleep) + 1);
+		BleepsLeft[size_t(N.Bleep)] += N.Bleep > 0;
+	}
 }
 
 void Game::Spend(double Amount)
@@ -952,6 +1011,24 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 	if (bFinished || Time < Last) return Events;
 	const double Dt = Time - Last;
 	while (Next < Notes.size() && Notes[Next].Time <= Time + Lead) Visible.push_back(Notes[Next++]);
+
+	auto Bleep = [&](const Note& N, bool bCut, Hand Side)
+	{
+		if (!N.Bleep || BleepsLeft[(size_t)N.Bleep] <= 0) return;
+		int& Left = BleepsLeft[(size_t)N.Bleep];
+		Left = bCut ? Left - 1 : -1;
+		if (Left > 0) return;
+		Event E;
+		E.Kind = Event::Bleep;
+		E.bHit = bCut;
+		E.Note = N;
+		E.BladeSide = Side;
+		E.Rating = bCut ? "bleep!" : "missed bleep";
+		if (bCut) Score += E.Points = 250 * Multiplier();
+		(bCut ? BleepsHit : BleepsLost)++;
+		Spend(bCut ? -0.06 : 0.06);
+		Events.push_back(E);
+	};
 
 	std::vector<Note> Remaining;
 	for (Note& N : Visible)
@@ -990,6 +1067,7 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 			Spend(-0.004 - 0.00012 * Value);
 			if (N.Hold > 0) Trails.push_back({ N });
 			Events.push_back({ Event::Block, true, N, Cutter->Side, Points, Value, Cut.bWrongWay ? "wrong way" : bPerfect ? "perfect" : bGreat ? "great" : "good", Cut.Delta });
+			Bleep(N, true, Cutter->Side);
 		}
 		else if (Time > N.Time + Window)
 		{
@@ -997,6 +1075,7 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 			Combo = 0;
 			Spend(Level == Difficulty::Easy ? 0.03 : 0.045);
 			Events.push_back({ Event::Block, false, N, N.Side, 0, 0, N.bWrongWay ? "wrong way" : "miss" });
+			Bleep(N, false, N.Side);
 		}
 		else Remaining.push_back(N);
 	}
