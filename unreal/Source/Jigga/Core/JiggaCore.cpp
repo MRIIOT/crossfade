@@ -644,7 +644,8 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades)
 		if (Dt > 0 && Dt <= 0.125 && Time >= N.Time - Window && Last <= N.Time + Window)
 			for (const Blade& B : Blades)
 			{
-				if ((SoloHand >= 0 && B.Side != SoloHand) || !bHasPrevious[B.Side]) continue;
+				// Each saber cuts only its own color. Solo charts use one color.
+				if (B.Side != N.Side || !bHasPrevious[B.Side]) continue;
 				const double D = CutDelta(N, Previous[B.Side], B, Last, Dt);
 				if (std::abs(D) < std::abs(Delta)) { Cutter = &B; Delta = D; }
 			}

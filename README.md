@@ -17,7 +17,7 @@ The Quest helper starts its own local server on port 5173. Start it with that po
 
 1. Select a track, choose dual sabers or a solo hand, and select Easy, Normal or Hard.
 2. In Quest Browser, select **Enter VR** and allow the immersive session. Look straight ahead as the scene opens. Bring the selected controllers into view and pull a trigger to begin.
-3. Swing through the cube on the beat. The left blade is orange and the right is cyan. Either blade can cut any cube. A stationary blade earns no points.
+3. Swing through the cube on the beat. The left blade is orange and the right is cyan. Each blade cuts only cubes of its own color. A stationary blade earns no points.
 4. Press **A** or **X** to pause. Pull a trigger to resume or replay. **B** or **Y** returns to the song picker from the paused, ready or results screen. Tracking loss also pauses the song.
 
 On a flat screen, choose **Play** and swipe the pointer or a finger across each target. You do not need to hold a button. Use **Esc** to pause. With one pointer, paired cuts become a single target.
