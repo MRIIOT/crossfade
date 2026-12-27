@@ -86,13 +86,15 @@ private:
 	void Load();
 	jigga::Modifiers Mods() const;
 	void DrawPause();
+	void DrawResults();
+	void DrawPlaybackActions(bool bResults);
+	void DrawBrand();
 	void Record(double X, double Y, double Size, const FString& File, bool bActive, bool bHover);
 	void OrbitButton(double X, double Y, double Size, const FString& Label, const FString& Symbol, TFunction<void()> Action);
 	UPROPERTY() TMap<FString, TObjectPtr<UTexture2D>> Orbit;
 	void ClearCovers();
 	UTexture2D* Cover(const FString& Url, const FString& File);
-	void Tile(double X, double Y, double W, double H, const FString& Title, const FString& Subtitle,
-		UTexture2D* Art, bool bActive, TFunction<void()> Action);
+	void Sleeve(const FJiggaResult& Match, double X, double Y, double Size, bool bHover);
 	void Select(const FString& File);
 	void PrepareLevel();
 	void Start();

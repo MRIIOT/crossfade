@@ -54,6 +54,10 @@ To remove a saved song, select its cover, choose **Delete**, then confirm. The p
 - **Multiple devices**: Run `adb devices` and add `-Serial YOUR_SERIAL` to the build command. The status should be `device`. For `unauthorized`, put on the headset and accept the USB debugging prompt.
 - **Install fails with a version or signature error**: The app on the headset came from a different build or signing key. Uninstalling it first also deletes its songs.
 
+## Preview the Orbit screens
+
+Run the Windows game with `-JiggaDemo -JiggaShots -JiggaScreens` to capture [Search](menu/orbit/search.jpg), [Save to Quest](menu/orbit/ready-to-download.jpg), [the gameplay HUD](menu/orbit/hud.jpg), and [Results](menu/orbit/results.jpg). The game writes `orbit1.png` through `orbit4.png` in `unreal/Saved` and exits. The tour uses sample search results, local artwork and the training track. It skips the network and forces a new best score for the final screenshot.
+
 ## Change the rhythm
 
 The beat detection and block patterns are in `unreal/Source/Jigga/Core`. Check changes with `pwsh tools/test-rhythm.ps1`. [How blocks follow the song](rhythm-analysis.md) explains them.

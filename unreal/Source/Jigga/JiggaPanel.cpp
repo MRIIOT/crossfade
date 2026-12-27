@@ -28,9 +28,9 @@ void FJiggaCanvas::Text(const FString& Value, double X, double Y, float Height, 
 	Items.Add({ true, FVector2D(X, Y), FVector2D(MaxWidth, 0), Value, Height, Color, Align });
 }
 
-void FJiggaCanvas::Marquee(const FString& Title, double X, double Y, float Height, FLinearColor Tint, double Width)
+void FJiggaCanvas::Marquee(const FString& Title, double X, double Y, float Height, FLinearColor Tint, double Width, int32 Align)
 {
-	Text(Title, X, Y, Height, Tint, Width);
+	Text(Title, X, Y, Height, Tint, Width, Align);
 	Items.Last().bMarquee = true;
 }
 
@@ -98,6 +98,7 @@ int32 SJiggaPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, co
 		if (UObject* Art = Item.Art.Get())
 		{
 			FSlateBrush Cover;
+			if (Item.Radius > 0) Cover = FSlateRoundedBoxBrush(FLinearColor::White,Item.Radius);
 			Cover.SetResourceObject(Art);
 			if (Item.bPortrait)
 			{
@@ -158,6 +159,25 @@ int32 SJiggaPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, co
 			else FSlateDrawElement::MakeBox(Out, Layer, Bounds, &Cover, ESlateDrawEffect::None, Item.Color);
 			continue;
 		}
+		if (Item.bWing)
+		{
+			// Rounded outer edge and tapered inner tip, mirrored about the HUD centre.
+			static const FVector2f Profile[] = {{0,.15},{.012,.06},{.04,.01},{.09,0},{.88,.19},{.95,.24},{.99,.34},{1,.5},
+				{.99,.66},{.95,.76},{.88,.81},{.19,1},{.14,.98},{.11,.91},{.09,.8}};
+			const FVector2f At(Item.At), SizePx(Item.Size);
+			TArray<FSlateVertex> V;
+			TArray<SlateIndex> Indices;
+			for (FVector2f P : Profile)
+			{
+				if (At.X > Size.X/2) P.X = 1-P.X;
+				V.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Geometry.GetAccumulatedRenderTransform(),
+					At+P*SizePx,FVector2f(.5f,.5f),Item.Color.ToFColorSRGB()));
+				if (V.Num()>2) { Indices.Add(0); Indices.Add(V.Num()-2); Indices.Add(V.Num()-1); }
+			}
+			const auto Handle = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*Brush,SizePx,1.f);
+			FSlateDrawElement::MakeCustomVerts(Out,Layer,Handle,V,Indices,nullptr,0,0);
+			continue;
+		}
 		if (!Item.bText)
 		{
 			const FSlateRoundedBoxBrush Round(FLinearColor::White, Item.Radius);
@@ -185,7 +205,7 @@ int32 SJiggaPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, co
 			const double Time = FMath::Fmod(FPlatformTime::Seconds() - TitleStart, 2. * HalfCycle);
 			const double Forward = FMath::Clamp(Time - 1.4, 0., Travel);
 			const double Back = FMath::Clamp(Time - HalfCycle - 1.4, 0., Travel);
-			const double Left = Item.At.X - Item.Size.X / 2;
+			const double Left = Item.At.X - Item.Size.X * Item.Align / 2;
 			At.X = Left - (Forward - Back) * 41.;
 			Out.PushClip(FSlateClippingZone(Geometry.ToPaintGeometry(FVector2f(Item.Size.X, Extent.Y + 6),
 				FSlateLayoutTransform(FVector2f(Left, At.Y - 3)))));

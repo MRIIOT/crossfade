@@ -238,32 +238,17 @@ UTexture2D* AJiggaPawn::Cover(const FString& Url, const FString& File)
 	return nullptr;
 }
 
-void AJiggaPawn::Tile(double X, double Y, double W, double H, const FString& Title, const FString& Subtitle,
-	UTexture2D* Art, bool bActive, TFunction<void()> Action)
+void AJiggaPawn::Sleeve(const FJiggaResult& Match, double X, double Y, double Size, bool bHover)
 {
-	const bool bHover = Action && Menu.Hover(X, Y, W, H);
-	const double CX = X + W / 2, CY = Y + (H - 56) / 2;
-	Menu.Box(X, Y, W, H, bHover ? Snow : bActive ? Cyan : FLinearColor(FColor(71, 78, 133)), 16);
-	Menu.Box(X + 3, Y + 3, W - 6, H - 6, bHover ? FLinearColor(FColor(56, 54, 113)) : Ink, 13);
-	if (Art)
-	{
-		const double Scale = FMath::Min((W - 16) / Art->GetSizeX(), (H - 70) / Art->GetSizeY());
-		const FVector2D Size(Scale * Art->GetSizeX(), Scale * Art->GetSizeY());
-		Menu.Items.Add({ false, FVector2D(CX, CY) - Size / 2, Size, {}, 0, Snow, 0, 0, Art });
-	}
-	else
-	{
-		const uint32 Seed = GetTypeHash(Title);
-		const double Spacing = (W - 44) / 27;
-		for (int32 I = -13; I <= 13; I++)
-		{
-			const double Height = 10 + 0.65 * (H - 80) * FMath::Abs(FMath::Cos(I * 0.47 + Seed % 17) * FMath::Sin(I * 1.7 + Seed % 11));
-			Menu.Box(CX + I * Spacing - 2, CY - Height / 2, 5, Height, FLinearColor::LerpUsingHSV(Violet, Cyan, (I + 13) / 26.f), 2);
-		}
-	}
-	Menu.Text(ShortLabel(Title, 24), CX, Y + H - 44, W > 350 ? 33 : 25, Snow, W - 20);
-	Menu.Text(ShortLabel(Subtitle, 26), CX, Y + H - 19, 19, bActive ? Cyan : Lilac, W - 18);
-	if (Action) Menu.Buttons.Add({ Title, FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), MoveTemp(Action) });
+	auto& C = Menu;
+	auto* Art = Cover(Match.Thumb, {});
+	if (!Art) Art = Orbit[FString::Printf(TEXT("Wave%u"), GetTypeHash(Match.Title) % 3)];
+	const double R = Size / 2;
+	C.Image(Orbit[TEXT("Vinyl")], X + Size * .29, Y, Size * .97, Size * .97);
+	if (bHover) C.Box(X-R-10, Y-R-10, Size+20, Size+20, Cyan.CopyWithNewOpacity(.22f), 24);
+	C.Box(X-R-4, Y-R-4, Size+8, Size+8, bHover ? Cyan : Lilac, 16);
+	C.Image(Art, X, Y, Size, Size);
+	if (Art) C.Items.Last().Radius = 13;
 }
 
 void AJiggaPawn::OrbitButton(double X, double Y, double Size, const FString& Label, const FString& Symbol, TFunction<void()> Action)
@@ -361,7 +346,7 @@ void AJiggaPawn::ScrollLibrary(float Dt)
 	if (Covers.Num() > 3 * LibrarySize) ClearCovers();
 }
 
-void AJiggaPawn::DrawLibrary()
+void AJiggaPawn::DrawBrand()
 {
 	auto& C = Menu;
 	if (Portrait && Nightfall)
@@ -382,6 +367,13 @@ void AJiggaPawn::DrawLibrary()
 		}
 		C.Image(Nightfall, 564, 78, 496, 166);
 	}
+	else if (!Nightfall) C.Text(TEXT("JIGGA"), 640, 77, 92, Cyan);
+}
+
+void AJiggaPawn::DrawLibrary()
+{
+	auto& C = Menu;
+	DrawBrand();
 	// Keep search accessible from every scroll position without using a song slot.
 	const bool bAddHover = C.Hover(26, 28, 282, 110);
 	Record(85, 83, 102, {}, false, bAddHover);
@@ -662,72 +654,127 @@ void AJiggaPawn::DrawSettings()
 void AJiggaPawn::DrawSearch()
 {
 	auto& C = Menu;
-	C.Button(34, 24, 162, 72, TEXT("Back"), 29, false, [this]
+	const FLinearColor Glass(FColor(8, 7, 33, 248)), Rose(FColor(240, 152, 255));
+	const bool bDetail = Results.IsValidIndex(Choice);
+	if (Nightfall && Portrait) C.Image(Nightfall, 640, -84, 400, 134);
+	C.Text(TEXT("Search ") + Music->Name(), 640, Nightfall && Portrait ? -19 : 16, 29, Snow);
+	auto Pill = [&](double X, double Y, double W, double H, const FString& Label, TFunction<void()> Run,
+		bool bPrimary = false, const TCHAR* Icon = nullptr)
 	{
-		if (Choice != INDEX_NONE && !bDownloading) Choice = INDEX_NONE;
-		else ToggleSearch();
-	});
-	C.Text(TEXT("Search ") + Music->Name(), 222, 60, 32, Cyan, 310, 0);
-	if (Results.IsValidIndex(Choice))
+		const bool Hot = C.Hover(X-W/2, Y-H/2, W, H);
+		const auto Edge = Hot ? Snow : Cyan;
+		if (Hot) C.Box(X-W/2-6,Y-H/2-6,W+12,H+12,Cyan.CopyWithNewOpacity(.2f),H/2+6);
+		C.Box(X-W/2,Y-H/2,W,H,Edge,H/2);
+		C.Box(X-W/2+3,Y-H/2+3,W-6,H-6,bPrimary ? Edge : Glass,H/2-3);
+		if (Icon) C.Image(Orbit[Icon],X-W/2+H*.56,Y,H*.55,H*.55);
+		C.Text(Label,X+(Icon ? H*.31 : 0),Y,bPrimary ? 43 : 28,bPrimary ? Ink : Snow,W-(Icon ? H*1.4 : 22));
+		C.Target(Label,X,Y,W,H,MoveTemp(Run));
+	};
+	auto Duration = [](int32 Seconds) { return FString::Printf(TEXT("%d:%02d"), Seconds/60, Seconds%60); };
+	if (bDetail)
 	{
 		const auto& Match = Results[Choice];
-		Tile(416, 126, 448, 292, Match.Title, Match.Artist, Cover(Match.Thumb, {}), true, {});
-		C.Text(ShortLabel(Match.Title, 80), 640, 472, 34, Snow, 1140);
+		C.Box(42,66,1196,436,Violet,184);
+		C.Box(46,70,1188,428,Glass,180);
+		Sleeve(Match,302,284,334,true);
+		C.Text(bDownloading ? TEXT("SAVING TO QUEST") : TEXT("READY TO DOWNLOAD"),624,163,31,Cyan,510,0);
+		C.Marquee(Match.Title,624,231,56,Snow,510,0);
+		C.Text(ShortLabel(Match.Artist,38),624,296,34,Rose,380,0);
+		if (Match.Seconds > 0) C.Text(Duration(Match.Seconds),1132,296,32,Snow,110,2);
 		if (bDownloading)
 		{
-			const FString Status = Total > 0 ? FString::Printf(TEXT("%.2f / %.2f MB"), Received / 1e6, Total / 1e6)
-				: FString::Printf(TEXT("%lld bytes"), Received);
-			C.Text(TEXT("Saving to Quest    ") + Status, 640, 558, 35, Cyan);
-			C.Box(220, 610, 840, 10, Ink, 5);
-			if (Total > 0) C.Box(220, 610, 840 * FMath::Clamp(double(Received) / Total, 0., 1.), 10, Cyan, 5);
-			C.Button(480, 659, 320, 82, TEXT("Cancel"), 32, false, [this] { ToggleSearch(); });
+			const FString Bytes = Total > 0 ? FString::Printf(TEXT("%.2f / %.2f MB"),Received/1e6,Total/1e6)
+				: FString::Printf(TEXT("%lld bytes"),Received);
+			C.Text(Bytes,875,369,32,Snow,500);
+			C.Box(624,402,500,14,Ink,7);
+			if (Total > 0) C.Box(624,402,500*FMath::Clamp(double(Received)/Total,0.,1.),14,Cyan,7);
+			Pill(640,597,270,83,TEXT("Cancel"),[this] { ToggleSearch(); });
 		}
 		else
 		{
-			C.Text(TEXT("Only save music you have permission to download."), 640, 550, 26, Lilac);
-			C.Button(425, 610, 430, 94, TEXT("Save to Quest"), 36, true, [this] { Download(); });
+			Pill(870,396,498,102,TEXT("Save to Quest"),[this] { Download(); },true);
+			// Download arrow and tray.
+			C.Strokes.Add({{{678,374},{678,402}},Ink,5});
+			C.Strokes.Add({{{666,391},{678,403},{690,391}},Ink,5});
+			C.Strokes.Add({{{658,403},{658,414},{698,414},{698,403}},Ink,5});
+			Pill(640,597,390,83,TEXT("Back to results"),[this] { Choice = INDEX_NONE; },false,TEXT("Back"));
 		}
+		C.Box(270,684,740,60,Glass,30);
+		C.Text(TEXT("Only save music you have permission to download."),640,714,25,Snow,698);
 		return;
 	}
 
-	C.Box(550, 24, 696, 72, Ink, 14);
-	C.Text(SearchText.IsEmpty() ? TEXT("Song or artist") : SearchText.Right(32) + TEXT("|"), 574, 60, 31,
-		SearchText.IsEmpty() ? Lilac : Snow, 648, 0);
-	const int32 Offset = SearchPageIndex * ResultSize;
-	for (int32 I = 0; I < ResultSize && Results.IsValidIndex(Offset + I); I++)
+	Pill(233,70,188,72,TEXT("Back"),[this] { ToggleSearch(); },false,TEXT("Back"));
+	C.Box(349,34,791,72,Cyan,36);
+	C.Box(352,37,785,66,Glass,33);
+	C.Box(377,52,29,29,Snow,15);
+	C.Box(381,56,21,21,Glass,11);
+	C.Strokes.Add({{{401,77},{414,90}},Snow,5});
+	C.Text(SearchText.IsEmpty() ? TEXT("Song or artist") : SearchText.Right(32) + TEXT("|"),435,70,32,
+		SearchText.IsEmpty() ? Lilac : Snow,607,0);
+	if (!SearchText.IsEmpty())
 	{
-		const auto& Match = Results[Offset + I];
-		FString Detail = Match.Artist;
-		if (Match.Seconds > 0) Detail = FString::Printf(TEXT("%d:%02d   "), Match.Seconds / 60, Match.Seconds % 60) + Detail;
-		Tile(34 + I * 306, 111, 294, 206, Match.Title, Detail, Cover(Match.Thumb, {}), false,
-			[this, Index = Offset + I] { if (!bWaiting && Results.IsValidIndex(Index)) Choice = Index; });
+		C.Image(Orbit[TEXT("Cross")],1099,70,40,40,C.Hover(1064,36,70,68) ? Cyan : Snow);
+		C.Target(TEXT("Clear query"),1099,70,70,68,[this] { EditQuery({}); });
+	}
+	const int32 Offset = SearchPageIndex * ResultSize;
+	for (int32 I=0; I<ResultSize && Results.IsValidIndex(Offset+I); ++I)
+	{
+		const auto& Match = Results[Offset+I];
+		const int32 X = 250 + 260*I;
+		const bool Hot = !bWaiting && C.Hover(X-121,117,242,237);
+		Sleeve(Match,X-21,206,Hot ? 170 : 160,Hot);
+		if (Match.Seconds > 0)
+		{
+			C.Box(X-22,245,75,34,Glass,17);
+			C.Text(Duration(Match.Seconds),X+15,262,22,Snow,68);
+		}
+		C.Box(X-119,294,238,60,Glass,22);
+		C.Marquee(Match.Title,X,310,24,Hot ? Cyan : Snow,212);
+		C.Text(ShortLabel(Match.Artist,23),X,338,21,Rose,212);
+		if (!bWaiting) C.Target(Match.Title,X,235,242,236,[this,Index=Offset+I] { if (Results.IsValidIndex(Index)) Choice=Index; });
 	}
 	if (!Results.Num() && SearchError.IsEmpty())
+	{
+		C.Box(380,193,520,86,Glass,43);
 		C.Text(bWaiting ? TEXT("Searching...") : SearchText.TrimStartAndEnd().IsEmpty() ?
-			TEXT("Type to find music") : TEXT("No matches"), 640, 210, 38, Lilac);
-	if (!SearchError.IsEmpty()) C.Text(SearchError, 640, 358, 26, Snow, 804);
-	else if (Results.Num()) C.Text(bWaiting ? TEXT("Searching...") :
-		FString::Printf(TEXT("Page %d    /    Select a song to save"), SearchPageIndex + 1), 640, 358, 25, Lilac);
-	if (Offset && !bWaiting) C.Button(34, 325, 176, 64, TEXT("Prev"), 26, false, [this]
+			TEXT("Type to find music") : TEXT("No matches"),640,236,35,Lilac);
+	}
+	if (!SearchError.IsEmpty() || Results.Num())
+	{
+		const bool Error = !SearchError.IsEmpty();
+		const double W = Error ? 1020 : 508;
+		C.Box(640-W/2,362,W,44,Glass,22);
+		C.Text(Error ? SearchError : bWaiting ? TEXT("Searching...") :
+			FString::Printf(TEXT("Page %d    /    Select a song to save"),SearchPageIndex+1),640,384,24,Error ? Rose : Snow,W-28);
+	}
+	if (Offset && !bWaiting) OrbitButton(65,219,87,TEXT("Prev"),TEXT("<"),[this]
 	{
 		SearchPageIndex--; ClearCovers(); SearchError.Reset();
 	});
-	if (!bWaiting && (Offset + ResultSize < Results.Num() || !More.IsEmpty() || (!SearchError.IsEmpty() && Results.IsEmpty())))
-		C.Button(1070, 325, 176, 64, Results.IsEmpty() ? TEXT("Retry") : TEXT("Next"), 26, false, [this]
+	if (!bWaiting && (Offset+ResultSize < Results.Num() || !More.IsEmpty() || (!SearchError.IsEmpty() && Results.IsEmpty())))
+	{
+		if (Results.IsEmpty()) Pill(1000,236,188,72,TEXT("Retry"),[this] { SearchPage(); });
+		else OrbitButton(1215,219,87,TEXT("Next"),TEXT(">"),[this]
 		{
-			if ((SearchPageIndex + 1) * ResultSize < Results.Num()) { SearchPageIndex++; ClearCovers(); SearchError.Reset(); }
+			if ((SearchPageIndex+1)*ResultSize < Results.Num()) { SearchPageIndex++; ClearCovers(); SearchError.Reset(); }
 			else SearchPage();
 		});
-
+	}
 	const FString Rows[] = { TEXT("1234567890"), TEXT("QWERTYUIOP"), TEXT("ASDFGHJKL"), TEXT("ZXCVBNM'-") };
-	for (int32 Row = 0; Row < 4; Row++)
-		for (int32 I = 0; I < Rows[Row].Len(); I++)
+	for (int32 Row=0; Row<4; ++Row)
+		for (int32 I=0; I<Rows[Row].Len(); ++I)
 		{
-			const FString Key = Rows[Row].Mid(I, 1);
-			C.Button(644 - Rows[Row].Len() * 55 + I * 110, 400 + Row * 76, 102, 68, Key, 32, false,
-				[this, Key] { EditQuery(SearchText + Key); });
+			const FString Key = Rows[Row].Mid(I,1);
+			const int32 X = 640 - Rows[Row].Len()*53 + I*106 + 53, Y = 452+Row*73;
+			const bool Hot = C.Hover(X-49,Y-33,98,66);
+			if (Hot) C.Box(X-54,Y-38,108,76,Cyan.CopyWithNewOpacity(.25f),20);
+			C.Box(X-49,Y-33,98,66,Hot ? Cyan : FLinearColor(FColor(122,126,227)),15);
+			C.Box(X-46,Y-30,92,60,Hot ? FLinearColor(FColor(14,76,106)) : Ink,12);
+			C.Text(Key,X,Y,33,Snow);
+			C.Target(Key,X,Y,98,66,[this,Key] { EditQuery(SearchText+Key); });
 		}
-	C.Button(149, 704, 220, 70, TEXT("Clear"), 28, false, [this] { EditQuery({}); });
-	C.Button(379, 704, 522, 70, TEXT("Space"), 28, false, [this] { EditQuery(SearchText + TEXT(" ")); });
-	C.Button(911, 704, 220, 70, TEXT("Erase"), 28, false, [this] { EditQuery(SearchText.LeftChop(1)); });
+	Pill(273,750,218,68,TEXT("Clear"),[this] { EditQuery({}); });
+	Pill(640,750,490,68,TEXT("Space"),[this] { EditQuery(SearchText+TEXT(" ")); });
+	Pill(1007,750,218,68,TEXT("Erase"),[this] { EditQuery(SearchText.LeftChop(1)); });
 }
