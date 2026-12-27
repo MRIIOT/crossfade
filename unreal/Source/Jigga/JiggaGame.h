@@ -160,6 +160,8 @@ private:
 	TSharedPtr<SJiggaPanel> MenuPanel, HudPanel;
 	FJiggaCanvas Menu;
 	FString MenuKey, HudKey;
+	int32 SpectrumFrame = INDEX_NONE;
+	float Spectrum[16] = {};
 	UPROPERTY() TObjectPtr<UTexture2D> Nightfall;
 	UPROPERTY() TObjectPtr<UTexture2D> Portrait;
 	UPROPERTY() TObjectPtr<UTexture2D> NodSheet;
