@@ -381,10 +381,11 @@ void AJiggaPawn::Travel(int32 To)
 	for (int32 I = 0; I < 3; I++) Arena[I] = UMaterialInstanceDynamic::Create(Material(*(Backdrop[I] + (To ? FString::FromInt(To) : FString()))), this);
 	for (int32 I = 0; I < 2; I++) Ground[I]->SetMaterial(0, Arena[I]);
 	Ground[2]->ClearAllMeshSections();
-	FJiggaMesh::Scenery(To).Apply(Ground[2], Arena[2]);
+	const FJiggaMesh Horizon = FJiggaMesh::Scenery(To);
+	Horizon.Apply(Ground[2], Arena[2]);
 	const FJiggaMesh Stretch = FJiggaMesh::Roadside(To);
 	for (auto& Each : Roadside) { Each->ClearAllMeshSections(); Stretch.Apply(Each, Arena[2]); }
-	UE_LOG(LogJigga, Display, TEXT("World: %s"), Worlds[To]);
+	UE_LOG(LogJigga, Display, TEXT("World: %s, %d triangles far away and %d in each of %d stretches"), Worlds[To], Horizon.Triangles.Num() / 3, Stretch.Triangles.Num() / 3, int32(UE_ARRAY_COUNT(Roadside)));
 }
 
 /** Somewhere new for each song, unless the player chose a place to stay. */

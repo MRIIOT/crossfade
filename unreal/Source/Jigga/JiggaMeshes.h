@@ -33,6 +33,11 @@ struct FJiggaMesh
 	// What stands beside the way. It repeats after this many metres.
 	static constexpr double Stretch = 30;
 	static FJiggaMesh Roadside(int32 World);
+	// Neon City and Aurora, in JiggaWorlds.cpp.
+	static FJiggaMesh Skyline();
+	static FJiggaMesh Street();
+	static FJiggaMesh Range();
+	static FJiggaMesh Valley();
 };
 
 /** Convert metres (x right, y up, z back) to Unreal's centimetres. */
