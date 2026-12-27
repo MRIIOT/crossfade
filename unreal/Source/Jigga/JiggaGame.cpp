@@ -1,4 +1,5 @@
 #include "JiggaGame.h"
+#include "Core/OrbitSpectrum.h"
 #include "JiggaMeshes.h"
 #include "Async/Async.h"
 #include "Camera/CameraComponent.h"
@@ -269,7 +270,7 @@ void AJiggaPawn::BeginPlay()
 		MenuCard->SetPivot(FVector2D(.5, (MenuPixels.Y * .5 + Top) / (MenuPixels.Y + Top)));
 		MenuCard->SetSlateWidget(SNew(SBox).Padding(FMargin(0, Top, 0, 0))[MenuPanel.ToSharedRef()]);
 	}
-	HudCard = AddPanel(HudPanel, HudPixels, 2.42, 0.80, 2.70);
+	HudCard = AddPanel(HudPanel, HudPixels, 2.94, 0.93, 2.70);
 	// Below the score, and above where any block flies.
 	LyricCard = AddPanel(LyricPanel, LyricPixels, 2.42, 0.31, 2.70);
 	LyricCard->SetVisibility(false);
@@ -571,6 +572,9 @@ void AJiggaPawn::Start()
 	}
 	Feedback.Empty();
 	FeedbackUntil = 0;
+	SpectrumFrame = INDEX_NONE;
+	HudKey.Empty();
+	FMemory::Memzero(Spectrum);
 	Beat = 0;
 	Lost = 0;
 	PausedAt = 0;
@@ -1105,7 +1109,9 @@ void AJiggaPawn::Tick(float Dt)
 			UE_LOG(LogJigga, Display, TEXT("%s%02d at %.2f s"), *Name, Taken, Time);
 			FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("%s%02d.png"), *Name, Taken++), true, false);
 		}
-		if (Taken > 24) FPlatformMisc::RequestExit(false);
+		int32 FilmCount = 25;
+		FParse::Value(FCommandLine::Get(), TEXT("JiggaFilmFrames="), FilmCount);
+		if (Taken >= FilmCount) FPlatformMisc::RequestExit(false);
 	}
 	if (bDemo && FParse::Param(FCommandLine::Get(), TEXT("JiggaShots")))
 	{
@@ -1257,57 +1263,116 @@ void AJiggaPawn::DrawHud(double Time)
 		else if (Note.IsEmpty() && BuildUp > 0) Note = TEXT("GET READY");
 	}
 	const int32 Power = Mods().bEnergy ? FMath::CeilToInt(Game->Energy * 160) : -1;
+	const auto& Song = Current();
+	const double Heard = Time + DelayMs * .001;
+	const int32 Frame = FMath::FloorToInt(Heard * 30.);
 	const FString Key = FString::Printf(TEXT("%d|%d|%s|%s|%d"), Game->Score, Game->Combo, *Left, *Note, Power);
-	if (Key == HudKey) return;
+	if (Frame == SpectrumFrame && Key == HudKey) return;
 	HudKey = Key;
-	FJiggaCanvas C;
-	const FLinearColor Glass(FColor(8,7,32,242)), Violet(FColor(204,143,255)), Gold(FColor(255,207,82));
-	for (int I=0; I<2; ++I)
+	if (SpectrumFrame != Frame)
 	{
-		const int X = I ? 625 : 5;
-		const auto Edge = I ? Violet : Ice;
-		for (int Inset : {-4,0,3})
-		{
-			C.Box(X+Inset,30+Inset,330-Inset*2,114-Inset*2,Inset<0 ? Edge.CopyWithNewOpacity(.18f) : Inset ? Glass : Edge);
-			C.Items.Last().bWing = true;
-		}
-		const int Centre = I ? 799 : 161;
-		C.Text(I ? TEXT("TIME LEFT") : TEXT("SCORE"),Centre,58,23,Muted);
-		C.Text(I ? Left : Grouped(Game->Score),Centre,98,48,White,218);
+		const int32 Steps = Frame - SpectrumFrame;
+		const float Release = Steps > 0 ? FMath::Exp(-Steps * .28f) : 0.f;
+		jigga::OrbitSpectrum(Song.Samples.data(), Song.Ready.load(), Song.SampleRate, Heard, Spectrum, Release);
+		SpectrumFrame = Frame;
 	}
-	for (int I=0; I<3; ++I) C.Strokes.Add({{{268.f+I*13,98},{279.f+I*13,77}},Ice,4});
-	C.Box(704,124,190,5,FLinearColor(FColor(61,48,112)),2);
-	const double Remaining = 1. - FMath::Clamp(Time/FMath::Max(.01,Current().Duration),0.,1.);
-	if (Remaining>0) C.Box(704,124,190*Remaining,5,Violet,2);
-	C.Box(398,3,164,164,Glass,82);
-	C.Image(Orbit[TEXT("Vinyl")],480,85,162,162);
-	C.Box(419,24,122,122,Glass,61);
-	auto Arc = [&](double From, double To, FLinearColor Color, float Width)
+	const auto& Beats = Song.Beat.Beats;
+	const double Age = FMath::Max(0., Time - Beats[Beat]);
+	const double Period = Beat + 1 < int32(Beats.size()) ? Beats[Beat+1] - Beats[Beat] : 60. / FMath::Max(1., double(Song.Beat.Bpm));
+	const double Phase = Beat + FMath::Clamp(Age / FMath::Max(.01, Period), 0., 1.);
+	const float Pulse = Time >= Beats[Beat] ? float(FMath::Exp(-Age * 9)) : 0.f;
+	const float Flash = Note.StartsWith(TEXT("PERFECT")) ? float(FMath::Clamp((FeedbackUntil - Time - .22) * 5., 0., 1.)) : 0.f;
+
+	FJiggaCanvas C;
+	const FLinearColor Ink(FColor(9,5,29)), Pink(FColor(255,61,216)), Gold(FColor(255,201,56));
+	auto Label = [&](const FString& Value, int X, int Y, float Height, FLinearColor Color, int Width)
 	{
-		if (To<=From) return;
-		FJiggaCanvas::FStroke Line{{},Color,Width};
-		for (int I=0; I<=64; ++I)
-		{
-			const double A = UE_TWO_PI * (From+(To-From)*I/64.);
-			Line.Points.Add(FVector2f(480+74*FMath::Sin(A),85-74*FMath::Cos(A)));
-		}
-		C.Strokes.Add(MoveTemp(Line));
+		C.Text(Value, X+1, Y+3, Height, Ink.CopyWithNewOpacity(.9f), Width);
+		C.Items.Last().Skew = .2f;
+		C.Text(Value, X, Y, Height, Color, Width);
+		C.Items.Last().Skew = .2f;
 	};
+	Label(TEXT("SCORE"), 164, 68, 26, White, 208);
+	Label(Grouped(Game->Score), 164, 108, 52, White, 246);
+	Label(TEXT("TIME LEFT"), 796, 68, 26, White, 208);
+	Label(Left, 796, 108, 52, White, 218);
+
+	// A fixed label over the rotating grooves keeps the numbers steady in VR.
+	C.Box(397, 5, 166, 166, Ink, 83);
+	if (auto* Disc = Orbit.FindRef(TEXT("Vinyl")).Get())
+	{
+		C.Image(Disc, 480, 88, 164, 164);
+		C.Items.Last().Angle = float(FMath::Fmod(Phase, 16.) * UE_TWO_PI / 16.);
+	}
+	C.Box(426, 34, 108, 108, Ink.CopyWithNewOpacity(.87f), 54);
+	Label(TEXT("COMBO"), 480, 68, 21, White, 92);
+	Label(FString::FromInt(Game->Combo), 480, 105, 52, White, 96);
 	const int Mult = Game->Multiplier();
-	const double Fill = FMath::Clamp(Game->Combo/24.,0.,1.);
-	Arc(.5,1.33,FLinearColor(FColor(69,54,113)),7);
-	Arc(.5,.5+.83*Fill,Ice.CopyWithNewOpacity(.22f),14);
-	Arc(.5,.5+.83*Fill,Ice,7);
-	if (Fill>.75) Arc(1.1225,.5+.83*Fill,Violet,7);
-	C.Text(TEXT("COMBO"),480,58,21,Muted);
-	C.Text(FString::FromInt(Game->Combo),480,98,52,White,110);
-	C.Box(518,113,55,55,Gold,28);
-	C.Box(521,116,49,49,Glass,25);
-	C.Text(FString::Printf(TEXT("x%d"),Mult),545,140,25,Gold);
+	const float Radius = 25 + 3 * Flash;
+	C.Box(540-Radius, 141-Radius, 2*Radius, 2*Radius, Gold, Radius);
+	C.Box(542-Radius, 143-Radius, 2*Radius-4, 2*Radius-4, FLinearColor(FColor(60,27,6)), Radius-2);
+	Label(FString::Printf(TEXT("x%d"), Mult), 540, 140, 25+2*Flash, Gold, 41);
+
+	// Mirrored spectrum with the bass against the vinyl and treble at the tips.
+	for (int Side : {-1, 1})
+	{
+		const FLinearColor Edge = Side < 0 ? Ice : Pink;
+		for (int I = 0; I < 16; ++I)
+		{
+			const float X = 480 + Side * (87 + I * 6);
+			const float Half = 1 + Spectrum[I] * (58 + 8 * Flash) * (1 - .031f * I);
+			auto Color = FMath::Lerp(Pink, Ice, I / 15.f);
+			Color = FMath::Lerp(Color, White, .32f * Flash);
+			C.Strokes.Add({{{X,86-Half},{X,86+Half}},Ink.CopyWithNewOpacity(.46f),5});
+			C.Strokes.Add({{{X,86-Half},{X,86+Half}},Color,3.f});
+		}
+		// Reflected elliptical sweeps under the score and timer.
+		TArray<FVector2f> Trail;
+		for (int I = 0; I <= 48; ++I)
+		{
+			const float A = -.58f + 2.60f * I / 48;
+			Trail.Add({480 + Side * (242 + 222 * FMath::Cos(A)), 107 + 44 * FMath::Sin(A)});
+		}
+		C.Strokes.Add({Trail, Edge.CopyWithNewOpacity(.09f + Pulse*.12f), 12});
+		C.Strokes.Add({Trail, Edge.CopyWithNewOpacity(.42f), 5});
+		C.Strokes.Add({MoveTemp(Trail), Edge, 2});
+	}
+	// Keep the open end of the combo meter clear of the gold multiplier.
+	for (int I = 0; I < 24; ++I)
+	{
+		const bool Lit = I < Game->Combo;
+		const auto Color = Lit ? Ice : FLinearColor(FColor(65,54,106));
+		TArray<FVector2f> Segment;
+		for (int J = 0; J <= 5; ++J)
+		{
+			const float A = 2.52f + (I + J * .16f) * .223f;
+			Segment.Add({480 + 77 * FMath::Sin(A), 88 - 77 * FMath::Cos(A)});
+		}
+		if (Lit) C.Strokes.Add({Segment, Color.CopyWithNewOpacity(.23f + Pulse*.2f), 12});
+		C.Strokes.Add({MoveTemp(Segment), Color, 6});
+	}
+	// The foreground arc crosses only the lower grooves of the disc.
+	for (int Side : {-1, 1})
+	{
+		TArray<FVector2f> Ring;
+		for (int I = 0; I <= 48; ++I)
+		{
+			const float A = I * UE_PI / 48;
+			const float X = Side * 186 * FMath::Sin(A);
+			const float Y = 116 + Side * 40 * FMath::Cos(A) - X * .15f;
+			if (Y < 116 && FMath::Abs(X) < 82) continue;
+			if (Side > 0 && X < 92) continue;
+			Ring.Add({480 + X, Y});
+		}
+		const auto Edge = Side < 0 ? Ice : Pink;
+		C.Strokes.Add({Ring, Edge.CopyWithNewOpacity(.16f + .12f*Pulse), 10});
+		C.Strokes.Add({Ring, Edge, 3});
+		C.Strokes.Add({MoveTemp(Ring), White.CopyWithNewOpacity(.8f), 1});
+	}
 	if (Power >= 0)
 	{
 		const auto Charge = Power < 32 ? FLinearColor(FColor(255,62,90)) : Power < 72 ? Warm : Ice;
-		C.Box(355,172,250,30,Glass,15);
+		C.Box(355,172,250,30,Ink.CopyWithNewOpacity(.72f),15);
 		C.Image(Orbit[TEXT("Energy")],374,187,22,22,Charge);
 		for (int I=0; I<10; ++I)
 		{
@@ -1321,8 +1386,8 @@ void AJiggaPawn::DrawHud(double Time)
 		const bool Warning = Note == TEXT("MISS") || Note == TEXT("BOMB") || Note == TEXT("LEAN") || Note == TEXT("DUCK") || Note == TEXT("LET GO") || Note.StartsWith(TEXT("WRONG WAY")) || !AreSabersTracked();
 		const double Y = Power >= 0 ? 231 : 198;
 		const double Width = FMath::Clamp(Note.Len()*20.,180.,570.);
-		C.Box(480-Width/2,Y-23,Width,46,Glass,23);
-		C.Text(Note,480,Y,32,Warning ? Warm : Ice,Width-24);
+		if (Warning) C.Box(480-Width/2,Y-23,Width,46,Ink,23);
+		Label(Note,480,Y,34,Warning ? Warm : Ice,int(Width)-24);
 	}
 	HudPanel->Show(C);
 }

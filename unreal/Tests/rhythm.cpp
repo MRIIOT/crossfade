@@ -5,6 +5,7 @@
 #include "JiggaCore.h"
 #include "JiggaPattern.h"
 #include "PreviewPulse.h"
+#include "OrbitSpectrum.h"
 #include "JiggaStage.h"
 #include "JiggaClean.h"
 
@@ -490,8 +491,35 @@ void Words()
 	Check(Low.size() == 8000 && std::abs(std::sqrt(2 * Power / double(Low.size())) - 0.5) < 0.02, "audio for listening");
 }
 
+void TestSpectrum()
+{
+	for (int Rate : {44100, 48000})
+	{
+		std::vector<int16_t> Stereo(2 * Rate);
+		float Bars[16]{};
+		for (int Band : {0, 6, 14})
+		{
+			const double Hz = 55 * std::exp2(Band * .5);
+			for (int I = 0; I < Rate; ++I)
+			{
+				Stereo[2*I] = int16_t(3000 * std::sin(6.283185307 * Hz * I / Rate));
+				Stereo[2*I+1] = -Stereo[2*I];
+			}
+			OrbitSpectrum(Stereo.data(), Rate, Rate, 1., Bars, 0);
+			Check(Bars[Band] > .25f && std::max_element(Bars, Bars+16) == Bars+Band, "spectrum frequency and stereo phase");
+		}
+		OrbitSpectrum(Stereo.data(), Rate / 2, Rate, .75, Bars, 1);
+		Check(*std::max_element(Bars, Bars+16) == 0, "spectrum stops at the decode boundary");
+		OrbitSpectrum(nullptr, 0, Rate, -.1, Bars, 0);
+		std::fill(Stereo.begin(), Stereo.end(), 0);
+		OrbitSpectrum(Stereo.data(), Rate, Rate, .01, Bars, 0);
+		Check(*std::max_element(Bars, Bars+16) == 0, "silent intro");
+	}
+}
+
 void Test()
 {
+	TestSpectrum();
 	Words();
 	Tapping();
 	Doubles Preview{0, .6, 1.2, 1.6, 2, 2.4, 2.8};

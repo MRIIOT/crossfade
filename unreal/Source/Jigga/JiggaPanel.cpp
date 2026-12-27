@@ -156,32 +156,13 @@ int32 SJiggaPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, co
 				Cover.SetUVRegion(FBox2f(Margin, FVector2f(1.f) - Margin));
 			}
 			const auto Bounds = Geometry.ToPaintGeometry(FVector2f(Item.Size), FSlateLayoutTransform(FVector2f(Item.At)));
-			if (Item.bSpin)
+			if (Item.bSpin || Item.Angle != 0)
 			{
-				const float Angle = float(FMath::Fmod(FPlatformTime::Seconds(), 9.0) * UE_TWO_PI / 9.0);
+				const float Angle = Item.bSpin ? float(FMath::Fmod(FPlatformTime::Seconds(), 9.0) * UE_TWO_PI / 9.0) : Item.Angle;
 				FSlateDrawElement::MakeRotatedBox(Out, Layer, Bounds, &Cover, ESlateDrawEffect::None,
 					Angle, TOptional<FVector2f>(), FSlateDrawElement::RelativeToElement, Item.Color);
 			}
 			else FSlateDrawElement::MakeBox(Out, Layer, Bounds, &Cover, ESlateDrawEffect::None, Item.Color);
-			continue;
-		}
-		if (Item.bWing)
-		{
-			// Rounded outer edge and tapered inner tip, mirrored about the HUD centre.
-			static const FVector2f Profile[] = {{0,.15},{.012,.06},{.04,.01},{.09,0},{.88,.19},{.95,.24},{.99,.34},{1,.5},
-				{.99,.66},{.95,.76},{.88,.81},{.19,1},{.14,.98},{.11,.91},{.09,.8}};
-			const FVector2f At(Item.At), SizePx(Item.Size);
-			TArray<FSlateVertex> V;
-			TArray<SlateIndex> Indices;
-			for (FVector2f P : Profile)
-			{
-				if (At.X > Size.X/2) P.X = 1-P.X;
-				V.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Geometry.GetAccumulatedRenderTransform(),
-					At+P*SizePx,FVector2f(.5f,.5f),Item.Color.ToFColorSRGB()));
-				if (V.Num()>2) { Indices.Add(0); Indices.Add(V.Num()-2); Indices.Add(V.Num()-1); }
-			}
-			const auto Handle = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*Brush,SizePx,1.f);
-			FSlateDrawElement::MakeCustomVerts(Out,Layer,Handle,V,Indices,nullptr,0,0);
 			continue;
 		}
 		if (!Item.bText)
@@ -197,6 +178,7 @@ int32 SJiggaPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, co
 		for (;;)
 		{
 			Font = FCoreStyle::GetDefaultFontStyle("Bold", FMath::RoundToInt(Height * 0.75f));
+			Font.SkewAmount = Item.Skew;
 			Extent = FVector2D(Measure->Measure(Item.Text, Font));
 			if (Item.bMarquee || Item.Size.X <= 0 || Extent.X <= Item.Size.X || Height < 16) break;
 			Height *= 0.94f;
@@ -221,8 +203,10 @@ int32 SJiggaPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, co
 	}
 	const FLinearColor Hand[] = { FLinearColor(FColor(255, 118, 34)), FLinearColor(FColor(35, 235, 255)) };
 	const FLinearColor Dark(FColor(6, 9, 28));
+	// Adjacent antialiased strokes share a Slate batch.
+	++Layer;
 	for (const auto& Stroke : Strokes)
-		FSlateDrawElement::MakeLines(Out, ++Layer, Geometry.ToPaintGeometry(), Stroke.Points,
+		FSlateDrawElement::MakeLines(Out, Layer, Geometry.ToPaintGeometry(), Stroke.Points,
 			ESlateDrawEffect::None, Stroke.Color, true, Stroke.Width);
 	for (int32 H = 0; H < 2; H++)
 	{

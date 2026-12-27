@@ -6,6 +6,7 @@
 #include "HAL/PlatformTime.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
+#include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Internationalization/Regex.h"
 
@@ -628,7 +629,8 @@ double FJiggaAudio::HostNow()
 	clock_gettime(CLOCK_MONOTONIC, &Now);
 	return Now.tv_sec + Now.tv_nsec * 1e-9;
 #else
-	return FPlatformTime::Seconds();
+	// Keep the silent desktop mix on the simulation clock during offline capture.
+	return FApp::UseFixedTimeStep() ? FApp::GetCurrentTime() : FPlatformTime::Seconds();
 #endif
 }
 
