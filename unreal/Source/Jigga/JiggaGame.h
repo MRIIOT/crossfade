@@ -74,6 +74,8 @@ private:
 
 	void RefreshLibrary(const FString& NewFile = FString());
 	void DeleteSong();
+	/** Clear everything learned about the selected song. Its scores stay. */
+	void RelearnSong();
 	void ToggleSearch();
 	void EditQuery(FString Value);
 	void SearchPage();
@@ -194,6 +196,7 @@ private:
 	int32 SearchPageIndex = 0, Choice = INDEX_NONE;
 	int64 Received = 0, Total = 0;
 	bool bSearching = false, bWaiting = false, bDownloading = false, bDeleting = false;
+	bool bRelearning = false; // The question on screen is about relearning, not deleting
 	UPROPERTY() TMap<FString, TObjectPtr<UTexture2D>> Covers;
 	TArray<TSharedPtr<class IHttpRequest, ESPMode::ThreadSafe>> CoverRequests;
 	TMap<FString, TArray<uint8>> CoverBytes;

@@ -13,6 +13,8 @@
 #include <unistd.h>
 #endif
 
+DEFINE_LOG_CATEGORY_STATIC(LogJiggaLibrary, Display, All);
+
 namespace
 {
 constexpr int32 LibrarySize = 6, ResultSize = 4;
@@ -98,6 +100,23 @@ void AJiggaPawn::DeleteSong()
 	FJiggaAudio::Forget(Selected);
 	IFileManager::Get().Delete(*(ArtPath(Selected) + TEXT(".url")));
 	Home();
+}
+
+void AJiggaPawn::RelearnSong()
+{
+	bDeleting = bRelearning = false;
+	if (Pending.IsValid() || !Songs.Contains(Selected)) return;
+	Audio->Preview();
+	// The last play may still be finishing its work, and would save it again.
+	if (Retired.IsValid()) Retired.Wait();
+	FJiggaWords::Forget(Selected);
+	FJiggaAudio::Forget(Selected);
+	PrepSkip.Remove(Selected);
+	PrepNext = 0;
+	UE_LOG(LogJiggaLibrary, Display, TEXT("Relearning '%s': words known %d, clean copy %d, beat known %d"), *FJiggaAudio::TitleOf(Selected),
+		int32(FJiggaWords::KnownSwears(Selected, Models.Words).size()), !FJiggaWords::CleanCopy(Selected, Models.Words).IsEmpty(), FJiggaAudio::IsKnown(Selected));
+	PreviewSelected();
+	Message = Models.Words ? TEXT("Cleared. Play the song to learn its words again.") : TEXT("Cleared. Finding the beat again.");
 }
 
 void AJiggaPawn::ToggleSearch()
@@ -437,24 +456,40 @@ void AJiggaPawn::DrawLibrary()
 	if (bDeleting)
 	{
 		C.Box(392, 546, 496, 198, Ink, 56);
+		if (bRelearning)
+		{
+			C.Marquee(TEXT("Relearn ") + Name + TEXT("?"), 640, 582, 29, Snow, 456);
+			C.Text(TEXT("Clears its words and beat. Scores stay."), 640, 618, 25, Lilac, 456);
+			C.Button(410, 642, 222, 80, TEXT("Cancel"), 28, true, [this] { bDeleting = bRelearning = false; });
+			C.Button(650, 642, 218, 80, TEXT("Relearn"), 28, false, [this] { RelearnSong(); });
+			return;
+		}
 		C.Marquee(TEXT("Delete ") + Name + TEXT(" from Quest?"), 640, 598, 29, Snow, 456);
 		C.Button(410, 642, 222, 80, TEXT("Cancel"), 28, true, [this] { bDeleting = false; });
 		C.Button(650, 642, 218, 80, TEXT("Delete"), 28, false, [this] { DeleteSong(); });
 		return;
 	}
 	const bool bRemovable = Selected != Pinned;
-	const double X = bRemovable ? 545 : 640;
-	const double D = C.Hover(X-119, 558, 218, 166) ? 244 : 225;
+	const double X = bRemovable ? 512 : 568;
+	const double D = C.Hover(X-109, 568, 198, 146) ? 216 : 200;
 	C.Image(Orbit[TEXT("Play")], X, 641, D*1.19, D);
-	C.Text(TEXT("PLAY"), X-23, 641, 39, Snow);
-	C.Target(TEXT("PLAY"), X-10, 641, 218, 166, [this] { PrepareLevel(); });
+	C.Text(TEXT("PLAY"), X-20, 641, 35, Snow);
+	C.Target(TEXT("PLAY"), X-10, 641, 198, 146, [this] { PrepareLevel(); });
+	{
+		const double At = bRemovable ? 688 : 758;
+		const double Size = C.Hover(At - 64, 578, 128, 128) ? 160 : 144;
+		C.Image(Orbit[TEXT("Dial")], At, 642, Size, Size);
+		C.Image(Orbit[TEXT("Restart")], At, 624, 58, 58);
+		C.Text(TEXT("Relearn"), At, 672, 23, Snow);
+		C.Target(TEXT("Relearn"), At, 642, 128, 128, [this] { bDeleting = bRelearning = true; });
+	}
 	if (bRemovable)
 	{
-		const double Size = C.Hover(706, 568, 148, 148) ? 186 : 166;
-		C.Image(Orbit[TEXT("Danger")], 780, 642, Size, Size);
-		C.Image(Orbit[TEXT("Bin")], 780, 622, 73, 73);
-		C.Text(TEXT("Delete"), 780, 674, 26, Snow);
-		C.Target(TEXT("Delete"), 780, 642, 148, 148, [this] { bDeleting = true; });
+		const double Size = C.Hover(758, 578, 128, 128) ? 160 : 144;
+		C.Image(Orbit[TEXT("Danger")], 822, 642, Size, Size);
+		C.Image(Orbit[TEXT("Bin")], 822, 624, 62, 62);
+		C.Text(TEXT("Delete"), 822, 672, 23, Snow);
+		C.Target(TEXT("Delete"), 822, 642, 128, 128, [this] { bDeleting = true; bRelearning = false; });
 	}
 	if (!Message.IsEmpty()) C.Text(Message, 640, 775, 24, Snow, 940);
 	else if (Songs.Find(Selected) < FirstSong || Songs.Find(Selected) >= FirstSong + Count)

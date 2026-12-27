@@ -51,6 +51,8 @@ Select **Add Music** and use the controller keyboard. Results update after a sho
 
 To remove a saved song, select its cover, choose **Delete**, then confirm. The pinned song has no delete button. Uninstalling the app removes the library.
 
+To make the game learn a song from scratch, select its cover, choose **Relearn**, then confirm. Its best scores stay.
+
 ## Troubleshooting
 
 - **Multiple devices**: Run `adb devices` and add `-Serial YOUR_SERIAL` to the build command. The status should be `device`. For `unauthorized`, put on the headset and accept the USB debugging prompt.
