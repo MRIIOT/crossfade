@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jigga · Menu studies</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080911;color:white;font:600 16px system-ui;display:grid;justify-items:center;--accent:#28f3fa;--ink:#0d122b}
+body.vinyl{--accent:#ff7917;--ink:#160e0b}
+nav,footer{display:flex;align-items:center;justify-content:center;gap:12px;padding:14px;flex-wrap:wrap}
+button{font:inherit;cursor:pointer;color:inherit;border:1px solid #ffffff40;background:#191a24;border-radius:10px;padding:10px 18px}
+button:hover,button:focus-visible{outline:2px solid white;outline-offset:1px}
+button[aria-pressed=true],#status.ready{background:var(--accent);color:var(--ink)}
+main{width:min(100vw,calc((100dvh - 134px)*1.777),1672px);position:relative;container-type:inline-size}
+img{display:block;width:100%}
+#status,#songs{position:absolute;display:flex;background:var(--ink)}
+#status{left:23%;width:54%;top:80.6%;height:12.1%;align-items:center;justify-content:center;gap:1.5cqw;border:0;font-size:2.95cqw;padding:0;border-radius:1cqw;opacity:1}
+.vinyl #status{left:22.6%;width:54.8%;top:81.9%;height:11.5%}
+#status:disabled{cursor:default}
+#status:disabled:not(.ready):before{content:"";width:3.9cqw;aspect-ratio:1;border-radius:100%;border:.48cqw solid color-mix(in srgb,var(--accent) 15%,transparent);border-right-color:var(--accent);border-top-color:var(--accent);filter:drop-shadow(0 0 .5cqw var(--accent));animation:spin .85s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#songs{left:13%;width:34.3%;top:31.4%;height:43.2%;flex-direction:column;gap:.18cqw;background:linear-gradient(120deg,#111932,#241432);border-radius:1cqw}
+.vinyl #songs{left:7%;width:35.5%;top:23.8%;height:52.7%;background:#170d08}
+#songs button{font-size:2.05cqw;flex:1;display:flex;align-items:center;text-align:left;gap:1.5cqw;padding:0 1.4cqw;border-radius:.7cqw;font-weight:800;min-height:0}
+.vinyl #songs button{font-size:2.2cqw;background-color:#201813;clip-path:polygon(3% 0,96% 0,100% 25%,100% 75%,96% 100%,3% 100%,0 79%,0 20%)}
+.vinyl #songs button[aria-pressed=true]{background:var(--accent)}
+#songs i{width:5.6cqw;height:3.8cqw;background:url(nightfall.png) -14.9cqw var(--y)/100cqw auto;border-radius:.4cqw}
+.vinyl #songs i{width:4.7cqw;height:4.7cqw;background:url(vinyl.png) -8.95cqw var(--v)/100cqw auto}
+footer{font-size:14px;font-weight:400;color:#cbcbd9;text-align:center}
+@media(max-width:700px){nav,footer{font-size:12px;padding:9px;gap:5px}nav button{padding:8px}}
+@media(prefers-reduced-motion:reduce){#status:disabled:not(.ready):before{animation:none}}
+</style>
+<nav><button id="a">A · Nightfall</button><button id="b">B · Vinyl</button><button id="again">Replay loading</button></nav>
+<main>
+<img src="nightfall.png" alt="Jigga menu concept with Normal difficulty and both sabers selected">
+<div id="songs"></div>
+<button id="status" aria-live="polite"></button>
+</main>
+<footer>Select any song to preview loading. Timing is simulated. Play ends the preview. Other controls are visual only.</footer>
+<script>
+const $=id=>document.getElementById(id)
+const bar=$('status')
+let song=1,timer
+function select(index){
+  song=index
+  Array.from($('songs').children).forEach((b,i)=>b.setAttribute('aria-pressed',i===song))
+  clearTimeout(timer)
+  const steps=['Decoding audio…','Analyzing rhythm…','Preparing playback…']
+  bar.disabled=true
+  bar.className=''
+  function next(){
+    if(!steps.length){
+      bar.className='ready'
+      bar.disabled=false
+      bar.textContent='▶   PLAY'
+      return
+    }
+    bar.textContent=steps.shift()
+    timer=setTimeout(next,steps.length===1?2100:1250)
+  }
+  next()
+}
+;['Can I Get A','Last Resort','Monochromatic','Onsra','Anthems'].forEach((title,i)=>{
+  const btn=document.createElement('button')
+  btn.append(document.createElement('i'),title)
+  btn.style.setProperty('--y',-(18.25+i*4.9)+'cqw')
+  btn.style.setProperty('--v',-(13.95+i*5.95)+'cqw')
+  btn.onclick=()=>select(i)
+  $('songs').append(btn)
+})
+function design(vinyl){
+  document.body.classList.toggle('vinyl',vinyl)
+  document.querySelector('img').src=vinyl?'vinyl.png':'nightfall.png'
+  $('a').setAttribute('aria-pressed',!vinyl)
+  $('b').setAttribute('aria-pressed',vinyl)
+  select(song)
+}
+bar.onclick=()=>{bar.textContent='Preview complete';bar.disabled=true;bar.className='ready'}
+$('a').onclick=()=>design(false)
+$('b').onclick=()=>design(true)
+$('again').onclick=()=>select(song)
+design(false)
+</script>
+</html>
+

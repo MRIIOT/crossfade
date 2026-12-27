@@ -22,6 +22,10 @@ If the browser stays closed, open **http://localhost:5173/** in Quest Browser. S
 
 ## Install the APK
 
+In the [Nightfall menu](menu/nightfall-native.png), point at a track and pull either trigger. The spinning ring follows decoding, rhythm analysis and preparation for playback. Short stages can finish between frames. When the song is ready, the bar shows its BPM, duration and **Play**. Use the arrows to browse five tracks per page.
+
+Choose **Easy**, **Normal** or **Hard**, then **Left**, **Right** or **Both** for the sabers. Open **Settings** for volume and beat delay. Select **Done** or press B/Y to return to the difficulty controls. If the cubes arrive early, increase the delay.
+
 The APK is a native VR app made with Unreal Engine 5.9 (`unreal/`). It opens straight into VR and needs neither a PC nor a browser. With the headset connected, and Unreal's Android support, the Android SDK and NDK 27 installed, run:
 
 ```powershell
