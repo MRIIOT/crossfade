@@ -592,8 +592,13 @@ constexpr double Paths[8][2] = {
 	{ 0.46, -0.40 }, { 0.28, -0.58 }, { 0.74, -0.52 }, { 0.38, -0.24 },
 };
 constexpr double Reach = CubeSize / 2 + 0.03;
+// A blade cuts a little wider than it looks, and a little past its tip.
+constexpr double Generous = 0.03, PastTip = 0.15;
 constexpr double MinSwingSpeed = 0.45;
-constexpr double SameWay = 0.42; // Within 65 degrees of the arrow
+constexpr double SameWay = 0.17; // Within 80 degrees of the arrow
+constexpr double Settled = 0.05; // Seconds of movement that show which way a swing goes
+constexpr double RealSwing = 1.5, RealTurn = 20, Slash = 3; // Metres a second, degrees, and a speed that needs no turn. Less is drifting, not cutting
+constexpr double CatchUp = 0.12; // Seconds from the beat for a cut that puts a player back in step
 constexpr double FullSwing = 60, Remembered = 0.4; // Degrees and seconds before a cut
 
 double Length(const Blade& B) { return std::hypot(B.Tip.X - B.Base.X, B.Tip.Y - B.Base.Y, B.Tip.Z - B.Base.Z); }
@@ -605,25 +610,29 @@ struct Contact
 	double Delta = std::numeric_limits<double>::infinity();
 	double Aside = 1; // How far the cut passes from the centre
 	bool bWrongWay = false;
+	double Speed = 0; // Of the part of the blade that touched it
+	double Turned = 0; // Degrees from the arrow
 };
-Contact FindCut(const Note& N, const Blade& Before, const Blade& Now, double Start, double Dt)
+// Earlier is where the blade was a moment ago. A hand trembles from one frame to the next, so the
+// way it went since then counts too.
+Contact FindCut(const Note& N, const Blade& Before, const Blade& Now, const Blade& Earlier, double Start, double Dt)
 {
 	const double Target = (N.Time - Start) / Dt;
 	const double Earliest = std::max(0.0, Target - Window / Dt), Latest = std::min(1.0, Target + Window / Dt);
 	const int Steps = std::max(1, (int)std::ceil(std::max(Length(Before), Length(Now)) / 0.06));
-	const double Close = Reach + Now.Loose;
+	const double Close = Reach + Generous + Now.Loose;
 	Contact Right, Wrong;
 	Wrong.bWrongWay = true;
 	// Measure from the block, turned to match it.
 	const double Turn = IsTilted(N.Cut) ? std::sqrt(0.5) : 0, Keep = Turn ? Turn : 1;
 	auto Local = [&](const Vec& V) { const double X = V.X - N.Position.X, Y = V.Y - N.Position.Y; return Vec{ X * Keep + Y * Turn, Y * Keep - X * Turn, V.Z }; };
 	const Vec Facing = Direction(N.Cut), Way{ Facing.X * Keep + Facing.Y * Turn, Facing.Y * Keep - Facing.X * Turn };
-	const Vec From0 = Local(Before.Base), From1 = Local(Before.Tip), To0 = Local(Now.Base), To1 = Local(Now.Tip);
+	const Vec From0 = Local(Before.Base), From1 = Local(Before.Tip), To0 = Local(Now.Base), To1 = Local(Now.Tip), Was0 = Local(Earlier.Base), Was1 = Local(Earlier.Tip);
 	const double* B0 = &From0.X; const double* B1 = &From1.X;
 	const double* C0 = &To0.X; const double* C1 = &To1.X;
 	for (int I = 0; I <= Steps; I++)
 	{
-		const double U = double(I) / Steps;
+		const double U = double(I) / Steps * (1 + PastTip);
 		double Enter = Earliest, Exit = Latest, Froms[3], Travels[3];
 		bool bMiss = false;
 		for (int A = 0; A < 3 && !bMiss; A++)
@@ -651,10 +660,13 @@ Contact FindCut(const Note& N, const Blade& Before, const Blade& Now, double Sta
 		if (bMiss) continue;
 		const double Moved = std::hypot(Travels[0], Travels[1]);
 		if (Moved < MinSwingSpeed * Dt) continue;
-		const bool bRight = N.Cut == AnyWay || (Travels[0] * Way.X + Travels[1] * Way.Y) / Moved >= SameWay;
+		const double Dx = To0.X + (To1.X - To0.X) * U - Was0.X - (Was1.X - Was0.X) * U, Dy = To0.Y + (To1.Y - To0.Y) * U - Was0.Y - (Was1.Y - Was0.Y) * U;
+		const double Along = std::max((Travels[0] * Way.X + Travels[1] * Way.Y) / Moved, (Dx * Way.X + Dy * Way.Y) / std::max(1e-9, std::hypot(Dx, Dy)));
+		const bool bRight = N.Cut == AnyWay || Along >= SameWay;
 		Contact& Best = bRight ? Right : Wrong;
 		const double Delta = (std::max(Enter, std::min(Exit, Target)) - Target) * Dt;
 		if (std::abs(Delta) < std::abs(Best.Delta)) Best.Delta = Delta;
+		if (Moved / Dt > Best.Speed) { Best.Speed = Moved / Dt; Best.Turned = std::acos(std::clamp(Along, -1.0, 1.0)) * 57.29578; }
 		Best.Aside = std::min(Best.Aside, std::abs(Froms[0] * Travels[1] - Froms[1] * Travels[0]) / Moved);
 	}
 	return std::isfinite(Right.Delta) ? Right : Wrong;
@@ -1231,12 +1243,17 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 			{
 				// Each saber cuts only its own color. Solo charts use one color.
 				if (B.Side != N.Side || !bHasPrevious[B.Side]) continue;
-				const Contact Found = FindCut(N, Previous[B.Side], B, Last, Dt);
+				const Blade* Earlier = &Previous[B.Side];
+				for (auto It = Swings[B.Side].rbegin(); It != Swings[B.Side].rend() && It->Time >= Time - Settled - 0.002; ++It) Earlier = &It->Held;
+				const Contact Found = FindCut(N, Previous[B.Side], B, *Earlier, Last, Dt);
 				if (!std::isfinite(Found.Delta)) continue;
-				// A strict block lets a wrong swing pass, so that brushing it on the
-				// way back doesn't spoil the real cut.
-				N.bWrongWay |= Found.bWrongWay;
-				if (!Found.bWrongWay || !Mods.bStrict) { Cutter = &B; Cut = Found; }
+				N.Touched = std::max(N.Touched, Found.Speed);
+				const bool bReal = Found.Speed >= Slash || (Found.Speed >= RealSwing && SwingBefore(B) >= RealTurn);
+				if (Found.bWrongWay && bReal) { N.bWrongWay = true; N.Turned = Found.Turned; }
+				// A strict block lets a wrong swing pass, so that brushing it on the way back doesn't
+				// spoil the real cut. But someone who has just missed is a stroke behind, and would
+				// swing against every arrow from then on. Any real swing puts them back in step.
+				if (!Found.bWrongWay || !Mods.bStrict || (Behind[B.Side] && bReal && std::abs(Found.Delta) <= CatchUp)) { Cutter = &B; Cut = Found; }
 			}
 		if (Cutter)
 		{
@@ -1248,6 +1265,9 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 			if (Cut.bWrongWay) Value /= 2;
 			const bool bPerfect = !Cut.bWrongWay && Value >= 85 && Error <= 0.06, bGreat = !Cut.bWrongWay && !bPerfect && Value >= 65 && Error <= 0.11;
 			Hits++;
+			// A block without an arrow says nothing about being in step.
+			if (Cut.bWrongWay) Behind[N.Side] = 2;
+			else if (N.Cut != AnyWay && Behind[N.Side]) Behind[N.Side]--;
 			Quality += Value;
 			Late += Cut.Delta;
 			(bPerfect ? Perfect : bGreat ? Great : Good)++;
@@ -1262,6 +1282,7 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 		else if (Time > N.Time + Window)
 		{
 			Misses++;
+			Behind[N.Side] = 2;
 			Combo = 0;
 			Spend(Level == Difficulty::Easy ? 0.03 : 0.045);
 			Events.push_back({ Event::Block, false, N, N.Side, 0, 0, N.bWrongWay ? "wrong way" : "miss" });
@@ -1364,7 +1385,7 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 		Previous[B.Side] = B;
 		bHasPrevious[B.Side] = true;
 		auto& Past = Swings[B.Side];
-		Past.push_back({ Time, Unit({ B.Tip.X - B.Base.X, B.Tip.Y - B.Base.Y, B.Tip.Z - B.Base.Z }) });
+		Past.push_back({ Time, Unit({ B.Tip.X - B.Base.X, B.Tip.Y - B.Base.Y, B.Tip.Z - B.Base.Z }), B });
 		Past.erase(Past.begin(), std::find_if(Past.begin(), Past.end(), [&](const Moment& M) { return M.Time >= Time - Remembered; }));
 	}
 	Last = Time;

@@ -743,7 +743,7 @@ void Test()
 	{
 		Options O = Training;
 		O.Level = Level;
-		for (double Turned : { 0.0, 60.0, 70.0, 180.0 })
+		for (double Turned : { 0.0, 60.0, 75.0, 90.0, 180.0 })
 		{
 			Game G(O);
 			const Note N = *std::find_if(G.Notes.begin(), G.Notes.end(), [](const Note& Each) { return Each.Cut != AnyWay; });
@@ -756,10 +756,44 @@ void Test()
 				for (const Event& E : G.Update(N.Time + T, { { N.Side, { N.Position.X + Way.X * U, N.Position.Y + Way.Y * U, -0.3 }, { N.Position.X + Way.X * U, N.Position.Y + Way.Y * U, -1.3 } } }))
 					if (E.Note.Id == N.Id) Said = E.Rating;
 			}
-			const bool bWrong = Turned > 65;
+			const bool bWrong = Turned > 80;
 			const int Expected = !bWrong || Level == Difficulty::Easy;
 			Check(G.Hits == Expected && (Said == "wrong way") == bWrong, "a cut " + std::to_string((int)Turned) + " degrees off, level " + std::to_string((int)Level) + ": " + std::to_string(G.Hits) + " hit, " + Said);
 		}
+	}
+	// A player who swings against every arrow misses one block with each hand, and is then in step
+	// at half points. A saber that rests in the way or drifts through a block cuts nothing.
+	for (int Kind = 0; Kind < 3; Kind++)
+	{
+		Options O = Training;
+		O.Level = Difficulty::Normal;
+		O.Chosen = UsualFor(O.Level);
+		O.Chosen->bEnergy = false;
+		Game G(O);
+		std::vector<Note> Turned = G.Notes;
+		for (Note& N : Turned) { N.Hold = 0; if (N.Cut != AnyWay) N.Cut = (N.Cut + 4) % 8; if (N.Flow != AnyWay) N.Flow = (N.Flow + 4) % 8; }
+		int Run[2] = {}, Longest = 0, Half = 0, Arrows = 0;
+		for (double T = 0; T < 50; T += 1 / 72.0)
+		{
+			std::vector<Blade> Held;
+			for (int H = 0; H < 2; H++)
+			{
+				if (Kind == 0) { Held.push_back(PlayWell(Turned, Hand(H), T)); continue; }
+				const double X = H ? 0.25 : -0.25, Y = -0.4 + (Kind == 2 ? 0.15 * std::sin(T * 4) : 0);
+				Held.push_back({ Hand(H), { X, Y, -0.2 }, { X, Y, -1.22 } });
+			}
+			for (const Event& E : G.Update(T, Held))
+				if (E.Kind == Event::Block && E.Note.Cut != AnyWay)
+				{
+					Arrows++;
+					Half += E.bHit && std::string(E.Rating) == "wrong way";
+					Run[E.Note.Side] = E.bHit ? 0 : Run[E.Note.Side] + 1;
+					Longest = std::max(Longest, Run[E.Note.Side]);
+				}
+		}
+		if (Kind == 0) Check(Longest <= 1 && Half > Arrows * 0.9, "swinging out of step: " + std::to_string(Longest) + " misses in a row, " + std::to_string(Half) + " of " + std::to_string(Arrows) + " caught up");
+		else if (Kind == 1) Check(G.Hits == 0, "a resting saber cut " + std::to_string(G.Hits) + " blocks");
+		else Check(Half == 0, "a drifting saber was put in step " + std::to_string(Half) + " times");
 	}
 	printf("%s\n", Failures ? "FAILED" : "All rhythm checks passed.");
 }

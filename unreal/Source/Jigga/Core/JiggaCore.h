@@ -90,6 +90,7 @@ struct Note { int Id; double Time; Hand Side; Vec Position; int Cut = AnyWay; do
 	double SwayX = 0, SwayY = 0; // How far its path swings to the side and up, and back
 	bool bCall = false, bEcho = false; // A phrase to remember, and its hidden repeat
 	int Bleep = 0;               // Blocks sharing a number are one censored word
+	double Touched = 0, Turned = 0; // The fastest a blade touched it, and how far from the arrow a wrong swing was
 };
 Vec Direction(int Cut);
 // Blocks with a diagonal arrow stand on a corner.
@@ -179,7 +180,7 @@ public:
 	bool bFinished = false;
 
 private:
-	struct Moment { double Time; Vec Along; };
+	struct Moment { double Time; Vec Along; Blade Held; };
 	double SwingBefore(const Blade& Now) const;
 
 	void Spend(double Amount);
@@ -196,5 +197,6 @@ private:
 	double Last = -1e300;
 	Blade Previous[2];
 	bool bHasPrevious[2] = {};
+	int Behind[2] = {}; // Arrows each hand still has to follow after a miss before they count strictly again
 };
 }

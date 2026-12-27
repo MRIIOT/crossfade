@@ -98,7 +98,7 @@ The modifiers screen can change any of these for the chosen difficulty:
 
 The game remembers your choices for each difficulty, and keeps a separate best score for each combination. **Reset** restores the usual ones.
 
-With swing scoring, each cut earns up to 100 points: 40 for timing, 40 for the swing and 20 for passing through the centre. Turn the blade 60 degrees on its way to the block for a full swing. A perfect cut has at least 85 points and lands within 60 ms of the beat. A great one has 65 and lands within 110 ms. Arrows allow 65 degrees either way. The multiplier increases every eight hits up to 4×. A miss resets the streak. Accuracy counts hits divided by judged blocks.
+With swing scoring, each cut earns up to 100 points: 40 for timing, 40 for the swing and 20 for passing through the centre. Turn the blade 60 degrees on its way to the block for a full swing. A perfect cut has at least 85 points and lands within 60 ms of the beat. A great one has 65 and lands within 110 ms. Arrows allow 80 degrees either way, and the blade cuts a little wider and longer than it looks. After a miss, that hand may cut in any direction for half points until it has followed two arrows in a row, so one slip doesn't put every swing after it out of step. The multiplier increases every eight hits up to 4×. A miss resets the streak. Accuracy counts hits divided by judged blocks.
 
 ## Songs
 

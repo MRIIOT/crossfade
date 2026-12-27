@@ -1250,8 +1250,8 @@ void AJiggaPawn::Tick(float Dt)
 				Each.Misses++;
 				Each.Missed += Time - Each.Last < .45;
 				const FVector Hand = LastHand[Event.Note.Side] - Camera->GetComponentLocation();
-				UE_LOG(LogJigga, Display, TEXT("Missed at %.2f: %s, cut %d, at %.2f %.2f. The blade came within %.2f m, %s; hand at %.2f %.2f %.2f, moving %.1f m/s"), Event.Note.Time, Event.Note.Side ? TEXT("right") : TEXT("left"),
-					Event.Note.Cut, Event.Note.Position.X, Event.Note.Position.Y, Event.Note.Id == NearId[Event.Note.Side] ? NearBy[Event.Note.Side] : 9.f, Event.Note.bWrongWay ? TEXT("the wrong way") : TEXT("no cut"), Hand.Y / 100, Hand.Z / 100, -Hand.X / 100, HandSpeed[Event.Note.Side]);
+				UE_LOG(LogJigga, Display, TEXT("Missed at %.2f: %s, cut %d, at %.2f %.2f. The blade came within %.2f m, %s; hand at %.2f %.2f %.2f, moving %.1f m/s, blade touched it at %.1f m/s, %.0f degrees off"), Event.Note.Time, Event.Note.Side ? TEXT("right") : TEXT("left"),
+					Event.Note.Cut, Event.Note.Position.X, Event.Note.Position.Y, Event.Note.Id == NearId[Event.Note.Side] ? NearBy[Event.Note.Side] : 9.f, Event.Note.bWrongWay ? TEXT("the wrong way") : Event.Note.Touched > 0 ? TEXT("too gently") : TEXT("no cut"), Hand.Y / 100, Hand.Z / 100, -Hand.X / 100, HandSpeed[Event.Note.Side], Event.Note.Touched, Event.Note.Turned);
 			}
 			if (Event.Kind == jigga::Event::Trail) UE_LOG(LogJigga, Display, TEXT("Ribbon %s, %.2f m away on average"), Event.bHit ? TEXT("held") : TEXT("let go"), Event.Delta);
 			React(Event, Time);
