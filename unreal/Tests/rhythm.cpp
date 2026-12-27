@@ -1,0 +1,354 @@
+// Checks the game's own beat and block code without Unreal. Run it with
+// tools/test-rhythm.ps1.
+//   rhythm test                       check invented songs with known beats
+//   rhythm report <level> <file>...   compare songs (44.1 kHz stereo float32)
+#include "JiggaCore.h"
+#include "JiggaPattern.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <random>
+#include <set>
+#include <string>
+
+using namespace jigga;
+using Doubles = std::vector<double>;
+
+double Mean(const Doubles& V) { double S = 0; for (double X : V) S += X; return V.empty() ? 0 : S / V.size(); }
+double Correlation(const Doubles& A, const Doubles& B)
+{
+	const double Ma = Mean(A), Mb = Mean(B);
+	double Ab = 0, Aa = 0, Bb = 0;
+	for (size_t I = 0; I < A.size(); I++) { Ab += (A[I] - Ma) * (B[I] - Mb); Aa += (A[I] - Ma) * (A[I] - Ma); Bb += (B[I] - Mb) * (B[I] - Mb); }
+	return Aa * Bb > 0 ? Ab / std::sqrt(Aa * Bb) : 0;
+}
+
+int Failures = 0;
+void Check(bool bOk, const std::string& What) { if (!bOk) { Failures++; printf("FAIL  %s\n", What.c_str()); } }
+
+struct Limits { double Gap, Same, Pair; };
+Limits LimitsFor(Difficulty Level, int Sabers)
+{
+	const Limits All[3] = { { 0.55, 0.55, 9 }, { 0.2, 0.33, 0.44 }, { 0.14, 0.27, 0.35 } };
+	Limits L = All[(int)Level];
+	if (Sabers == 1) L.Gap = L.Same = Level == Difficulty::Easy ? 0.55 : Level == Difficulty::Normal ? 0.35 : 0.25;
+	return L;
+}
+
+void CheckPlayable(const std::string& Name, const Options& O)
+{
+	const std::vector<Note> Notes = MakeChart(O);
+	const Limits L = LimitsFor(O.Level, O.Sabers);
+	const std::string Where = Name + ", level " + std::to_string((int)O.Level) + ", " + std::to_string(O.Sabers) + " saber: ";
+	double Last[2] = { -9, -9 }, Previous = -9;
+	int Count[2] = {};
+	double Gap = 9, Same = 9, Around = 9;
+	bool bPlaces = true, bOrder = true;
+	std::map<double, int> Times;
+	for (const Note& N : Notes) Times[N.Time]++;
+	for (const Note& N : Notes)
+	{
+		bOrder &= N.Time >= Previous && N.Time <= O.Duration - 0.25;
+		if (N.Time > Previous) Gap = std::min(Gap, N.Time - Previous);
+		Same = std::min(Same, N.Time - Last[N.Side]);
+		Last[N.Side] = Previous = N.Time;
+		Count[N.Side]++;
+		bPlaces &= std::abs(N.Position.X) <= 0.461 && N.Position.Y >= -0.531 && N.Position.Y <= -0.099;
+		if (O.Sabers == 2) bPlaces &= (N.Position.X < 0) == (N.Side == Left);
+		else bPlaces &= N.Side == O.Solo && std::abs(N.Position.X) <= 0.231;
+	}
+	for (auto It = Times.begin(); It != Times.end(); ++It)
+	{
+		if (It->second < 2) continue;
+		if (It != Times.begin()) Around = std::min(Around, It->first - std::prev(It)->first);
+		if (std::next(It) != Times.end()) Around = std::min(Around, std::next(It)->first - It->first);
+	}
+	char Detail[160];
+	snprintf(Detail, sizeof Detail, "gap %.3f, same saber %.3f, around pairs %.3f, %d left, %d right", Gap, Same, Around, Count[0], Count[1]);
+	Check(!Notes.empty(), Where + "no blocks");
+	Check(bOrder && bPlaces, Where + "a block is out of place");
+	Check(Gap >= L.Gap && Same >= L.Same && Around >= std::min(8.9, L.Pair), Where + "too fast: " + Detail);
+	if (O.Sabers == 2) Check(std::abs(Count[0] - Count[1]) <= 4 + (int)Notes.size() / 20, Where + "one saber does most of the work: " + Detail);
+}
+
+// ---- Invented songs
+
+struct Song
+{
+	const char* Name;
+	double Bpm;
+	const char *Kick, *Snare, *Hat, *Bass; // Sixteenths, repeated
+	double Swing = 0.5;
+	double Quiet0 = 2, Quiet1 = 2;         // Share of the song where the drums drop
+	int Bar = 0;                           // Expected first beat, or -1
+};
+constexpr double Rate = 44100, Offset = 0.37;
+
+std::vector<float> Render(const Song& S, double Duration)
+{
+	std::vector<float> X(size_t(Duration * Rate));
+	std::mt19937 Random(1);
+	auto Noise = [&] { return Random() / 2147483648.0 - 1; };
+	auto Add = [&](double Time, double Length, auto F)
+	{
+		const size_t At = size_t(Time * Rate);
+		for (size_t I = 0; I < Length * Rate && At + I < X.size(); I++) X[At + I] += float(F(I / Rate));
+	};
+	const double Beat = 60 / S.Bpm;
+	for (int I = 0; ; I++)
+	{
+		const double Part = I % 4 / 4.0;
+		const double Moved = S.Swing == 0.5 ? Part : Part < 0.5 ? Part * 2 * S.Swing : S.Swing + (Part - 0.5) * 2 * (1 - S.Swing);
+		const double T = Offset + (I / 4 + Moved) * Beat;
+		if (T > Duration) break;
+		const double Level = T / Duration > S.Quiet0 && T / Duration < S.Quiet1 ? 0 : 1;
+		auto On = [&](const char* P) { return *P && P[I % strlen(P)] == 'x'; };
+		if (On(S.Kick) && Level) Add(T, 0.25, [&](double U) { return 0.9 * std::sin(6.2832 * (50 * U + 4 * (1 - std::exp(-U * 35)))) * std::exp(-U * 14); });
+		if (On(S.Snare) && Level) Add(T, 0.2, [&](double U) { return 0.45 * Noise() * std::exp(-U * 22) + 0.3 * std::sin(1194 * U) * std::exp(-U * 25); });
+		if (On(S.Hat) && Level) { double Old = 0; Add(T, 0.06, [&](double U) { const double N = Noise(), H = N - Old; Old = N; return 0.16 * H * std::exp(-U * 70); }); }
+		if (On(S.Bass)) Add(T, 0.3, [&](double U) { return (Level ? 0.4 : 0.15) * std::min(1.0, U * 150) * std::sin(377 * U) * std::exp(-U * 5); });
+	}
+	for (float& V : X) V = std::tanh(V + float(0.004 * Noise()));
+	return X;
+}
+
+const Song Invented[] = {
+	{ "house 124", 124, "x...", "....x...", "..x.", "..x." },
+	{ "techno 138, offbeat bass", 138, "x...", "", "..x.", ".xxx", 0.5, 2, 2, -1 },
+	{ "rock 118", 118, "x.......x.x.....", "....x.......x...", "x.x.", "x.x." },
+	{ "pop punk 155", 155, "x..x..x.x..x..x.", "....x.......x...", "x.x.", "x.x.", 0.5, 2, 2, -1 },
+	{ "trap 140, half time", 140, "x.....x...x.....", "........x.......", "x.x.x.x.x.xxx.x.", "x.....x...x....." },
+	{ "drum and bass 174", 174, "x.........x.....", "....x.......x...", "x.x.", "x.....x...x.....", 0.5, 2, 2, -1 },
+	{ "shuffle 120", 120, "x.......x.......", "....x.......x...", "x.x.", "x.x.", 0.667, 2, 2, -1 },
+	{ "dembow 96", 96, "x...", "...x..x.", "x.x.", "x.....x.", 0.5, 2, 2, -1 },
+	{ "funk 108", 108, "x.x....x..x.....", "....x.......x...", "xxxx", "x..x..x...xx..x." },
+	{ "garage 132, swung", 132, "x.........x.....", "....x.......x...", "..x.", "x..x..x...x..x..", 0.6 },
+	{ "long breakdown 128", 128, "x...", "....x...", "x.x.", "x.....x.", 0.5, 0.4, 0.65 },
+};
+
+void Test()
+{
+	std::map<std::string, std::string> Rhythms;
+	for (const Song& S : Invented)
+	{
+		const double Duration = 60;
+		const std::vector<float> Audio = Render(S, Duration);
+		Options O;
+		O.Duration = Duration;
+		O.Beat = AnalyzeTempo({ Audio.data() }, Audio.size(), Rate);
+		const double Beat = 60 / S.Bpm;
+		for (int L = 0; L < 3; L++)
+		{
+			O.Level = Difficulty(L);
+			for (int Sabers : { 2, 1 })
+			{
+				O.Sabers = Sabers;
+				for (Hand Solo : { Left, Right }) { O.Solo = Solo; CheckPlayable(S.Name, O); }
+			}
+			O.Sabers = 2;
+			const std::vector<Note> Notes = MakeChart(O);
+			int Near = 0, Quiet = 0, Before = 0;
+			for (const Note& N : Notes)
+			{
+				const double At = (N.Time - Offset) / Beat, Part = At - std::floor(At + 0.045 / Beat);
+				Near += std::abs(Part) * Beat < 0.045 || std::abs(Part - S.Swing) * Beat < 0.045;
+				Quiet += N.Time > S.Quiet0 * Duration && N.Time < S.Quiet1 * Duration;
+				Before += N.Time > (2 * S.Quiet0 - S.Quiet1) * Duration && N.Time < S.Quiet0 * Duration;
+			}
+			Check(Near >= 0.95 * Notes.size(), std::string(S.Name) + ": only " + std::to_string(Near) + " of " + std::to_string(Notes.size()) + " blocks are on the beat grid, level " + std::to_string(L));
+			if (S.Quiet0 < 1) Check(Quiet > 0 && Quiet < 0.75 * Before, "breakdown: " + std::to_string(Quiet) + " blocks, against " + std::to_string(Before) + " before it");
+			if (L == 1)
+			{
+				std::string Text;
+				const Doubles Grid = PlayableBeats(O);
+				for (size_t I = 4; I + 1 < Grid.size(); I++)
+					for (double T : { Grid[I], Grid[I] + (Grid[I + 1] - Grid[I]) * O.Beat.Swing })
+						Text += std::any_of(Notes.begin(), Notes.end(), [&](const Note& N) { return std::abs(N.Time - T) < 0.01; }) ? 'x' : '-';
+				Rhythms[S.Name] = Text;
+				if (S.Bar >= 0)
+				{
+					const double First = (Grid[4 + FirstBeat(O, Grid)] - Offset) / Beat;
+					const int Bar = ((int)std::lround(First) % 4 + 4) % 4;
+					Check(Bar == S.Bar, std::string(S.Name) + ": bars start on beat " + std::to_string(Bar + 1));
+				}
+				printf("%-26s %6.1f BPM  %3d blocks  %s\n", S.Name, O.Beat.Bpm, (int)Notes.size(), Text.substr(16, 64).c_str());
+			}
+		}
+	}
+	Check(Rhythms["house 124"] != Rhythms["trap 140, half time"] && Rhythms["rock 118"] != Rhythms["funk 108"], "different songs share a rhythm");
+
+	// Pulse training has beats but no recording to follow.
+	Options Training;
+	for (int I = 0; I < 120; I++) Training.Beat.Beats.push_back(I / 2.0);
+	Check(MakeChart(Training).size() > 80, "Pulse training has no blocks");
+	const std::vector<float> Silence(size_t(10 * Rate));
+	Options Silent;
+	Silent.Duration = 10;
+	Silent.Beat = AnalyzeTempo({ Silence.data() }, Silence.size(), Rate);
+	MakeChart(Silent);
+
+	// Each saber cuts only its own color.
+	for (int Side = 0; Side < 2; Side++)
+	{
+		Game G(Training);
+		const Note N = *std::find_if(G.Notes.begin(), G.Notes.end(), [&](const Note& Each) { return Each.Side == Side; });
+		auto Swing = [&](Hand H, double At)
+		{
+			for (double U : { -0.01, 0.01 }) G.Update(N.Time + At + U, { { H, { N.Position.X + U * 25, N.Position.Y, -0.3 }, { N.Position.X + U * 25, N.Position.Y, -1.3 } } });
+		};
+		Swing(Hand(1 - Side), -0.05);
+		Check(G.Hits == 0, "the wrong saber cut a block");
+		Swing(Hand(Side), 0.05);
+		Check(G.Hits == 1, "the right saber missed a block");
+	}
+	printf("%s\n", Failures ? "FAILED" : "All rhythm checks passed.");
+}
+
+// ---- Real songs
+
+struct Point { double Time, Sound, Kick, Snare; char Mark; bool bByEar; std::string Place; };
+struct Studied { std::string Name; Tempo Beat; std::vector<Note> Notes; std::vector<Point> Points; };
+
+void Report(Difficulty Level, int Count, char** Files)
+{
+	std::vector<Studied> Songs;
+	for (int F = 0; F < Count; F++)
+	{
+		std::ifstream In(Files[F], std::ios::binary | std::ios::ate);
+		std::vector<float> All(size_t(In.tellg()) / 4);
+		In.seekg(0);
+		In.read((char*)All.data(), All.size() * 4);
+		std::vector<float> L(All.size() / 2), R(L.size());
+		for (size_t I = 0; I < L.size(); I++) { L[I] = All[2 * I]; R[I] = All[2 * I + 1]; }
+		Options O;
+		O.Level = Level;
+		O.Duration = L.size() / Rate;
+		O.Beat = AnalyzeTempo({ L.data(), R.data() }, L.size(), Rate);
+		Studied S;
+		S.Name = Files[F];
+		S.Name = S.Name.substr(S.Name.find_last_of("/\\") + 1);
+		S.Name = S.Name.substr(0, std::min<size_t>(26, S.Name.rfind('.')));
+		S.Beat = O.Beat;
+		S.Notes = MakeChart(O);
+		for (Difficulty D : { Difficulty::Easy, Difficulty::Normal, Difficulty::Hard })
+			for (int Sabers : { 2, 1 }) { Options P = O; P.Level = D; P.Sabers = Sabers; CheckPlayable(S.Name, P); }
+		// These steps match the blocks only where no beats were skipped or added.
+		const Doubles& B = S.Beat.Beats;
+		auto Strength = [](const std::vector<float>& V, double T)
+		{
+			double Best = 0;
+			for (long long I = std::llround((T - 0.025) * SoundRate); I <= (T + 0.025) * SoundRate; I++) if (I >= 0 && I < (long long)V.size()) Best = std::max(Best, (double)V[I]);
+			return Best;
+		};
+		for (int T = 0; T <= ((int)B.size() - 5) * 2; T++)
+		{
+			const double From = B[4 + T / 2], Time = T % 2 ? From + (B[5 + T / 2] - From) * S.Beat.Swing : From;
+			if (Time > O.Duration - 0.25) break;
+			Point P{ Time, Strength(S.Beat.Heard.Flux, Time), Strength(S.Beat.Heard.Kick, Time), Strength(S.Beat.Heard.Snare, Time), '-', false, "" };
+			for (const Note& N : S.Notes)
+				if (std::abs(N.Time - Time) < 0.02)
+				{
+					P.Mark = P.Mark != '-' ? 'B' : N.Side == Left ? 'L' : 'R';
+					P.Place += std::to_string(N.Position.X) + "," + std::to_string(N.Position.Y) + " ";
+				}
+			S.Points.push_back(P);
+		}
+		for (size_t I = 0; I < S.Points.size(); I += 16)
+		{
+			std::vector<Point*> Part;
+			int Blocks = 0;
+			for (size_t J = I; J < std::min(I + 16, S.Points.size()); J++) { Part.push_back(&S.Points[J]); Blocks += S.Points[J].Mark != '-'; }
+			std::stable_sort(Part.begin(), Part.end(), [](Point* A, Point* C) { return A->Sound > C->Sound; });
+			for (int J = 0; J < Blocks; J++) Part[J]->bByEar = true;
+		}
+		Songs.push_back(S);
+	}
+
+	printf("1. Are the patterns alike?\n");
+	for (const Studied& S : Songs)
+	{
+		std::set<std::string> Rows;
+		std::string Text;
+		for (const Point& P : S.Points) Text += P.Mark;
+		for (size_t I = 0; I + 16 <= Text.size(); I += 16) Rows.insert(Text.substr(I, 16));
+		printf("  %-27s %6.1f BPM  %4d blocks  %2d different two-bar patterns in %d\n", S.Name.c_str(), S.Beat.Bpm, (int)S.Notes.size(), (int)Rows.size(), (int)Text.size() / 16);
+	}
+	auto Alike = [&](const char* Label, auto Same)
+	{
+		Doubles All;
+		for (size_t A = 0; A < Songs.size(); A++)
+			for (size_t B = A + 1; B < Songs.size(); B++)
+			{
+				const size_t N = std::min(Songs[A].Points.size(), Songs[B].Points.size());
+				double Sum = 0;
+				for (size_t I = 0; I < N; I++) Sum += Same(Songs[A].Points[I], Songs[B].Points[I]);
+				All.push_back(100 * Sum / N);
+			}
+		if (All.size()) printf("  %-50s average %3.0f%%, range %.0f%% to %.0f%%\n", Label, Mean(All), *std::min_element(All.begin(), All.end()), *std::max_element(All.begin(), All.end()));
+	};
+	Alike("Same block, saber and rest at the same step", [](const Point& A, const Point& B) { return A.Mark == B.Mark; });
+	Alike("Same rhythm, whichever saber", [](const Point& A, const Point& B) { return (A.Mark == '-') == (B.Mark == '-'); });
+	Alike("Same positions too", [](const Point& A, const Point& B) { return A.Place == B.Place; });
+
+	printf("\n2. Do the blocks follow what the song plays?\n  %-27s %9s %7s %9s %8s %15s\n", "song", "on strong", "chance", "possible", "no block", "follows energy");
+	std::vector<Doubles> Totals;
+	for (const Studied& S : Songs)
+	{
+		Doubles Sorted, Blocks, Energy;
+		int Total = 0;
+		for (const Point& P : S.Points) { Sorted.push_back(P.Sound); Total += P.Mark != '-'; }
+		std::sort(Sorted.begin(), Sorted.end());
+		const double Strong = Sorted[Sorted.size() - Total];
+		int On = 0, ByEar = 0, EarCount = 0, Loud = 0, Missed = 0;
+		for (const Point& P : S.Points)
+		{
+			const bool bStrong = P.Sound >= Strong, bBlock = P.Mark != '-';
+			On += bBlock && bStrong; ByEar += P.bByEar && bStrong; EarCount += P.bByEar; Loud += bStrong; Missed += bStrong && !bBlock;
+		}
+		for (size_t I = 0; I + 16 <= S.Points.size(); I += 16)
+		{
+			double B = 0, E = 0;
+			for (size_t J = I; J < I + 16; J++) { B += S.Points[J].Mark != '-'; E += S.Points[J].Sound; }
+			Blocks.push_back(B); Energy.push_back(E);
+		}
+		Totals.push_back({ 100.0 * On / Total, 100.0 * Total / S.Points.size(), 100.0 * ByEar / EarCount, 100.0 * Missed / Loud, Correlation(Blocks, Energy) });
+		const Doubles& T = Totals.back();
+		printf("  %-27s %8.0f%% %6.0f%% %8.0f%% %7.0f%% %15.2f\n", S.Name.c_str(), T[0], T[1], T[2], T[3], T[4]);
+	}
+	double Sum[5] = {};
+	for (const Doubles& T : Totals) for (int I = 0; I < 5; I++) Sum[I] += T[I] / Totals.size();
+	printf("  %-27s %8.0f%% %6.0f%% %8.0f%% %7.0f%% %15.2f\n", "average", Sum[0], Sum[1], Sum[2], Sum[3], Sum[4]);
+
+	printf("\n3. Are they playable?\n  %-27s %10s %12s %12s %10s %5s %6s %12s\n", "song", "per second", "busiest 4 s", "closest", "one saber", "left", "pairs", "longest rest");
+	for (const Studied& S : Songs)
+	{
+		std::set<double> Times;
+		double Last[2] = { -99, -99 }, Same = 99, Closest = 99, Rest = 0;
+		int LeftCount = 0, Busiest = 0;
+		for (const Note& N : S.Notes)
+		{
+			Times.insert(N.Time);
+			Same = std::min(Same, N.Time - Last[N.Side]);
+			Last[N.Side] = N.Time;
+			LeftCount += N.Side == Left;
+			int In = 0;
+			for (const Note& M : S.Notes) In += M.Time >= N.Time && M.Time < N.Time + 4;
+			Busiest = std::max(Busiest, In);
+		}
+		for (auto It = std::next(Times.begin()); It != Times.end(); ++It) { const double G = *It - *std::prev(It); Closest = std::min(Closest, G); Rest = std::max(Rest, G); }
+		printf("  %-27s %10.2f %12.2f %12.2f %10.2f %4.0f%% %5.0f%% %11.1fs\n", S.Name.c_str(), S.Notes.size() / (*Times.rbegin() - *Times.begin()), Busiest / 4.0, Closest, Same,
+			100.0 * LeftCount / S.Notes.size(), 100.0 * (S.Notes.size() - Times.size()) / Times.size(), Rest);
+	}
+}
+
+int main(int Count, char** Args)
+{
+	if (Count > 3 && !strcmp(Args[1], "report")) Report(Difficulty(atoi(Args[2])), Count - 3, Args + 3);
+	else Test();
+	return Failures ? 1 : 0;
+}

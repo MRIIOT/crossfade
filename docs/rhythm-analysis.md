@@ -1,0 +1,45 @@
+# How blocks follow the song
+
+Every song used to get the same blocks. The native Quest game now builds them from each song's own sounds.
+
+Test the native code on a PC, and compare the songs in a folder (needs Visual Studio's C++ tools and ffmpeg):
+
+```powershell
+pwsh tools/test-rhythm.ps1 -Songs og_sounds -Level Normal
+```
+
+## What was wrong
+
+A fixed list of two-bar patterns and positions repeated in the same order in every chart. Beat detection supplied the tempo, beat times and swing, but nothing about which drums played or how busy the song was.
+
+## How it works now
+
+`unreal/Source/Jigga/Core/JiggaPattern.cpp`:
+
+1. Measures the overall attack, kick and snare at every eighth note.
+2. Estimates the first beat of the bar from the kicks and snares, and splits the song into two-bar rows from there.
+3. Groups rows that sound alike at a similar level. They share one rhythm, with the sabers swapped on each repeat.
+4. Puts blocks on the strongest steps in each row. Busy rows get more, quiet rows fewer. Silence gets none.
+5. Puts kicks low, snares high and other sounds in between. On Normal and Hard, the biggest accents use both sabers where there is room.
+
+Limits on spacing, on cuts by one saber and on the balance between sabers keep it playable. Pulse training, and audio without a pulse, still use the fixed patterns.
+
+## Measurements
+
+Six songs from `og_sounds`, two sabers. Before is the fixed patterns.
+
+| | Easy, before → now | Normal | Hard |
+|---|---|---|---|
+| Same block, saber or rest at the same step, between two songs | 100% → 68% | 100% → 47% | 100% → 38% |
+| Same positions as well | 100% → 64% | 100% → 40% | 100% → 24% |
+| Blocks on the song's strongest sounds | 28% → 61% | 49% → 73% | 56% → 82% |
+| Expected from random placement | 22% → 23% | 37% → 41% | 48% → 58% |
+| Strongest sounds with no block | 72% → 39% | 51% → 27% | 44% → 18% |
+| Link between block density and how busy the music is (1 is perfect) | 0.02 → 0.82 | 0.13 → 0.92 | 0.00 → 0.95 |
+
+The targets for Normal were at least 70% on strong sounds, under 65% agreement and a clear link to energy.
+
+- Agreement on Easy stays high because most steps are rests in every song.
+- Results vary by song. On Normal, Monochromatic has 52% of its blocks on the strongest sounds and Can I Get A has 89%.
+- "Strongest" means the loudest attacks across all frequencies. Block choice also weighs kicks and snares, so it differs from this measure on purpose.
+- The first beat of the bar is an estimate. Syncopated songs can start on another beat.

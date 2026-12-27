@@ -1,4 +1,5 @@
 #include "JiggaCore.h"
+#include "JiggaPattern.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,7 +20,7 @@ constexpr double PI2 = 6.283185307179586476925;
 
 using Floats = std::vector<float>;
 using Doubles = std::vector<double>;
-struct Signals { Floats Flux, Kick, Snare; };
+using Signals = Sounds;
 
 long long Round(double V) { return (long long)std::floor(V + 0.5); }
 double At(const Floats& V, long long I) { return I >= 0 && I < (long long)V.size() ? V[(size_t)I] : 0.0; }
@@ -552,7 +553,7 @@ double CutDelta(const Note& N, const Blade& Before, const Blade& Now, double Sta
 Tempo AnalyzeTempo(const std::vector<const float*>& Channels, size_t Count, double SampleRate)
 {
 	const double Duration = Count / SampleRate;
-	const Signals In = Attacks(Channels, Count, SampleRate);
+	Signals In = Attacks(Channels, Count, SampleRate);
 	const double Coarse = EstimatePeriod(In.Flux);
 	Pulse Found = Coarse ? Refine(In.Flux, Coarse) : Pulse{ RATE / 2.0, 0 };
 	const bool bCorrected = Coarse && CorrectRatio(Found, In);
@@ -570,12 +571,13 @@ Tempo AnalyzeTempo(const std::vector<const float*>& Channels, size_t Count, doub
 		while (Out.Beats.back() >= Duration) Out.Beats.pop_back();
 		FollowPulse(Out.Beats, In.Flux);
 		Out.Swing = bCorrected && Found.Swing ? Found.Swing : MeasureSwing(Out.Beats, In.Flux);
+		Out.Heard = std::move(In);
 	}
 	Out.Offset = Out.Beats.empty() ? 0 : Out.Beats[0];
 	return Out;
 }
 
-std::vector<Note> MakeChart(const Options& Setup)
+std::vector<double> PlayableBeats(const Options& Setup)
 {
 	// Keep the pulse playable when a detector reports double time or a slow
 	// straight song. Avoid filling long breaks with extra notes.
@@ -592,15 +594,29 @@ std::vector<Note> MakeChart(const Options& Setup)
 		}
 		Grid.push_back(Time);
 	}
+	return Grid;
+}
 
+std::vector<Note> MakeChart(const Options& Setup)
+{
+	const Doubles Grid = PlayableBeats(Setup);
 	std::vector<Note> Notes;
 	int Steps[2] = {};
-	auto Add = [&](double Time, Hand Side, int Lane)
+	auto Place = [&](double Time, Hand Side, int Lane, double Width, double Y)
 	{
-		double Width = Paths[Steps[Side] % 8][0], Y = Paths[Steps[Side] % 8][1];
-		Steps[Side]++;
 		if (Setup.Level == Difficulty::Easy) { Width *= 0.67; Y = (Y - 0.31) / 2; }
 		Notes.push_back({ (int)Notes.size(), Time, Side, { Lane * Width * (Setup.Sabers == 1 ? 0.5 : 1), Y, HitZ - Speed * Lead } });
+	};
+	if (!Setup.Beat.Heard.Flux.empty())
+	{
+		for (const Step& S : SongPattern(Setup, Grid)) Place(S.Time, Setup.Sabers == 1 ? Setup.Solo : Hand(S.Side), S.Lane, S.Width, S.Height);
+		return Notes;
+	}
+	// Fixed phrases, for Pulse training and music without a pulse.
+	auto Add = [&](double Time, Hand Side, int Lane)
+	{
+		const double* Path = Paths[Steps[Side]++ % 8];
+		Place(Time, Side, Lane, Path[0], Path[1]);
 	};
 	const auto& Rows = Phrases(Setup.Level);
 	// Leave four beats clear for the count-in.
@@ -609,7 +625,7 @@ std::vector<Note> MakeChart(const Options& Setup)
 		const char Mark = Rows[Tick / 16 % Rows.size()][Tick % 16];
 		if (Mark == '-') continue;
 		const double From = Grid[4 + Tick / 2];
-		const double Time = Tick % 2 ? From + (Grid[5 + Tick / 2] - From) * Swing : From;
+		const double Time = Tick % 2 ? From + (Grid[5 + Tick / 2] - From) * Setup.Beat.Swing : From;
 		if (Time > Setup.Duration - 0.25) break;
 		if (Time < 0) continue;
 		if (Setup.Sabers == 1) Add(Time, Setup.Solo, Mark == 'B' ? 0 : Mark == 'L' ? -1 : 1);

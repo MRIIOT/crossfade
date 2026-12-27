@@ -50,7 +50,7 @@ def make_noise():
     return texture
 
 
-# The shaders paint directly in display RGB, like the web version. Unlit
+# The shaders paint directly in display RGB. Unlit
 # materials output linear light, so convert at the end.
 HEAD = '''
 struct Tools {
