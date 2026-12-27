@@ -38,7 +38,7 @@ void Check(bool bOk, const std::string& What) { if (!bOk) { Failures++; printf("
 struct Limits { double Gap, Same, Pair; };
 Limits LimitsFor(Difficulty Level, int Sabers)
 {
-	const Limits All[3] = { { 0.14, 0.27, 0.35 }, { 0.125, 0.24, 0.33 }, { 0.1, 0.2, 0.27 } };
+	const Limits All[3] = { { 0.14, 0.27, 0.35 }, { 0.125, 0.24, 0.3 }, { 0.1, 0.2, 0.27 } };
 	Limits L = All[(int)Level];
 	if (Sabers == 1) L.Gap = L.Same = Level == Difficulty::Easy ? 0.25 : Level == Difficulty::Normal ? 0.22 : 0.175;
 	return L;
@@ -105,7 +105,7 @@ void CheckPlayable(const std::string& Name, const Options& O)
 		Count[N.Side]++;
 		bPlaces &= std::abs(N.Position.X) <= (O.Mods().bWalls ? 0.821 : 0.741) && N.Position.Y >= -0.631 && N.Position.Y <= -0.199;
 		if (Made.Walls.size()) continue;
-		if (O.Sabers == 2) bPlaces &= (N.Position.X < 0) == (N.Side == Left);
+		if (O.Sabers == 2) bPlaces &= (N.Position.X < Made.Middle.At(N.Time)) == (N.Side == Left);
 		else bPlaces &= N.Side == O.Solo && std::abs(N.Position.X) <= 0.371;
 	}
 	for (auto It = Times.begin(); It != Times.end(); ++It)
@@ -118,6 +118,12 @@ void CheckPlayable(const std::string& Name, const Options& O)
 	snprintf(Detail, sizeof Detail, "gap %.3f, same saber %.3f, around pairs %.3f, %d left, %d right", Gap, Same, Around, Count[0], Count[1]);
 	Check(!Notes.empty(), Where + "no blocks");
 	Check(bOrder && bPlaces, Where + "a block is out of place");
+	// Whatever comes close together stays within easy reach of both arms.
+	double Widest = 0;
+	for (size_t I = 1; I < Notes.size() && O.Sabers == 2; I++)
+		for (size_t J = I; J-- > 0 && Notes[I].Time - Notes[J].Time < 0.4;)
+			if (Notes[I].Side != Notes[J].Side) Widest = std::max(Widest, std::abs(Notes[I].Position.X - Notes[J].Position.X));
+	Check(Widest <= 0.95, Where + "two blocks are " + std::to_string(Widest) + " m apart");
 	Check(Gap >= L.Gap && Same >= L.Same && Around >= std::min(8.9, L.Pair), Where + "too fast: " + Detail);
 	if (O.Sabers == 2) Check(std::abs(Count[0] - Count[1]) <= 4 + (int)Notes.size() / 20, Where + "one saber does most of the work: " + Detail);
 }

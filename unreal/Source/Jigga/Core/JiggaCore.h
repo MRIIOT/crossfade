@@ -2,6 +2,7 @@
 // can check it without Unreal.
 #pragma once
 
+#include <algorithm>
 #include <functional>
 #include <optional>
 #include <string>
@@ -97,7 +98,7 @@ struct Blade { Hand Side; Vec Base, Tip; };
 // Side is -1 to block the left half, 1 the right half or 0 for above.
 struct Wall { double From, To; int Side; double Speed = 4; };
 // How near its path a saber has to be to feel it at all, and to feel all of it.
-constexpr double TrailReach = 0.36, TrailCore = 0.05;
+constexpr double TrailReach = 0.42, TrailCore = 0.05, TrailShare = 0.35;
 // A trail counts between the swings through its two blocks.
 constexpr double TrailStart = 0.25, TrailStop = 0.3;
 constexpr double WallEdge = 0.06, WallBottom = -0.18, HeadSize = 0.08;
@@ -105,7 +106,11 @@ struct Bomb { int Id; double Time; Vec Position; double Speed = 4; };
 constexpr double BombSize = 0.12;
 // The build-up starts at From, and lands at Time.
 struct Drop { double From, Time, To; };
-struct Chart { std::vector<Note> Notes; std::vector<Wall> Walls; std::vector<Bomb> Bombs; std::vector<Drop> Drops; };
+// Where the middle of the blocks is over time, so the player moves with the song.
+struct Way { std::vector<std::pair<double, double>> Points; double At(double Time) const; };
+// Blocks come in down a slope, so that a near one doesn't hide the arrow behind it.
+inline double Slope(double Eta) { const double Up = std::min(0.85, std::max(0.0, Eta - 0.22)); return Up - 0.35 * Up * Up; }
+struct Chart { Way Middle; std::vector<Note> Notes; std::vector<Wall> Walls; std::vector<Bomb> Bombs; std::vector<Drop> Drops; std::vector<double> Bars; };
 
 Chart MakeLevel(const Options& Setup);
 std::vector<Note> MakeChart(const Options& Setup);
@@ -138,13 +143,16 @@ public:
 	int Accuracy() const { return Hits + Misses ? int(100.0 * Hits / (Hits + Misses) + 0.5) : 0; }
 	int Multiplier() const { return Combo / 8 >= 3 ? 4 : 1 + Combo / 8; }
 
-	struct Trail { jigga::Note Note; double Held = 0, Paid = 0, Grip = 0; bool bOn = false; }; // Grip fades from 1 to 0 across its reach
+	struct Trail { jigga::Note Note; double Held = 0, Paid = 0, Grip = 0, Off = 0, Seen = 0; bool bOn = false; }; // Grip fades from 1 to 0 across its reach
 
 	std::vector<Note> Notes, Visible;
 	std::vector<Trail> Trails; // Being followed now
 	std::vector<Wall> Walls;
 	std::vector<Bomb> Bombs;   // Still to come or on the way
 	std::vector<Drop> Drops;
+	Way Middle;
+	std::vector<double> Bars;  // When each one begins
+	double Late = 0;           // Seconds after the beat, summed over all hits
 	double Energy = 0.6;
 	int BleepsHit = 0, BleepsLost = 0;
 	int BombsHit = 0, WallsHit = 0, TrailsHeld = 0, TrailsLost = 0;

@@ -848,7 +848,7 @@ Modifiers UsualFor(Difficulty Level)
 
 namespace
 {
-std::vector<Note> MakeNotes(const Options& Setup, const Doubles& Grid)
+std::vector<Note> MakeNotes(const Options& Setup, const Doubles& Grid, const Way& Middle)
 {
 	std::vector<Note> Notes;
 	int Steps[2] = {};
@@ -856,7 +856,7 @@ std::vector<Note> MakeNotes(const Options& Setup, const Doubles& Grid)
 	const double Speed = Mods.Pace == 0 ? 4 : Mods.Pace == 1 ? 5 : 6.5;
 	auto Place = [&](double Time, Hand Side, int Lane, double Width, double Y, int Cut)
 	{
-		Notes.push_back({ (int)Notes.size(), Time, Side, { Lane * Width * (Setup.Sabers == 1 ? 0.5 : 1), Y, HitZ - Speed * Lead }, Cut, Speed });
+		Notes.push_back({ (int)Notes.size(), Time, Side, { Middle.At(Time) + Lane * Width * (Setup.Sabers == 1 ? 0.5 : 1), Y, HitZ - Speed * Lead }, Cut, Speed });
 		Notes.back().Flow = Cut;
 	};
 	if (!Setup.Beat.Heard.Flux.empty())
@@ -882,7 +882,8 @@ std::vector<Note> MakeNotes(const Options& Setup, const Doubles& Grid)
 				if (To.Time - N.Time < 0.85 || To.Time - N.Time > 2.4) break;
 				const bool bPair = Notes[J - 1].Time == To.Time || (J + 1 < Notes.size() && Notes[J + 1].Time == To.Time);
 				// Leave the saber some way to travel.
-				if (Setup.Sabers == 2 && !Mods.bMemory && !bPair) To.Position.X = (N.Side ? 1 : -1) * (std::abs(N.Position.X) < 0.5 ? 0.72 : 0.26);
+				const double Side = N.Side ? 1 : -1;
+				if (Setup.Sabers == 2 && !Mods.bMemory && !bPair) To.Position.X = Middle.At(To.Time) + Side * (Side * (N.Position.X - Middle.At(N.Time)) < 0.3 ? 0.38 : 0.2);
 				N.Hold = To.Time - N.Time;
 				N.End = { To.Position.X, To.Position.Y, HitZ };
 				N.EndFlow = To.Flow;
@@ -980,8 +981,22 @@ Chart MakeLevel(const Options& Setup)
 {
 	Chart Out;
 	const Doubles Grid = PlayableBeats(Setup);
-	Out.Notes = MakeNotes(Setup, Grid);
 	const Modifiers Mods = Setup.Mods();
+	// The middle glides to a new place every two bars. A phrase from memory has to
+	// repeat exactly, and one saber already covers both sides.
+	if (Setup.Sabers == 2 && !Mods.bMemory && !Setup.Beat.Heard.Flux.empty())
+	{
+		constexpr double Places[8] = { 0, -1, 0, 1, -1, 1, 0, 1 };
+		const double Far = Setup.Level == Difficulty::Easy ? 0.22 : 0.36;
+		const std::vector<Bar> Bars = SongBars(Setup, Grid);
+		for (size_t I = 0; I < Bars.size(); I += 2)
+		{
+			const double At = I ? Far * Places[I / 2 % 8] : 0, End = I + 1 < Bars.size() ? Bars[I + 1].End : Bars[I].End;
+			Out.Middle.Points.push_back({ Bars[I].Time, At });
+			Out.Middle.Points.push_back({ (Bars[I].Time + End) / 2, At });
+		}
+	}
+	Out.Notes = MakeNotes(Setup, Grid, Out.Middle);
 	if (Mods.bDrop && !Setup.Beat.Heard.Flux.empty()) Out.Drops = FindDrops(Setup, Grid);
 	if (Mods.bBleeps) AddBleeps(Setup, Grid, Out.Drops, Out.Notes);
 	if (Grid.size() >= 10) AddStage(Setup, Grid, Out);
@@ -999,6 +1014,8 @@ Chart MakeLevel(const Options& Setup)
 	}
 	for (Wall& W : Out.Walls) { W.From *= Setup.Slow; W.To *= Setup.Slow; W.Speed /= Setup.Slow; }
 	for (Bomb& B : Out.Bombs) { B.Time *= Setup.Slow; B.Speed /= Setup.Slow; }
+	for (auto& P : Out.Middle.Points) P.first *= Setup.Slow;
+	for (const Bar& B : SongBars(Setup, Grid)) Out.Bars.push_back(B.Time * Setup.Slow);
 	for (Drop& D : Out.Drops) { D.From *= Setup.Slow; D.Time *= Setup.Slow; D.To *= Setup.Slow; }
 	if (Setup.StartAt > 0)
 	{
@@ -1019,6 +1036,17 @@ Chart MakeLevel(const Options& Setup)
 	return Out;
 }
 
+double Way::At(double Time) const
+{
+	if (Points.empty()) return 0;
+	const auto Next = std::lower_bound(Points.begin(), Points.end(), Time, [](const std::pair<double, double>& P, double T) { return P.first < T; });
+	if (Next == Points.begin()) return Next->second;
+	const auto Before = std::prev(Next);
+	if (Next == Points.end()) return Before->second;
+	const double U = (Time - Before->first) / std::max(1e-6, Next->first - Before->first);
+	return Before->second + (Next->second - Before->second) * U * U * (3 - 2 * U);
+}
+
 std::vector<Note> MakeChart(const Options& Setup) { return MakeLevel(Setup).Notes; }
 
 Vec Follow(const Note& N, double Time)
@@ -1026,10 +1054,10 @@ Vec Follow(const Note& N, double Time)
 	const double U = N.Hold > 0 ? std::clamp((Time - N.Time) / N.Hold, 0.0, 1.0) : 0;
 	// One curve, which leaves the way the first cut goes and arrives the way the next one does.
 	const Vec Out = Direction(N.Flow), In = Direction(N.EndFlow);
-	constexpr double Sweep = 0.95;
+	constexpr double Sweep = 0.8;
 	const double S = U * U * (3 - 2 * U), A = Sweep * U * (1 - U) * (1 - U), B = Sweep * U * U * (U - 1);
 	// Bow away from the other saber, so that it reads as an arc from behind.
-	const double Bow = (N.Position.X + N.End.X < 0 ? -1.1 : 1.1) * U * (1 - U);
+	const double Bow = (N.Position.X + N.End.X < 0 ? -0.5 : 0.5) * U * (1 - U);
 	return { N.Position.X + (N.End.X - N.Position.X) * S + A * Out.X + B * In.X + Bow, N.Position.Y + (N.End.Y - N.Position.Y) * S + A * Out.Y + B * In.Y, HitZ };
 }
 
@@ -1097,6 +1125,8 @@ Game::Game(const Options& Setup)
 	Walls = std::move(Made.Walls);
 	Bombs = std::move(Made.Bombs);
 	Drops = std::move(Made.Drops);
+	Middle = std::move(Made.Middle);
+	Bars = std::move(Made.Bars);
 	for (const Note& N : Notes)
 	{
 		if (N.Bleep >= (int)BleepsLeft.size()) BleepsLeft.resize(size_t(N.Bleep) + 1);
@@ -1180,6 +1210,7 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 			const bool bPerfect = !Cut.bWrongWay && Value >= 85 && Error <= 0.06, bGreat = !Cut.bWrongWay && !bPerfect && Value >= 65 && Error <= 0.11;
 			Hits++;
 			Quality += Value;
+			Late += Cut.Delta;
 			(bPerfect ? Perfect : bGreat ? Great : Good)++;
 			MaxCombo = std::max(MaxCombo, ++Combo);
 			const int Points = Value * Multiplier();
@@ -1214,6 +1245,12 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 			// Being a little early or late along it is fine.
 			for (const Blade& B : Blades)
 				if (B.Side == N.Side)
+				{
+					T.Off += Distance(B, Follow(N, Time));
+					T.Seen++;
+				}
+			for (const Blade& B : Blades)
+				if (B.Side == N.Side)
 					for (int Off = -2; Off <= 2; Off++)
 						T.Grip = std::max(T.Grip, std::clamp((TrailReach - Distance(B, Follow(N, Time + Off * 0.06))) / (TrailReach - TrailCore), 0.0, 1.0));
 			T.bOn = T.Grip > 0;
@@ -1221,7 +1258,7 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 			for (; T.Held - T.Paid >= 0.1; T.Paid += 0.1) Score += 6 * Multiplier();
 		}
 		if (Time <= Until) { I++; continue; }
-		const bool bHeld = T.Held >= 0.5 * (N.Hold - TrailStart - TrailStop);
+		const bool bHeld = T.Held >= TrailShare * (N.Hold - TrailStart - TrailStop);
 		(bHeld ? TrailsHeld : TrailsLost)++;
 		Spend(bHeld ? -0.03 : 0.03);
 		Event E;
@@ -1230,6 +1267,7 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 		E.Note = N;
 		E.BladeSide = N.Side;
 		E.Rating = bHeld ? "held" : "let go";
+		E.Delta = T.Seen ? T.Off / T.Seen : -1; // How far away the saber was, on average
 		Events.push_back(E);
 		Trails.erase(Trails.begin() + I);
 	}

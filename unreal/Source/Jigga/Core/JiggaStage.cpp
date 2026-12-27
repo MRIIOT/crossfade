@@ -67,16 +67,54 @@ void AddStage(const Options& Setup, const std::vector<double>& Grid, Chart& Out)
 				Out.Walls.push_back({ At - 0.08, At + std::clamp(Beat, 0.35, 0.6), 0 });
 				Ducked = At;
 			}
-			else Out.Walls.push_back({ At - 0.08, At + std::clamp(P.Long * Beat, 0.5, 1.3), Side++ % 2 ? 1 : -1 });
+			else
+			{
+				// Block the side that the player has already left.
+				const double Middle = Out.Middle.At(At);
+				Out.Walls.push_back({ At - 0.08, At + std::clamp(P.Long * Beat, 0.5, 1.3), Middle > 0.1 ? -1 : Middle < -0.1 ? 1 : Side++ % 2 ? 1 : -1 });
+			}
 		}
+		// Lead the blocks over to the open side in good time, and back again.
+		auto Near = [](const Wall& W, double Time)
+		{
+			const double U = std::clamp(1 + std::min(Time - W.From + 0.3, W.To + 0.05 - Time) / 0.7, 0.0, 1.0);
+			return U * U * (3 - 2 * U);
+		};
+		const Way Before = Out.Middle;
 		for (const Wall& W : Out.Walls)
 			for (Note& N : Notes)
 			{
-				if (N.Time < W.From - 0.35 || N.Time > W.To + 0.05) continue;
-				if (W.Side) N.Position.X = -W.Side * 0.52 + N.Position.X * 0.4;
-				else N.Position.Y = -0.50 + (N.Position.Y + 0.4) * 0.2;
+				const double U = Near(W, N.Time);
+				if (U <= 0 || N.Hold || N.bCall || N.bEcho || N.Bleep) continue;
+				if (W.Side) N.Position.X = N.Position.X * (1 - U) + U * (-W.Side * 0.5 + (N.Position.X - Before.At(N.Time)) * 0.6);
+				else N.Position.Y += U * (-0.50 + (N.Position.Y + 0.4) * 0.2 - N.Position.Y);
 			}
+		if (Before.Points.size())
+		{
+			Out.Middle.Points.clear();
+			for (double T = 0; T < Setup.Duration; T += 0.1)
+			{
+				double X = Before.At(T);
+				for (const Wall& W : Out.Walls) if (W.Side) X += Near(W, T) * (-W.Side * 0.5 - X);
+				Out.Middle.Points.push_back({ T, X });
+			}
+		}
 	}
+
+	// Never ask for both arms at full stretch: bring neighbours closer together.
+	auto Walled = [&](const Note& N) { for (const Wall& W : Out.Walls) if (N.Time > W.From - 0.4 && N.Time < W.To + 0.1) return true; return false; };
+	for (size_t I = 1; I < Notes.size() && Setup.Sabers == 2; I++)
+		for (size_t J = I; J-- > 0 && Notes[I].Time - Notes[J].Time < 0.4;)
+		{
+			const double Apart = Notes[I].Position.X - Notes[J].Position.X, Over = std::abs(Apart) - 0.9;
+			if (Notes[I].Side == Notes[J].Side || Over <= 0) continue;
+			const double Move = Apart > 0 ? Over : -Over;
+			if (Walled(Notes[I]) && !Walled(Notes[J])) Notes[J].Position.X += Move;
+			else Notes[I].Position.X -= Move;
+		}
+	for (size_t I = 0; I < Notes.size(); I++)
+		for (size_t J = I + 1; J < Notes.size() && Notes[I].Hold > 0; J++)
+			if (Notes[J].Side == Notes[I].Side) { Notes[I].End.X = Notes[J].Position.X; Notes[I].End.Y = Notes[J].Position.Y; break; }
 
 	if (!Mods.bBombs) return;
 	const double Speed = Notes.empty() ? 4 : Notes[0].Speed;

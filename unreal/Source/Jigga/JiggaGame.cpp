@@ -182,7 +182,7 @@ void AJiggaPawn::BeginPlay()
 	for (int32 H = 0; H < 2; H++)
 	{
 		CubeSkins[H] = Tinted(TEXT("M_Cube"), Tint[H]);
-		GlowSkins[H] = Tinted(TEXT("M_Glow"), Paint[H]);
+		GlowSkins[H] = Tinted(TEXT("M_Glow"), Paint[H] * 1.7f);
 		FlatSkins[H] = Tinted(TEXT("M_Flat"), Paint[H]);
 		ArrowSkins[H] = Tinted(TEXT("M_Mark"), Tint[H]);
 		DotSkins[H] = Tinted(TEXT("M_Mark"), Tint[H]);
@@ -195,6 +195,22 @@ void AJiggaPawn::BeginPlay()
 		FJiggaMesh Hilt;
 		const FLinearColor Dark = Hex(0x100d23), Metal = Hex(0x544b74);
 		Hilt.AddCylinder(-21, 0, 1.9, Dark);
+		// A pommel, a wide guard and three claws that hold the blade.
+		Hilt.AddCylinder(-22.6, -21, 2.5, Metal);
+		Hilt.AddCylinder(-23.1, -22.6, 1.6, Paint[H]);
+		Hilt.AddCylinder(-.5, .7, 3.5, Metal);
+		Hilt.AddCylinder(.7, 1.1, 3.0, Paint[H]);
+		for (int32 I = 0; I < 3; I++)
+		{
+			const double A = UE_DOUBLE_TWO_PI * I / 3, B = A + .5;
+			auto On = [&](double X, double Turn, double Out) { return FVector(X, FMath::Cos(Turn) * Out, FMath::Sin(Turn) * Out); };
+			const FVector Tip = On(8.5, (A + B) / 2, 2.0);
+			Hilt.Triangle(On(.7, A, 3.4), On(.7, B, 3.4), Tip, Metal * 1.3f);
+			Hilt.Triangle(On(.7, A, 3.4), On(.7, (A + B) / 2, 2.3), Tip, Dark);
+			Hilt.Triangle(On(.7, B, 3.4), On(.7, (A + B) / 2, 2.3), Tip, Dark);
+			// Lit seams along the grip.
+			Hilt.Quad(On(-20.5, A + .1, 2.12), On(-8.8, A + .1, 2.12), On(-8.8, A + .3, 2.12), On(-20.5, A + .3, 2.12), Paint[H]);
+		}
 		Hilt.AddCylinder(-7.5, -0.5, 2.4, Metal);
 		Hilt.AddCylinder(-5.6, -1.8, 2.6, Dark);
 		Hilt.AddCylinder(-2.55, -1.85, 2.7, Paint[H]);
@@ -632,6 +648,7 @@ void AJiggaPawn::Finish()
 	Audio->Cue(Game->bFailed ? TEXT("Failed") : bNewBest ? TEXT("Best") : TEXT("Finish"), .7f);
 	GConfig->SetInt(Prefs, *BestKey(), Best, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
+	UE_LOG(LogJigga, Display, TEXT("Hits land %+.0f ms from the beat on average"), Game->Hits ? 1000 * Game->Late / Game->Hits : 0.);
 	UE_LOG(LogJigga, Display, TEXT("%s: score %d, %d hits, %d misses, %d perfect, average cut %d, %d bombs and %d walls hit, %d trails held, %d let go, energy %.2f, most lights %d"), Game->bFailed ? TEXT("Out of energy") : TEXT("Finished"),
 		Game->Score, Game->Hits, Game->Misses, Game->Perfect, Game->AverageCut(), Game->BombsHit, Game->WallsHit, Game->TrailsHeld, Game->TrailsLost, Game->Energy, MostLights);
 	UE_LOG(LogJigga, Display, TEXT("Bleeps hit %d, lost %d"), Game->BleepsHit, Game->BleepsLost);
@@ -1108,7 +1125,11 @@ void AJiggaPawn::Tick(float Dt)
 		for (int32 H = 0; H < 2; H++) if (bTracked[H] && bSwept[H]) Swings.push_back(Blades[H]);
 		// Without a headset or a demo there is no head to hit a wall with.
 		const jigga::Vec Head = FromWorld(Camera->GetComponentLocation());
-		for (const jigga::Event& Event : Game->Update(Time, Swings, &Head)) React(Event, Time);
+		for (const jigga::Event& Event : Game->Update(Time, Swings, &Head))
+		{
+			if (Event.Kind == jigga::Event::Trail) UE_LOG(LogJigga, Display, TEXT("Ribbon %s, %.2f m away on average"), Event.bHit ? TEXT("held") : TEXT("let go"), Event.Delta);
+			React(Event, Time);
+		}
 		if (Game->bFinished) Finish();
 	}
 	for (int32 H = 0; H < 2; H++)
@@ -1132,6 +1153,7 @@ void AJiggaPawn::Tick(float Dt)
 		}
 	}
 	const float Pulse = Mode == EMode::Playing ? FMath::Exp(-FMath::Max(0.0, Time - Current().Beat.Beats[Beat]) * 9) : 0;
+	for (int32 H = 0; H < 2; H++) CubeSkins[H]->SetScalarParameterValue(TEXT("Pulse"), Pulse);
 	for (int32 I = 1; I < 3; I++) Arena[I]->SetScalarParameterValue(TEXT("Clock"), Mode == EMode::Playing || Mode == EMode::Paused ? Time : GetWorld()->GetTimeSeconds());
 	for (int32 I = 0; I < 3; I++) Arena[I]->SetScalarParameterValue(TEXT("Pulse"), Pulse);
 
@@ -1261,7 +1283,7 @@ void AJiggaPawn::ShowCubes(double Time)
 			double Size = FMath::Min3(1.0, (jigga::Lead - Eta) * 4, 1 + Eta * 6);
 			// A phrase to play from memory shows only a glimpse, far away.
 			if (N.bEcho) Size = FMath::Min(Size, (Eta - 1.45) * 5);
-			const FVector At = ::ToWorld(N.Position.X, N.Position.Y, FMath::Min(N.Position.Z, -0.62));
+			const FVector At = ::ToWorld(N.Position.X, N.Position.Y + jigga::Slope(Eta), FMath::Min(N.Position.Z, -0.62));
 			const FVector Scale(FMath::Max(0.001, jigga::CubeSize * Size));
 			// The halves of a censored word stay square to each other.
 			// A diagonal cut tilts the whole block, so blocks turn only slightly on their way in.
@@ -1272,7 +1294,7 @@ void AJiggaPawn::ShowCubes(double Time)
 			Cube.Block->SetMaterial(0, CubeSkins[N.Side]);
 			Cube.Block->SetVisibility(true);
 			Cube.Glow->SetWorldLocationAndRotation(At, (At - Eye).ToOrientationQuat());
-			Cube.Glow->SetWorldScale3D(Scale);
+			Cube.Glow->SetWorldScale3D(Scale * 1.12);
 			Cube.Glow->SetMaterial(0, GlowSkins[N.Side]);
 			Cube.Glow->SetVisibility(true);
 			const bool bAny = N.Cut == jigga::AnyWay;

@@ -67,7 +67,9 @@ public:
 	double SongTimeAt(double HostTime);
 	static double HostNow();
 	/** Play a file from Content/Sfx, starting From seconds into it. */
-	void Cue(const TCHAR* Name, float Gain = 1, double From = 0);
+	void Cue(const TCHAR* Name, float Gain = 1, double From = 0, float Pan = 0, float Pitch = 1);
+	/** Make room in the music for a hit, which would be buried in a loud song otherwise. */
+	void Duck(float Depth);
 	/** How loudly the trail sound loops. */
 	void Hum(float Level) { HumLevel = Level; }
 	/** Reopen the output if the route changed, and keep the clock current. */
@@ -93,9 +95,10 @@ private:
 	std::atomic<int64> SongOrigin{ 0 }; // Stream frame of song time zero
 	std::atomic<bool> bAnchored{ false };
 	double Resting = 0;
-	struct FVoice { const std::vector<int16>* Sound = nullptr; size_t At = 0; float Gain = 1; };
+	struct FVoice { const std::vector<int16>* Sound = nullptr; double At = 0; float Gain[2] = { 1, 1 }; float Pitch = 1; };
 	TMap<FString, TUniquePtr<std::vector<int16>>> Sounds;
-	FVoice Voices[12];
+	FVoice Voices[32];
+	float Ducked = 0, DuckNow = 0;
 	int32 NextVoice = 0;
 	std::atomic<float> HumLevel{ 0 };
 	float HumNow = 0;

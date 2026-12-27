@@ -221,6 +221,8 @@ if (n.z > .85) {
   col += tint * .85 * exp(-abs(d + .03) * 60.);
   col += tint * .30 * exp(-front * 5.);
 }
+// Lit from within, and a little brighter on every beat.
+col += rich * (.16 + .26 * Pulse) * (.5 + .5 * up) + tint * (.10 + .20 * Pulse) * smoothstep(.02, .10, edge);
 return t.finish(col);
 '''
 
@@ -237,14 +239,14 @@ if (Dot > .5) {
   // Distance to a bold, rounded chevron: a line from its tip to one end.
   float2 tip = float2(.235, 0.), arm = float2(-.255, .285);
   float2 e = a - tip;
-  d = length(e - arm * saturate(dot(e, arm) / dot(arm, arm))) - .066;
+  d = length(e - arm * saturate(dot(e, arm) / dot(arm, arm))) - .078;
   e.x += .205;
   arm *= .74;
   echo = length(e - arm * saturate(dot(e, arm) / dot(arm, arm))) - .021;
 }
 float aa = max(.004, fwidth(d));
 float core = 1. - smoothstep(-aa, aa, d), faint = 1. - smoothstep(-aa, aa, echo);
-float3 col = max(core, .55 * faint) * float3(1., 1., 1.);
+float3 col = max(core, .45 * faint) * float3(1., 1., 1.);
 col += Tint.rgb * (1. - core) * (.60 * exp(-max(d, 0.) * 26.) + .22 * exp(-max(echo, 0.) * 40.));
 col *= 1. - smoothstep(.40, .5, max(abs(q.x), abs(q.y)));
 return t.finish(col);
@@ -264,14 +266,22 @@ float a = r < .24 ? lerp(1., .62, r / .24) : r < .53 ? lerp(.62, .17, (r - .24) 
 return Tint.rgb * pow(a * .75, 2.2);
 '''
 
-BEAM = '''
+# A white-hot core inside colored plasma, which streams from the hilt to the tip.
+BEAM = HEAD + '''
 float len = 85.;
 float2 u = float2((UV.x - .5) * 26., UV.y * (len + 26.) - 13.);
-float d = length(float2(u.x, u.y - clamp(u.y, 0., len)));
-float3 light = Tint.rgb * (.9 * exp(-d * .28) + .82 * exp(-d * .95));
-light += 1. - smoothstep(.55, 1.15, d);
-light *= 1. - smoothstep(10., 13., d);
-return pow(light, 2.2);
+float along = clamp(u.y, 0., len);
+float flow = t.noise(Noise, NoiseSampler, float2(u.x * .35 + 40., u.y * .22 - Clock * 34.)) * .6 + t.noise(Noise, NoiseSampler, float2(u.x * .9, u.y * .6 - Clock * 71.)) * .4;
+float slim = lerp(1., .62, smoothstep(len * .82, len, along));
+float d = length(float2(u.x, u.y - along)) / slim;
+d += (flow - .5) * (.5 + .5 * Heat) * smoothstep(.6, 2.5, d);
+float3 light = Tint.rgb * (.62 * exp(-d * .32) + 1.05 * exp(-d * .85)) * (.72 + .56 * flow);
+// Pulses run up the blade.
+light += Tint.rgb * exp(-d * .55) * pow(.5 + .5 * cos(u.y * .16 - Clock * 13.), 8.) * (.35 + .6 * Heat);
+light += lerp(1., Tint.rgb, .12) * (1. - smoothstep(.75, 1.45, d));
+light += lerp(1., Tint.rgb, .4) * .8 * exp(-length(float2(u.x, u.y - 1.)) * .42);
+light *= 1. - smoothstep(10., 13., length(float2(u.x, u.y - along)));
+return pow(max(light, 0.), 2.2);
 '''
 
 
@@ -367,11 +377,11 @@ noise = make_noise()
 material('M_Sky', SKY, ['P', 'Noise', 'Pulse', 'Charge', 'Drop', 'Heat', 'Sweep'])
 material('M_Track', TRACK, ['P', 'Noise', 'Clock', 'Pulse', 'Charge', 'Drop', 'Heat', 'Sweep'])
 material('M_Scene', SCENE, ['P', 'Color', 'Lamp', 'Clock', 'Pulse', 'Charge', 'Drop', 'Heat', 'Sweep'])
-material('M_Cube', CUBE, ['P', 'N', 'W', 'V', 'Tint'])
+material('M_Cube', CUBE, ['P', 'N', 'W', 'V', 'Tint', 'Pulse'])
 material('M_Mark', MARK, ['UV', 'Tint', 'Dot'], additive=True)
 material('M_Light', LIGHT, ['UV', 'Color'], cover=True)
 material('M_Glow', GLOW, ['UV', 'Tint'], additive=True)
-material('M_Beam', BEAM, ['UV', 'Tint'], additive=True)
+material('M_Beam', BEAM, ['UV', 'Tint', 'Noise', 'Clock', 'Heat'], additive=True)
 material('M_Flat', 'return Tint.rgb;', ['Tint'], additive=True)
 material('M_Vertex', 'return pow(Color.rgb, 2.2);', ['Color'])
 unreal.log('Jigga: content ready')

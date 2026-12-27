@@ -158,6 +158,7 @@ private:
 	float Touched[2] = {}; // How brightly a ribbon lights each saber
 	TArray<FVector> Trace[2]; // Where each blade was, tip then middle, newest first
 	float EdgeFlash = 0, BuildUp = 0;
+	float Bang = 0, Reward = 0; // The last big moment, and what a long streak has earned
 	float Heat = 0, Sweep = 0; // How far a streak has lit the world, and its latest wave
 	double LastCutTime = -100; // Of the last block cut, to notice both of a pair
 	FVector LastCutAt;

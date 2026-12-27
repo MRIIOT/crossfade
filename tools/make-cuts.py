@@ -1,4 +1,4 @@
-"""Build the sounds of a cut: a deep thump under a short slice.
+"""Build the layers of a cut. The game plays them together: Crack, Punch, Cut and Shards.
 
 Run from the repository with: python tools/make-cuts.py
 Needs numpy.
@@ -48,16 +48,47 @@ def save(name, sound, peak):
 
 
 if __name__ == '__main__':
-    # The headset's speakers fade below about 90 Hz, so each thump starts above
-    # that and is driven hard enough to add overtones that they can play.
-    for name, high, low, tone in (('Cut1', 260, 58, 1), ('Cut2', 235, 52, .85), ('Cut3', 290, 63, 1.15)):
-        thump, t = sweep(.32, high, low, 34)
-        punch, _ = sweep(.32, high * 2, low * 2, 45)
-        save(name, 1.9 * thump * np.exp(-t * 11) + .55 * punch * np.exp(-t * 22) + .5 * slash(t, 700 * tone, 4200 * tone, 48), .92)
-    # Rung over a perfect cut: a low, warm fifth rather than a high ping.
-    t = np.arange(int(.5 * RATE)) / RATE
-    ring = sum(level * np.sin(2 * np.pi * hz * t) * np.exp(-t * fade) for hz, level, fade in ((110, 1, 8), (165, .8, 9), (220, .5, 12), (440, .22, 16), (660, .1, 20)))
+    # The headset's speakers fade below about 150 Hz, so the weight of a hit has to
+    # come from 150 to 500 Hz. The lowest part is there for headphones.
+    def drive(sound, amount):
+        return np.tanh(sound * amount) / np.tanh(amount)
+
+    def fades(t, *parts):
+        return sum(level * np.exp(-t * fade) for level, fade in parts)
+
+    # Contact: a few milliseconds of hard, bright noise and a woody knock.
+    t = np.arange(int(.09 * RATE)) / RATE
+    knock = np.sin(2 * np.pi * 1150 * t) * np.exp(-t * 170) + .7 * np.sin(2 * np.pi * 1870 * t) * np.exp(-t * 230)
+    save('Crack', 1.5 * band(noise.normal(size=len(t)), 1800, 9000) * np.exp(-t * 210) + 1.3 * knock, .95)
+    # The body: a falling drum driven into overtones, with a second hit just behind it.
+    low, t = sweep(.42, 330, 62, 30)
+    body, _ = sweep(.42, 620, 185, 38)
+    snap = band(noise.normal(size=len(t)), 260, 1500)
+    snap /= np.abs(snap).max()
+    late = np.roll(snap * np.exp(-t * 60), int(.011 * RATE))
+    save('Punch', drive(1.5 * low * fades(t, (1, 12), (.5, 40)) + 1.25 * body * np.exp(-t * 19) + .8 * snap * np.exp(-t * 75) + .5 * late, 2.2), .97)
+    # The blade going through: noise that sweeps down, over a ringing edge.
+    for name, tone in (('Cut1', 1), ('Cut2', .84), ('Cut3', 1.19)):
+        t = np.arange(int(.3 * RATE)) / RATE
+        hiss = slash(t, 900 * tone, 5200 * tone, 26)
+        edge = sum(level * np.sin(2 * np.pi * hz * tone * t + 2.2 * np.sin(2 * np.pi * 61 * t)) for hz, level in ((740, 1), (1187, .7), (1973, .45)))
+        save(name, 1.1 * hiss * np.minimum(1, t * 260) + .33 * edge * np.exp(-t * 21), .9)
+    # What falls away: a scatter of small glassy pieces.
+    t = np.arange(int(.55 * RATE)) / RATE
+    glass = np.zeros(len(t))
+    for start in np.sort(noise.uniform(.02, .34, 26)):
+        first = int(start * RATE)
+        piece = t[:len(t) - first]
+        hz = noise.uniform(1900, 6200)
+        glass[first:] += noise.uniform(.3, 1) * (1 - start * 1.8) * (np.sin(2 * np.pi * hz * piece) + .5 * np.sin(2 * np.pi * hz * 1.51 * piece)) * np.exp(-piece * noise.uniform(35, 80))
+    save('Shards', .8 * glass, .7)
+    # Rung over a perfect cut: a warm open chord.
+    t = np.arange(int(.6 * RATE)) / RATE
+    ring = sum(level * np.sin(2 * np.pi * hz * t) * np.exp(-t * fade) for hz, level, fade in ((220, 1, 7), (330, .8, 8), (440, .6, 10), (660, .35, 13), (880, .2, 16)))
     save('Perfect', ring, .7)
-    thump, t = sweep(.6, 190, 41, 17)
-    punch, _ = sweep(.6, 330, 84, 26)
-    save('Double', 2.4 * thump * np.exp(-t * 6) + .9 * punch * np.exp(-t * 9) + .3 * slash(t, 400, 2600, 30), .95)
+    # Both sabers: a cannon with a long tail.
+    low, t = sweep(1.0, 260, 43, 13)
+    body, _ = sweep(1.0, 520, 128, 20)
+    rumble = band(noise.normal(size=len(t)), 90, 520)
+    rumble /= np.abs(rumble).max()
+    save('Double', drive(1.6 * low * np.exp(-t * 4.6) + 1.2 * body * np.exp(-t * 8) + .9 * rumble * fades(t, (1, 5.5), (.8, 40)) + .5 * slash(t, 500, 3800, 24), 2.4), .97)

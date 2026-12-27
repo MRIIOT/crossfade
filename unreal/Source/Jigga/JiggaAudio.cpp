@@ -781,7 +781,8 @@ void FJiggaAudio::Stop()
 
 void FJiggaAudio::Render(int16* Out, int32 Frames, int64 FirstFrame)
 {
-	FMemory::Memzero(Out, Frames * 2 * sizeof(int16));
+	static thread_local std::vector<float> Mix;
+	Mix.assign(size_t(Frames) * 2, 0.f);
 	std::lock_guard<std::mutex> Guard(Lock);
 	const float SongGain = Volume, SoundGain = Volume * Effects;
 	if (Song)
@@ -802,37 +803,61 @@ void FJiggaAudio::Render(int16* Out, int32 Frames, int64 FirstFrame)
 				for (int64 I = FMath::Max<int64>(0, First - NextFrame); I < Frames && NextFrame + I < First + Length; I++)
 				{
 					const float T = float(NextFrame + I - First) / Rate;
-					const int16 V = int16(9000 * SongGain * FMath::Exp(-T * 110) * FMath::Sin(2 * Pi * 1900 * T));
-					Out[I * 2] = Out[I * 2 + 1] = V;
+					const float V = (9000 * SongGain * FMath::Exp(-T * 110) * FMath::Sin(2 * Pi * 1900 * T));
+					Mix[I * 2] = Mix[I * 2 + 1] = V;
 				}
 			}
 		}
 		for (int32 I = 0; I < Frames; I++, NextFrame++)
+		{
+			// Dips within 3 ms and swells back over a tenth of a second.
+			DuckNow += (Ducked - DuckNow) * (Ducked > DuckNow ? .007f : .0006f);
+			Ducked *= .9995f;
 			if (NextFrame >= 0 && NextFrame < Count)
-				for (int32 C = 0; C < 2; C++) Out[I * 2 + C] = int16(FMath::Clamp(Out[I * 2 + C] + Song->Samples[NextFrame * 2 + C] * SongGain, -32768.f, 32767.f));
+				for (int32 C = 0; C < 2; C++) Mix[I * 2 + C] += Song->Samples[NextFrame * 2 + C] * SongGain * (1 - DuckNow);
+		}
 	}
-	auto Add = [&](int32 I, float V) { for (int32 C = 0; C < 2; C++) Out[I * 2 + C] = int16(FMath::Clamp(Out[I * 2 + C] + V, -32768.f, 32767.f)); };
 	for (FVoice& Voice : Voices)
 	{
 		if (!Voice.Sound) continue;
-		for (int32 I = 0; I < Frames && Voice.At < Voice.Sound->size(); I++) Add(I, (*Voice.Sound)[Voice.At++] * Voice.Gain * SoundGain);
-		if (Voice.At >= Voice.Sound->size()) Voice.Sound = nullptr;
+		const std::vector<int16>& From = *Voice.Sound;
+		for (int32 I = 0; I < Frames && Voice.At + 1 < From.size(); I++, Voice.At += Voice.Pitch)
+		{
+			const size_t K = size_t(Voice.At);
+			const float V = FMath::Lerp(float(From[K]), float(From[K + 1]), float(Voice.At - K)) * SoundGain;
+			for (int32 C = 0; C < 2; C++) Mix[I * 2 + C] += V * Voice.Gain[C];
+		}
+		if (Voice.At + 1 >= From.size()) Voice.Sound = nullptr;
 	}
 	if (const auto* Loop = Sounds.Find(TEXT("Trail")); Loop && (HumLevel > 0 || HumNow > 0.001f))
 		for (int32 I = 0; I < Frames; I++)
 		{
 			HumNow += (HumLevel - HumNow) * 0.001f;
-			Add(I, (**Loop)[HumAt++ % (*Loop)->size()] * HumNow * SoundGain);
+			const float V = (**Loop)[HumAt++ % (*Loop)->size()] * HumNow * SoundGain;
+			for (int32 C = 0; C < 2; C++) Mix[I * 2 + C] += V;
 		}
+	// Round off the loudest peaks. Clipping them flat would crackle, and swallow the hits.
+	for (int32 I = 0; I < Frames * 2; I++)
+	{
+		const float V = Mix[I] / 32768, Size = FMath::Abs(V);
+		constexpr float Knee = .8f;
+		Out[I] = int16(32767 * (Size <= Knee ? V : FMath::Sign(V) * (Knee + (1 - Knee) * FMath::Tanh((Size - Knee) / (1 - Knee)))));
+	}
 }
 
-void FJiggaAudio::Cue(const TCHAR* Name, float Gain, double From)
+void FJiggaAudio::Duck(float Depth)
+{
+	std::lock_guard<std::mutex> Guard(Lock);
+	Ducked = FMath::Max(Ducked, Depth);
+}
+
+void FJiggaAudio::Cue(const TCHAR* Name, float Gain, double From, float Pan, float Pitch)
 {
 	const auto* Found = Sounds.Find(Name);
 	UE_LOG(LogJiggaAudio, Verbose, TEXT("Sound %s%s"), Name, Found ? TEXT("") : TEXT(" is missing"));
 	if (!Found) return;
 	std::lock_guard<std::mutex> Guard(Lock);
-	Voices[NextVoice++ % UE_ARRAY_COUNT(Voices)] = { Found->Get(), size_t(FMath::Max(0.0, From) * Rate), Gain };
+	Voices[NextVoice++ % UE_ARRAY_COUNT(Voices)] = { Found->Get(), FMath::Max(0.0, From) * Rate, { Gain * FMath::Min(1.f, 1 - Pan), Gain * FMath::Min(1.f, 1 + Pan) }, Pitch };
 }
 
 std::shared_ptr<FJiggaTrack> FJiggaTrack::Slowed(double Factor) const
