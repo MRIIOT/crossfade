@@ -738,7 +738,7 @@ std::vector<double> PlayableBeats(const Options& Setup)
 		{
 			const double Gap = Time - Grid.back();
 			if (Gap < 0.34) continue;
-			if (Swing == 0.5 && Gap > 0.85 && Gap <= 1.7) Grid.push_back(Time - Gap / 2);
+			if (Swing == 0.5 && !Setup.Tune.bHalf && Gap > 0.85 && Gap <= 1.7) Grid.push_back(Time - Gap / 2);
 		}
 		Grid.push_back(Time);
 	}
@@ -868,15 +868,64 @@ void AddBleeps(const Options& Setup, const Doubles& Grid, const std::vector<Drop
 }
 }
 
-Chart MakeLevel(const Options& Setup)
+namespace
+{
+Options Tuned(Options Setup)
+{
+	Tempo& Beat = Setup.Beat;
+	if (Setup.Tune.Offbeats > 0) Beat.Swing = std::clamp(Setup.Tune.Offbeats, 0.5, 0.75);
+	if (Setup.Tune.bHalf)
+	{
+		Options Whole = Setup;
+		Whole.Tune.bHalf = false;
+		const Doubles Grid = PlayableBeats(Whole);
+		// Keep the louder half.
+		double Loud[2] = {};
+		const Doubles Clear = Clearness(Beat.Heard, Grid);
+		for (size_t I = 0; I < Clear.size(); I++) Loud[I % 2] += Clear[I];
+		Beat.Beats.clear();
+		for (size_t I = Loud[1] > Loud[0] * 1.02 ? 1 : 0; I < Grid.size(); I += 2) Beat.Beats.push_back(Grid[I]);
+		// What were beats are now offbeats, so they aren't swung.
+		Beat.Swing = 0.5;
+		Setup.Tune.Offbeats = 0.5;
+	}
+	return Setup;
+}
+
+// Start partway through.
+void Trim(Chart& Made, double From)
+{
+	// Nobody can repeat a phrase they didn't see from its beginning.
+	bool bWhole = true, bCalling = false;
+	for (Note& N : Made.Notes)
+	{
+		if (N.bCall && !bCalling) bWhole = N.Time >= From;
+		bCalling = N.bCall;
+		if (!bWhole) N.bCall = N.bEcho = false;
+	}
+	std::erase_if(Made.Notes, [&](const Note& N) { return N.Time < From; });
+	std::erase_if(Made.Walls, [&](const Wall& W) { return W.From < From; });
+	std::erase_if(Made.Bombs, [&](const Bomb& B) { return B.Time < From; });
+}
+}
+
+Chart MakeLevel(const Options& Asked)
 {
 	Chart Out;
+	const Options Setup = Tuned(Asked);
 	const Doubles Grid = PlayableBeats(Setup);
 	Out.Notes = MakeNotes(Setup, Grid);
 	const Modifiers Mods = Setup.Mods();
 	if (Mods.bDrop && !Setup.Beat.Heard.Flux.empty()) Out.Drops = FindDrops(Setup, Grid);
 	if (Mods.bBleeps) AddBleeps(Setup, Grid, Out.Drops, Out.Notes);
 	if (Grid.size() >= 10) AddStage(Setup, Grid, Out);
+	if (const double Shift = Setup.Tune.Shift; Shift != 0)
+	{
+		for (Note& N : Out.Notes) N.Time += Shift;
+		for (Wall& W : Out.Walls) { W.From += Shift; W.To += Shift; }
+		for (Bomb& B : Out.Bombs) B.Time += Shift;
+		for (Drop& D : Out.Drops) { D.From += Shift; D.Time += Shift; D.To += Shift; }
+	}
 	for (Note& N : Out.Notes)
 	{
 		if (!Mods.bArrows) N.Cut = AnyWay;
@@ -887,19 +936,7 @@ Chart MakeLevel(const Options& Setup)
 	for (Drop& D : Out.Drops) { D.From *= Setup.Slow; D.Time *= Setup.Slow; D.To *= Setup.Slow; }
 	if (Setup.StartAt > 0)
 	{
-		const double From = Setup.StartAt + 2.2;
-		// Nobody can repeat a phrase they didn't see from its beginning.
-		bool bWhole = true, bCalling = false;
-		for (Note& N : Out.Notes)
-		{
-			if (N.bCall && !bCalling) bWhole = N.Time >= From;
-			bCalling = N.bCall;
-			if (!bWhole) N.bCall = N.bEcho = false;
-		}
-		std::erase_if(Out.Notes, [&](const Note& N) { return N.Time < From; });
-		std::erase_if(Out.Walls, [&](const Wall& W) { return W.From < From; });
-		std::erase_if(Out.Bombs, [&](const Bomb& B) { return B.Time < From; });
-		std::erase_if(Out.Drops, [&](const Drop& D) { return D.Time < From; });
+		Trim(Out, Setup.StartAt + 2.2);
 	}
 	return Out;
 }
@@ -984,8 +1021,49 @@ Game::Game(const Options& Setup)
 	}
 }
 
+double Game::AverageDelta() const
+{
+	const size_t Count = std::min<size_t>(24, Cuts.size());
+	double Sum = 0;
+	for (size_t I = Cuts.size() - Count; I < Cuts.size(); I++) Sum += Cuts[I].Delta;
+	return Count ? Sum / double(Count) : 0;
+}
+
+void Game::Retune(Chart Made, double From)
+{
+	Trim(Made, From);
+	// Blocks this close stay as they are, so that nothing changes mid-swing.
+	for (; Next < Notes.size() && Notes[Next].Time < From; Next++) Visible.push_back(Notes[Next]);
+	std::erase_if(Visible, [&](const Note& N) { return N.Time >= From; });
+	double Latest = -1e9;
+	for (Note& N : Visible)
+	{
+		N.bCall = N.bEcho = false;
+		N.Bleep = 0;
+		Latest = std::max(Latest, N.Time);
+	}
+	// The same block may have moved a little later. Don't show it twice.
+	std::erase_if(Made.Notes, [&](const Note& N) { return N.Time < Latest + 0.12; });
+	Notes = Visible;
+	Next = Notes.size();
+	Notes.insert(Notes.end(), Made.Notes.begin(), Made.Notes.end());
+	std::erase_if(Walls, [&](const Wall& W) { return W.From >= From; });
+	for (const Wall& W : Made.Walls) if (Walls.empty() || W.From > Walls.back().To) Walls.push_back(W);
+	std::erase_if(Bombs, [&](const Bomb& B) { return B.Time >= From; });
+	Bombs.insert(Bombs.end(), Made.Bombs.begin(), Made.Bombs.end());
+	Drops = std::move(Made.Drops);
+	BleepsLeft.clear();
+	for (const Note& N : Notes)
+	{
+		if (N.Bleep >= (int)BleepsLeft.size()) BleepsLeft.resize(size_t(N.Bleep) + 1);
+		BleepsLeft[size_t(N.Bleep)] += N.Bleep > 0;
+	}
+	if (BleepsLeft.empty()) BleepsLeft.resize(1);
+}
+
 void Game::Spend(double Amount)
 {
+	if (bForgiving && Amount > 0) return;
 	Energy = std::clamp(Energy - Amount, 0.0, 1.0);
 	if (Energy <= 0 && Mods.bEnergy) bFailed = true;
 }
@@ -1059,6 +1137,7 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 			if (Cut.bWrongWay) Value /= 2;
 			const bool bPerfect = !Cut.bWrongWay && Value >= 85 && Error <= 0.06, bGreat = !Cut.bWrongWay && !bPerfect && Value >= 65 && Error <= 0.11;
 			Hits++;
+			Cuts.push_back({ N.Time + Cut.Delta, N.Side, Cut.Delta });
 			Quality += Value;
 			(bPerfect ? Perfect : bGreat ? Great : Good)++;
 			MaxCombo = std::max(MaxCombo, ++Combo);
@@ -1071,6 +1150,7 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 		}
 		else if (Time > N.Time + Window)
 		{
+			if (bForgiving) continue;
 			Misses++;
 			Combo = 0;
 			Spend(Level == Difficulty::Easy ? 0.03 : 0.045);

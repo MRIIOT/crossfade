@@ -517,8 +517,107 @@ void TestSpectrum()
 	}
 }
 
+/** Blocks belong where the sounds are, and each knob does what it says. */
+void Tunes()
+{
+	constexpr double Beat = 0.4, Length = 60;
+	auto Make = [&](std::initializer_list<double> Parts, double Early)
+	{
+		Options O;
+		O.Duration = Length;
+		Sounds& H = O.Beat.Heard;
+		for (auto* Each : { &H.Flux, &H.Kick, &H.Snare, &H.Level }) Each->assign(size_t(Length * SoundRate), 0.05f);
+		for (int I = 0; (I + 1) * Beat < Length; I++)
+		{
+			O.Beat.Beats.push_back(I * Beat);
+			for (double Part : Parts)
+			{
+				const double At = (I + Part) * Beat - (I % 2 && Part == 0 ? Early : 0);
+				const size_t F = size_t(At * SoundRate + 0.5);
+				H.Flux[F] = 1;
+				(I % 2 ? H.Snare : H.Kick)[F] = 1;
+			}
+		}
+		O.Beat.Bpm = 60 / Beat;
+		return O;
+	};
+	auto Off = [&](const std::vector<Note>& Notes, std::initializer_list<double> Parts, double Early)
+	{
+		int Count = 0;
+		for (const Note& N : Notes)
+		{
+			bool bNear = false;
+			const int I = int(N.Time / Beat + 0.1);
+			for (int K = I - 1; K <= I + 1; K++) for (double Part : Parts) bNear |= std::abs(N.Time - (K + Part) * Beat + (K % 2 && Part == 0 ? Early : 0)) < 0.008;
+			Count += !bNear;
+		}
+		return Count;
+	};
+	for (int L = 0; L < 3; L++)
+	{
+		const std::string Where = " at level " + std::to_string(L);
+		Options O = Make({ 0 }, 0);
+		O.Level = Difficulty(L);
+		Check(Off(MakeChart(O), { 0 }, 0) == 0, "blocks between beats that have no sound" + Where);
+		O = Make({ 0 }, 0.02);
+		O.Level = Difficulty(L);
+		Check(Off(MakeChart(O), { 0 }, 0.02) == 0, "blocks don't follow beats played early" + Where);
+		O = Make({ 0, 0.66 }, 0);
+		O.Level = Difficulty(L);
+		const auto Swung = MakeChart(O);
+		Check(Off(Swung, { 0, 0.66 }, 0) == 0 && Off(Swung, { 0 }, 0) > 5, "blocks miss swung offbeats" + Where);
+
+		O = Make({ 0, 0.5 }, 0);
+		O.Level = Difficulty(L);
+		// These sounds never fade, so nearly everything would be a trail.
+		O.Chosen = UsualFor(O.Level);
+		O.Chosen->bTrails = O.Chosen->bDoubles = false; // Equal sounds would all be accents too
+		const auto Usual = MakeChart(O);
+		auto With = [&](Tuning T) { Options Q = O; Q.Tune = T; CheckPlayable("tuned", Q); return MakeChart(Q); };
+		const auto Late = With({ 0.045 });
+		Check(Late.size() == Usual.size() && std::abs(Late[9].Time - Usual[9].Time - 0.045) < 1e-9, "timing doesn't move blocks" + Where);
+		const auto Few = With({ 0, 0.6 }), Many = With({ 0, 1.4 }), Half = With({ 0, 1, 0, true }), Steady = With({ 0, 1, 0, false, true });
+		Check(Few.size() < 0.85 * Usual.size() && Many.size() >= Usual.size(), "amount doesn't change the blocks" + Where);
+		Check(Half.size() < Usual.size() && Half.size() > 20, "half time has " + std::to_string(Half.size()) + " blocks, against " + std::to_string(Usual.size()) + Where);
+		Check(Off(Steady, { 0, 0.5 }, 0) == 0 && Steady.size() > 40, "steady blocks leave the beat" + Where);
+
+		// Change the blocks partway through, keeping the score.
+		Game G(O);
+		auto Play = [&](double From, double To)
+		{
+			for (double T = From; T < To; T += 1 / 90.0) { const Vec Head = DodgeWell(G.Walls, T); G.Update(T, { PlayWell(G.Notes, Left, T), PlayWell(G.Notes, Right, T) }, &Head); }
+		};
+		Play(0, 20);
+		const int Hits = G.Hits, Misses = G.Misses, Score = G.Score;
+		Check(Hits > 8 && Misses == 0 && std::abs(G.AverageDelta()) < 0.03 && (int)G.Cuts.size() == Hits, "cuts aren't recorded" + Where);
+		Options Later = O;
+		Later.Tune.Shift = 0.06;
+		G.Retune(MakeLevel(Later), 20.35);
+		Check(G.Hits == Hits && G.Score == Score && G.Visible.size() && G.Notes.size() > G.Visible.size() && G.Notes[G.Visible.size()].Time >= 20.35, "retuning loses the score" + Where);
+		Play(20, 40);
+		Check(G.Misses == 0 && G.Hits > Hits, "missed blocks after retuning" + Where);
+		// Dragging a knob changes the blocks many times a second, and nothing may be lost or doubled.
+		const int Before = G.Hits, Lost = G.Misses;
+		std::vector<double> Slashes;
+		for (int Step = 0; Step < 40; Step++)
+		{
+			Later.Tune.Shift = 0.06 - 0.005 * (Step % 20);
+			const double Now = 40 + Step * 0.1;
+			G.Retune(MakeLevel(Later), Now + 0.35);
+			for (double T = Now; T < Now + 0.1; T += 1 / 90.0) G.Update(T, {});
+			for (size_t I = 1; I < G.Visible.size(); I++) Check(G.Visible[I].Time - G.Visible[I - 1].Time > 0.1, "a block appears twice while dragging" + Where);
+		}
+		Check(G.Hits == Before && G.Misses > Lost, "dragging a knob stops the blocks" + Where);
+		const int Missed = G.Misses;
+		G.bForgiving = true;
+		for (double T = 44; T < 50; T += 1 / 90.0) G.Update(T, {});
+		Check(G.Misses == Missed && !G.bFailed, "misses count while tuning" + Where);
+	}
+}
+
 void Test()
 {
+	Tunes();
 	TestSpectrum();
 	Words();
 	Tapping();
@@ -611,8 +710,13 @@ void Test()
 						Last = N.Time;
 						Pointed += N.Cut != AnyWay;
 						Check(N.Speed == (M.Pace == 0 ? 4 : M.Pace == 1 ? 5 : 6.5), Name + ": wrong speed");
-						bool bEighth = std::abs(N.Time - Grid.back()) < 0.001;
-						for (size_t I = 0; I + 1 < Grid.size(); I++) bEighth |= std::abs(N.Time - Grid[I]) < 0.001 || std::abs(N.Time - Grid[I] - (Grid[I + 1] - Grid[I]) * O.Beat.Swing) < 0.001;
+						// Blocks follow sounds a little off the grid, and offbeats may swing.
+						bool bEighth = std::abs(N.Time - Grid.back()) < 0.027;
+						for (size_t I = 0; I + 1 < Grid.size(); I++)
+						{
+							const double Gap = Grid[I + 1] - Grid[I], Part = N.Time - Grid[I];
+							bEighth |= std::abs(Part) < 0.027 || std::abs(Part - Gap * O.Beat.Swing) < 0.027 || (Part > 0.59 * Gap && Part < 0.72 * Gap);
+						}
 						Fine += !bEighth;
 					}
 					Check((Pointed > 0) == M.bArrows, Name + ": wrong arrows");

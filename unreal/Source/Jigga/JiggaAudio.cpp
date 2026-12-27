@@ -789,6 +789,13 @@ void FJiggaAudio::Render(int16* Out, int32 Frames, int64 FirstFrame)
 		{
 			SongOrigin = FirstFrame - NextFrame;
 			bAnchored = true;
+			Skips = 0;
+		}
+		else if (FirstFrame - NextFrame != SongOrigin)
+		{
+			// The output lost or repeated some sound. Follow it, or every later block is off.
+			SongOrigin = FirstFrame - NextFrame;
+			Skips++;
 		}
 		const int64 Count = Song->Ready;
 		if (Clicks.size())

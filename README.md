@@ -114,6 +114,19 @@ The game finds the beat of new songs while the menu is open, or when you first l
 
 If one song's blocks feel off, play it, turn to **Practice** on the modifiers screen and select **Tap the beat**. Pull the trigger on 16 beats. The game moves the blocks onto your beat or corrects the tempo, then ticks along so you can hear whether it is right. It remembers this for the song. **Automatic** goes back to the beat it found.
 
+**Tuning while you play.** Press B or Y during a song to open the tuning desk. The song and its blocks carry on, and misses cost nothing while it is open. Point at a knob, hold the trigger and slide left or right. Press B or Y again to close it.
+
+| Knob | What it changes |
+|---|---|
+| **Timing** | Blocks arrive sooner or later, in steps of 5 ms |
+| **Blocks** | From half as many as usual to half as many again |
+| **Offbeats** | Where blocks between beats fall. **Auto** follows the song, 50% is halfway and 67% is a full swing |
+| **Count** | **Half** uses every second beat, for songs that feel slower than their tempo |
+| **Follow** | **Sounds** puts blocks where something is played. **Beat** keeps a steady pulse |
+| **Ticks** | Hear the beats or the blocks, only while the desk is open |
+
+The strip above the knobs shows the sounds the game hears, the beats, each block and your own cuts, moving toward the white line. Hollow blocks have no clear sound. **Match my cuts** moves the blocks to where you have been cutting, and **Reset** returns to what the game worked out. Every song remembers its own knobs, apart from Ticks. Relearning a song keeps them.
+
 ## Lyrics, swear filter and karaoke
 
 Open **Settings**, then **Voice & words**. Each model unlocks the options beside it, and everything runs on the headset.

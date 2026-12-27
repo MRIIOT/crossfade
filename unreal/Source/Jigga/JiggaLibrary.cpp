@@ -98,6 +98,8 @@ void AJiggaPawn::DeleteSong()
 	IFileManager::Get().Delete(*ArtPath(Selected));
 	FJiggaWords::Forget(Selected);
 	FJiggaAudio::Forget(Selected);
+	Tune = {};
+	SaveTune();
 	IFileManager::Get().Delete(*(ArtPath(Selected) + TEXT(".url")));
 	Home();
 }
@@ -818,6 +820,259 @@ void AJiggaPawn::DrawTapping()
 	});
 	MenuPanel->Show(C);
 	MenuKey.Empty();
+}
+
+/** Each song keeps its own adjustments beside the scores. */
+void AJiggaPawn::LoadTune()
+{
+	Tune = {};
+	FString Line;
+	TArray<FString> Parts;
+	if (!GConfig->GetString(TEXT("Jigga"), *FString::Printf(TEXT("Tune_%08x"), GetTypeHash(Selected)), Line, GGameUserSettingsIni) || Line.ParseIntoArray(Parts, TEXT(" ")) != 5) return;
+	Tune.Shift = FMath::Clamp(FCString::Atoi(*Parts[0]), -200, 200) * .001;
+	Tune.Amount = FMath::Clamp(FCString::Atoi(*Parts[1]), 50, 150) * .01;
+	const int32 Off = FCString::Atoi(*Parts[2]);
+	Tune.Offbeats = Off ? FMath::Clamp(Off, 50, 70) * .01 : 0;
+	Tune.bHalf = FCString::Atoi(*Parts[3]) != 0;
+	Tune.bSteady = FCString::Atoi(*Parts[4]) != 0;
+}
+
+void AJiggaPawn::SaveTune()
+{
+	const FString Key = FString::Printf(TEXT("Tune_%08x"), GetTypeHash(Selected));
+	if (Tune == jigga::Tuning()) GConfig->RemoveKey(TEXT("Jigga"), *Key, GGameUserSettingsIni);
+	else GConfig->SetString(TEXT("Jigga"), *Key, *FString::Printf(TEXT("%d %d %d %d %d"), FMath::RoundToInt32(Tune.Shift * 1000), FMath::RoundToInt32(Tune.Amount * 100), FMath::RoundToInt32(Tune.Offbeats * 100), Tune.bHalf, Tune.bSteady), GGameUserSettingsIni);
+	GConfig->Flush(false, GGameUserSettingsIni);
+}
+
+/** Work out the blocks again, and which of them have a sound, without holding up a frame. */
+void AJiggaPawn::Rechart()
+{
+	if (TunePending.IsValid() && TunePending.IsReady())
+	{
+		FRetuned Made = TunePending.Get();
+		TunePending.Reset();
+		if (Made.Play == PlayCount && Game && Track)
+		{
+			TuneNotes = Made.Chart.Notes;
+			TuneClear = MoveTemp(Made.Clear);
+			std::vector<double> Ticks;
+			if (TuneTicks == 1) for (double T : Track->Beat.Beats) Ticks.push_back(T * Made.Slow);
+			if (TuneTicks == 2) for (const jigga::Note& N : TuneNotes) if (Ticks.empty() || N.Time > Ticks.back()) Ticks.push_back(N.Time);
+			if (bTuning) Audio->SetClicks(MoveTemp(Ticks));
+			// The last of a drag may arrive after the desk has closed.
+			if (bTuneChanged) Game->Retune(MoveTemp(Made.Chart), (Mode == EMode::Playing ? SongTime() : PausedAt) + .35);
+			if (!bTuneDirty) bTuneChanged = false;
+		}
+	}
+	if (!bTuneDirty || TunePending.IsValid() || !Track || !Game) return;
+	bTuneDirty = false;
+	TunePending = Async(EAsyncExecution::Thread, [Options = LevelSetup(), Play = PlayCount]
+	{
+		FRetuned Made;
+		Made.Chart = jigga::MakeLevel(Options);
+		Made.Slow = Options.Slow;
+		Made.Play = Play;
+		// Judge a block against the sound it was made for, wherever it has been moved.
+		std::vector<double> Times;
+		for (const jigga::Note& N : Made.Chart.Notes) Times.push_back(N.Time / Options.Slow - Options.Tune.Shift);
+		Made.Clear = jigga::Clearness(Options.Beat.Heard, Times);
+		return Made;
+	});
+}
+
+void AJiggaPawn::OpenConsole()
+{
+	if (!Track || !Game || bTuning) return;
+	bTuning = true;
+	Game->bForgiving = true;
+	Grabbed = -1;
+	TuneTicks = 0;
+	ConsoleAt = 0;
+	TuneNotes.clear();
+	// The loudest of each hundredth of a second, against the usual.
+	const jigga::Sounds& Heard = Track->Beat.Heard;
+	TuneSound.assign(Heard.Flux.size() / 2, 0);
+	auto Usual = [](const std::vector<float>& V) { double Sum = 0; for (float X : V) Sum += X; return FMath::Max(1e-6, Sum / FMath::Max<size_t>(1, V.size())); };
+	const double A = Usual(Heard.Flux), B = Usual(Heard.Kick), D = Usual(Heard.Snare);
+	for (size_t I = 0; I < TuneSound.size(); I++)
+		for (size_t J = I * 2; J < I * 2 + 2; J++) TuneSound[I] = FMath::Max(TuneSound[I], float(FMath::Min(1., (.6 * Heard.Flux[J] / A + .25 * Heard.Kick[J] / B + .15 * Heard.Snare[J] / D) / 9)));
+	bTuneDirty = true;
+	Audio->Cue(TEXT("Open"), .4f);
+}
+
+void AJiggaPawn::CloseConsole()
+{
+	if (!bTuning) return;
+	bTuning = false;
+	Grabbed = -1;
+	if (Game) Game->bForgiving = false;
+	Audio->SetClicks({});
+	SaveTune();
+	Audio->Cue(TEXT("Back"), .4f);
+	UE_LOG(LogJiggaLibrary, Display, TEXT("Tuned '%s': %.0f ms, blocks %.0f%%, offbeats %.0f%%, half %d, steady %d, cuts %+.0f ms"), *Track->Title, Tune.Shift * 1000, Tune.Amount * 100, Tune.Offbeats * 100, Tune.bHalf, Tune.bSteady, Game ? Game->AverageDelta() * 1000 : 0);
+}
+
+TArray<AJiggaPawn::FKnob> AJiggaPawn::Knobs() const
+{
+	const TCHAR* Ticks[] = { TEXT("Off"), TEXT("Beats"), TEXT("Blocks") };
+	return {
+		{ TEXT("Timing"), TEXT("TIMING"), TEXT("Sooner"), TEXT("Later"), TEXT("When blocks reach you"), 81, FMath::RoundToInt32(Tune.Shift * 200) + 40, FString::Printf(TEXT("%+d ms"), FMath::RoundToInt32(Tune.Shift * 1000)) },
+		{ TEXT("Blocks"), TEXT("BLOCKS"), TEXT("Fewer"), TEXT("More"), TEXT("How many blocks this song gets"), 21, FMath::RoundToInt32(Tune.Amount * 20) - 10, FString::Printf(TEXT("%d%%"), FMath::RoundToInt32(Tune.Amount * 100)) },
+		{ TEXT("Offbeats"), TEXT("OFFBEATS"), TEXT("Auto"), TEXT("Swung"), TEXT("Where blocks between beats fall. 50% is halfway"), 22, Tune.Offbeats > 0 ? FMath::RoundToInt32(Tune.Offbeats * 100) - 49 : 0, Tune.Offbeats > 0 ? FString::Printf(TEXT("%d%%"), FMath::RoundToInt32(Tune.Offbeats * 100)) : FString(TEXT("Auto")) },
+		{ TEXT("Count"), TEXT("COUNT"), TEXT("Every beat"), TEXT("Half"), TEXT("Half suits songs that feel slower than their beat"), 2, Tune.bHalf, Tune.bHalf ? TEXT("Half") : TEXT("Every") },
+		{ TEXT("Follow"), TEXT("FOLLOW"), TEXT("Sounds"), TEXT("Beat"), TEXT("Match the sounds, or keep a steady beat"), 2, Tune.bSteady, Tune.bSteady ? TEXT("Beat") : TEXT("Sounds") },
+		{ TEXT("Ticks"), TEXT("TICKS"), TEXT("Off"), TEXT("Blocks"), TEXT("Hear the beat, or every block, while you tune"), 3, TuneTicks, Ticks[TuneTicks] },
+	};
+}
+
+void AJiggaPawn::Turn(int32 Knob, int32 Step)
+{
+	if (Knob == 0) Tune.Shift = (Step - 40) * .005;
+	else if (Knob == 1) Tune.Amount = (Step + 10) * .05;
+	else if (Knob == 2) Tune.Offbeats = Step ? (Step + 49) * .01 : 0;
+	else if (Knob == 3) Tune.bHalf = Step != 0;
+	else if (Knob == 4) Tune.bSteady = Step != 0;
+	else TuneTicks = Step;
+	bTuneDirty = true;
+	bTuneChanged |= Knob != 5;
+}
+
+/** Hold the trigger on a knob and slide. The song and its blocks carry on. */
+void AJiggaPawn::SlideKnobs()
+{
+	Rechart();
+	if (!bTuning) return;
+	if (Grabbed < 0 && bTrigger)
+		for (const FJiggaCanvas::FButton& Button : TArray<FJiggaCanvas::FButton>(Console.Buttons))
+		{
+			if (!Button.Area.IsInside(ConsoleTips[Pointing])) continue;
+			const TArray<FKnob> All = Knobs();
+			const int32 Knob = All.IndexOfByPredicate([&](const FKnob& K) { return Button.Label == K.Name; });
+			if (Knob == INDEX_NONE) { Button.Action(); Audio->Cue(TEXT("Select"), .4f); }
+			else
+			{
+				Grabbed = Knob;
+				GrabHand = Pointing;
+				GrabStep = All[Knob].At;
+				GrabX = ConsoleTips[Pointing].X;
+			}
+			Rumble(Pointing, .4f, .04f);
+			break;
+		}
+	if (Grabbed < 0) return;
+	if (!bHeld[GrabHand])
+	{
+		Grabbed = -1;
+		SaveTune();
+		return;
+	}
+	const double X = ConsoleTips[GrabHand].X;
+	if (X == -1) return; // Not pointing anywhere useful for now
+	const FKnob Knob = Knobs()[Grabbed];
+	// Fine knobs move slowly enough to land on one step.
+	const int32 Step = FMath::Clamp(GrabStep + FMath::RoundToInt32((X - GrabX) / FMath::Clamp(340. / (Knob.Steps - 1), 8., 100.)), 0, Knob.Steps - 1);
+	if (Step == Knob.At) return;
+	Turn(Grabbed, Step);
+	Rumble(GrabHand, .25f, .015f);
+}
+
+void AJiggaPawn::DrawConsole(double Time)
+{
+	// Half the frame rate is smooth enough here, and easier on the headset.
+	const double Clock = FPlatformTime::Seconds();
+	if (Clock - ConsoleAt < .024) return;
+	ConsoleAt = Clock;
+	auto& C = Console;
+	C.Items.Reset();
+	C.Buttons.Reset();
+	C.Strokes.Reset();
+	const FLinearColor Glass(FColor(9, 7, 31, 238)), Dim(FColor(84, 79, 128)), Orange(FColor(255, 150, 92)), Pink(FColor(255, 66, 176));
+	const double Now = Time / Slowness();
+	C.Box(0, 0, 1280, 560, Violet, 46);
+	C.Box(3, 3, 1274, 554, Glass, 43);
+
+	// Time runs right to left, through the white line.
+	constexpr double Left = 30, Right = 1250, Line = 400, Scale = 270;
+	auto At = [&](double T) { return Line + (T - Now) * Scale; };
+	const double From = Now - (Line - Left) / Scale, To = Now + (Right - Line) / Scale;
+	const auto& Beats = Track->Beat.Beats;
+	for (auto B = std::lower_bound(Beats.begin(), Beats.end(), From); B != Beats.end() && *B < To; ++B) C.Box(At(*B) - 1.5, 20, 3, 164, Dim, 1);
+	{
+		TArray<FVector2f> Shape;
+		for (int32 I = FMath::Max(0, int32(From * 100)); I < To * 100 && I < int32(TuneSound.size()); I++) Shape.Add(FVector2f(At(I * .01), 184 - 68 * TuneSound[I]));
+		if (Shape.Num() > 1) C.Strokes.Add({ MoveTemp(Shape), Cyan, 3 });
+	}
+	for (size_t I = 0; I < TuneNotes.size(); I++)
+	{
+		const jigga::Note& N = TuneNotes[I];
+		const double T = N.Time / Slowness();
+		if (T < From + .08 || T > To - .08) continue;
+		const bool bHeard = I < TuneClear.size() && TuneClear[I] >= 1.2;
+		const double Pop = T <= Now ? FMath::Max(0., 1 - (Now - T) * 5) : 0, Size = 32 + 12 * Pop, X = At(T), Y = N.Side ? 92 : 46;
+		C.Box(X - Size / 2, Y - Size / 2, Size, Size, Pop > 0 ? Snow : N.Side ? Cyan : Orange, 8);
+		if (!bHeard) C.Box(X - Size / 2 + 4, Y - Size / 2 + 4, Size - 8, Size - 8, Glass, 5);
+	}
+	for (auto Cut = Game->Cuts.rbegin(); Cut != Game->Cuts.rend() && Cut->Time / Slowness() > From; ++Cut)
+		C.Box(At(Cut->Time / Slowness()) - 2.5, Cut->Side ? 69 : 23, 5, 46, Pink, 2);
+	C.Box(Line - 2, 16, 4, 172, Snow, 2);
+
+	const int32 Off = FMath::RoundToInt32(Game->AverageDelta() / Slowness() * 1000);
+	FString Detail = Game->Cuts.size() >= 12 ? FString::Printf(TEXT("You cut %d ms %s.  Hold the trigger and slide"), FMath::Abs(Off), Off < 0 ? TEXT("early") : TEXT("late")) : FString(TEXT("Hold the trigger on a knob and slide"));
+	auto Over = [&](double X, double Y, double W, double H)
+	{
+		const FBox2D Area(FVector2D(X, Y), FVector2D(X + W, Y + H));
+		return Area.IsInside(ConsoleTips[0]) || Area.IsInside(ConsoleTips[1]);
+	};
+	const TArray<FKnob> All = Knobs();
+	for (int32 I = 0; I < All.Num(); I++)
+	{
+		const FKnob& Knob = All[I];
+		const double X = 24 + I % 3 * 414, Y = 202 + I / 3 * 134, W = 404, H = 126;
+		const bool bHeldNow = Grabbed == I, bHot = bHeldNow || (Grabbed < 0 && Over(X, Y, W, H));
+		C.Box(X, Y, W, H, bHeldNow ? Snow : bHot ? Cyan : Violet.CopyWithNewOpacity(.55f), 30);
+		C.Box(X + 3, Y + 3, W - 6, H - 6, Ink, 27);
+		C.Text(Knob.Label, X + 28, Y + 30, 25, Lilac, 180, 0);
+		C.Text(Knob.Value, X + W - 28, Y + 30, 34, Snow, 170, 2);
+		const double From0 = X + 32, Long = W - 64, Part = double(Knob.At) / (Knob.Steps - 1), Spot = From0 + Long * Part;
+		C.Box(From0, Y + 66, Long, 8, Dim, 4);
+		// Timing fills out from the middle. The rest fill from the left.
+		const double Zero = I == 0 ? From0 + Long / 2 : From0;
+		C.Box(FMath::Min(Zero, Spot), Y + 66, FMath::Abs(Spot - Zero), 8, Cyan, 4);
+		const double Size = bHot ? 38 : 30;
+		C.Box(Spot - Size / 2, Y + 70 - Size / 2, Size, Size, bHeldNow ? Pink : Snow, Size / 2);
+		C.Text(Knob.Low, X + 28, Y + 104, 20, Lilac, 160, 0);
+		C.Text(Knob.High, X + W - 28, Y + 104, 20, Lilac, 160, 2);
+		if (bHot) Detail = Knob.Detail;
+		C.Target(Knob.Name, X + W / 2, Y + H / 2, W, H, [] {});
+	}
+	auto Pill = [&](double X, double W, const TCHAR* Name, const TCHAR* Label, const TCHAR* Help, TFunction<void()> Run)
+	{
+		const bool bHot = Over(X, 482, W, 62);
+		C.Box(X, 482, W, 62, bHot ? Snow : Cyan, 31);
+		C.Box(X + 3, 485, W - 6, 56, bHot ? Violet : Ink, 28);
+		C.Text(Label, X + W / 2, 513, 24, Snow, W - 24);
+		C.Target(Name, X + W / 2, 513, W, 62, MoveTemp(Run));
+		if (bHot && Grabbed < 0) Detail = Help;
+	};
+	Pill(24, 170, TEXT("Reset"), TEXT("RESET"), TEXT("Back to what the game worked out"), [this]
+	{
+		Tune = {};
+		bTuneDirty = bTuneChanged = true;
+		SaveTune();
+	});
+	if (Game->Cuts.size() >= 12 && FMath::Abs(Off) >= 5)
+		Pill(976, 280, TEXT("Match my cuts"), TEXT("MATCH MY CUTS"), TEXT("Move blocks to where you have been cutting"), [this, Off]
+		{
+			Tune.Shift = FMath::Clamp(FMath::RoundToInt32((Tune.Shift * 1000 + Off) / 5), -40, 40) * .005;
+			// Those were cut to the old timing, so start counting again.
+			Game->Cuts.clear();
+			bTuneDirty = bTuneChanged = true;
+			SaveTune();
+		});
+	else C.Text(TEXT("B / Y   Close"), 1116, 513, 24, Lilac);
+	C.Text(Detail, 584, 513, 25, Snow, 750);
+	ConsolePanel->Show(C);
 }
 
 void AJiggaPawn::DrawSearch()

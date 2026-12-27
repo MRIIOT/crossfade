@@ -62,6 +62,17 @@ struct Modifiers
 };
 Modifiers UsualFor(Difficulty Level);
 
+// How one song is adjusted by ear. The player sets these while it plays.
+struct Tuning
+{
+	double Shift = 0;     // Seconds that everything comes later
+	double Amount = 1;    // How many blocks, against the usual
+	double Offbeats = 0;  // Where they fall within a beat, or 0 to follow the song
+	bool bHalf = false;   // Count every second beat
+	bool bSteady = false; // Keep to the beat, even without a sound there
+	bool operator==(const Tuning&) const = default;
+};
+
 struct Options
 {
 	double Duration = 60;
@@ -72,6 +83,7 @@ struct Options
 	std::optional<Modifiers> Chosen; // Otherwise the usual ones
 	double Slow = 1;    // How many times longer everything takes
 	double StartAt = 0; // In slowed time. Leave out what comes before
+	Tuning Tune;
 	std::vector<double> Swears; // When words that will be hidden begin
 	Modifiers Mods() const { return Chosen ? *Chosen : UsualFor(Level); }
 };
@@ -99,6 +111,8 @@ struct Drop { double From, Time, To; };
 struct Chart { std::vector<Note> Notes; std::vector<Wall> Walls; std::vector<Bomb> Bombs; std::vector<Drop> Drops; };
 
 Chart MakeLevel(const Options& Setup);
+// How far the music at each time stands out from what is around it. A usual moment is 1.
+std::vector<double> Clearness(const Sounds& Heard, const std::vector<double>& Times);
 std::vector<Note> MakeChart(const Options& Setup);
 // Where a trail crosses the cutting distance.
 Vec Follow(const Note& N, double Time);
@@ -124,6 +138,13 @@ class Game
 public:
 	explicit Game(const Options& Setup);
 	std::vector<Event> Update(double Time, const std::vector<Blade>& Blades, const Vec* Head = nullptr);
+	// Use other blocks from here on, keeping the score and what is about to arrive.
+	void Retune(Chart Made, double From);
+	struct Slash { double Time; Hand Side; double Delta; };
+	std::vector<Slash> Cuts;
+	// How late the last couple of dozen cuts were, in seconds. Early is negative.
+	double AverageDelta() const;
+	bool bForgiving = false; // Misses cost nothing while the player is adjusting the song
 	void ClearBlades() { for (int H = 0; H < 2; H++) { bHasPrevious[H] = false; Swings[H].clear(); } }
 	int AverageCut() const { return Hits ? int(double(Quality) / Hits + 0.5) : 0; }
 	int Accuracy() const { return Hits + Misses ? int(100.0 * Hits / (Hits + Misses) + 0.5) : 0; }

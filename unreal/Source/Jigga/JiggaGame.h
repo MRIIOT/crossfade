@@ -91,6 +91,34 @@ private:
 	/** A round control. Returns whether it is being pointed at. */
 	bool Dial(double X, double Y, const TCHAR* Name, const TCHAR* Label, const TCHAR* Icon, double IconSize, bool bOn, const TCHAR* Value, bool bUsable, TFunction<void()> Run);
 	void DrawTapping();
+	/** Knobs to adjust the blocks of a song while it plays. */
+	struct FKnob { const TCHAR* Name; const TCHAR* Label; const TCHAR* Low; const TCHAR* High; const TCHAR* Detail; int32 Steps; int32 At; FString Value; };
+	TArray<FKnob> Knobs() const;
+	void Turn(int32 Knob, int32 Step);
+	void OpenConsole();
+	void CloseConsole();
+	void PointAtConsole();
+	void SlideKnobs();
+	void DrawConsole(double Time);
+	void LoadTune();
+	void SaveTune();
+	/** Work out the blocks again on another thread, then swap them in. */
+	void Rechart();
+	struct FRetuned { jigga::Chart Chart; std::vector<double> Clear; double Slow = 1; int32 Play = 0; };
+	TFuture<FRetuned> TunePending;
+	bool bTuning = false, bTuneDirty = false, bTuneChanged = false;
+	int32 Grabbed = -1, GrabHand = 0, GrabStep = 0, PlayCount = 0;
+	double GrabX = 0, ConsoleAt = 0;
+	FVector2D ConsoleTips[2] = { FVector2D(-1), FVector2D(-1) };
+	FJiggaCanvas Console;
+	TSharedPtr<SJiggaPanel> ConsolePanel;
+	UPROPERTY() TObjectPtr<UWidgetComponent> ConsoleCard;
+	jigga::Options LevelSetup() const;
+	jigga::Tuning Tune;
+	std::vector<jigga::Note> TuneNotes; // In the song's own time, however slowly it plays
+	std::vector<double> TuneClear;
+	std::vector<float> TuneSound;
+	int32 TuneTicks = 0;
 	void DrawLyrics(double Time);
 	void DrawLearning();
 	/** Preview the selected song, quiet where its known swear words are. */

@@ -20,12 +20,27 @@ A fixed list of two-bar patterns and positions repeated in the same order in eve
 2. Estimates the first beat of the bar from the kicks and snares, and splits the song into two-bar rows from there.
 3. Groups rows that sound alike at a similar level. They share one rhythm, with the sabers swapped on each repeat.
 4. Puts blocks on the strongest steps in each row. Busy rows get more, quiet rows fewer. Silence gets none.
-5. Puts kicks low, snares high and other sounds in between. The biggest accents use both sabers where there is room.
-6. Gives each block a cut. A saber swings back the way it came, so down follows up. Kicks go straight, snares lean inward and other sounds vary with their place in the bar. In quick runs the angle turns at most 45 degrees at a time. After a rest, a kick starts downward and a snare upward.
+5. Uses a step between beats only if the song has a sound there. A block moves up to 25 ms to sit on its sound, and an offbeat may move to about two thirds of the beat when that is where the sound is.
+6. Puts kicks low, snares high and other sounds in between. The biggest accents use both sabers where there is room.
+7. Gives each block a cut. A saber swings back the way it came, so down follows up. Kicks go straight, snares lean inward and other sounds vary with their place in the bar. In quick runs the angle turns at most 45 degrees at a time. After a rest, a kick starts downward and a snare upward.
 
 Limits on spacing, on cuts by one saber and on the balance between sabers keep it playable. Pulse training, and audio without a pulse, still use the fixed patterns.
 
+## Blocks without a sound
+
+Blocks used to fill straight half beats whether or not anything was played there. US VS THEM has almost nothing on its half beats, so many of its blocks felt off although the tempo was right. These are the shares of blocks that don't clearly stand out from the music around them, on Hard with arrows, swing scoring, fast notes, energy and trails off:
+
+| | Before | Now | Blocks before | Now |
+|---|---|---|---|---|
+| US VS THEM | 37% | 8% | 797 | 533 |
+| INTROVERSION 2.0 | 14% | 5% | 302 | 256 |
+| Whatever Floats Your Boat | 13% | 9% | 676 | 601 |
+
+Songs with little percussion, such as "can't breathe" (42%), still have blocks on beats without a clear sound.
+
 ## Measurements
+
+These were taken before that change.
 
 Six songs from `og_sounds`, two sabers:
 

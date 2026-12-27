@@ -62,6 +62,8 @@ public:
 	static bool Save(const FString& Path, const std::vector<int16>& Stereo, const std::atomic<bool>& bStop);
 	void Stop();
 	/** Tick along at these song times, exactly in time with the sound. */
+	/** How often the output has skipped since the song began. */
+	std::atomic<int32> Skips{ 0 };
 	void SetClicks(std::vector<double> Times);
 	/** The song position heard at a CLOCK_MONOTONIC time in seconds. */
 	double SongTimeAt(double HostTime);
