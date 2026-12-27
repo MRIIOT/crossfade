@@ -620,15 +620,24 @@ std::vector<double> PlayableBeats(const Options& Setup)
 	return Grid;
 }
 
+Modifiers UsualFor(Difficulty Level)
+{
+	Modifiers M;
+	M.bStrict = M.bQuick = Level != Difficulty::Easy;
+	M.Pace = (int)Level;
+	return M;
+}
+
 std::vector<Note> MakeChart(const Options& Setup)
 {
 	const Doubles Grid = PlayableBeats(Setup);
 	std::vector<Note> Notes;
 	int Steps[2] = {};
-	const double Speed = Setup.Level == Difficulty::Easy ? 4 : Setup.Level == Difficulty::Normal ? 5 : 6.5;
+	const Modifiers Mods = Setup.Mods();
+	const double Speed = Mods.Pace == 0 ? 4 : Mods.Pace == 1 ? 5 : 6.5;
 	auto Place = [&](double Time, Hand Side, int Lane, double Width, double Y, int Cut)
 	{
-		Notes.push_back({ (int)Notes.size(), Time, Side, { Lane * Width * (Setup.Sabers == 1 ? 0.5 : 1), Y, HitZ - Speed * Lead }, Cut, Speed });
+		Notes.push_back({ (int)Notes.size(), Time, Side, { Lane * Width * (Setup.Sabers == 1 ? 0.5 : 1), Y, HitZ - Speed * Lead }, Mods.bArrows ? Cut : AnyWay, Speed });
 	};
 	if (!Setup.Beat.Heard.Flux.empty())
 	{
@@ -636,7 +645,7 @@ std::vector<Note> MakeChart(const Options& Setup)
 		return Notes;
 	}
 	// Fixed phrases, for Pulse training and music without a pulse.
-	bool bUp[2] = {};
+	bool bUp[2] = {}, bLastRight = false;
 	auto Add = [&](double Time, Hand Side, int Lane, bool bAny)
 	{
 		const double* Path = Paths[Steps[Side]++ % 8];
@@ -653,7 +662,9 @@ std::vector<Note> MakeChart(const Options& Setup)
 		const double Time = Tick % 2 ? From + (Grid[5 + Tick / 2] - From) * Setup.Beat.Swing : From;
 		if (Time > Setup.Duration - 0.25) break;
 		if (Time < 0) continue;
+		if (Mark != 'B') bLastRight = Mark == 'R';
 		if (Setup.Sabers == 1) Add(Time, Setup.Solo, Mark == 'B' ? 0 : Mark == 'L' ? -1 : 1, Mark == 'B');
+		else if (Mark == 'B' && !Mods.bDoubles) Add(Time, bLastRight ? Left : Right, bLastRight ? -1 : 1, true);
 		else
 		{
 			if (Mark != 'R') Add(Time, Left, -1, Mark == 'B');
@@ -667,9 +678,10 @@ Blade PlayWell(const std::vector<Note>& Notes, Hand Side, double Time)
 {
 	constexpr double Half = 0.1, Turn = 1.2;
 	struct Pose { Vec Base, Along; };
-	auto Swing = [&](const Note& N, double U)
+	int Count = 0;
+	auto Swing = [&](const Note& N, int Turnabout, double U)
 	{
-		const Vec Base{ N.Position.X * 0.6, N.Position.Y * 0.6 - 0.1, -0.12 }, Way = N.Cut == AnyWay ? Direction(6) : Direction(N.Cut);
+		const Vec Base{ N.Position.X * 0.6, N.Position.Y * 0.6 - 0.1, -0.12 }, Way = Direction(N.Cut != AnyWay ? N.Cut : Turnabout % 2 ? 2 : 6);
 		const Vec Ahead = Unit({ N.Position.X - Base.X, N.Position.Y - Base.Y, HitZ - Base.Z });
 		const double A = std::clamp(U, -1.0, 1.0) * Turn, C = std::cos(A), S = std::sin(A);
 		return Pose{ Base, Unit({ Ahead.X * C + Way.X * S, Ahead.Y * C + Way.Y * S, Ahead.Z * C }) };
@@ -679,14 +691,14 @@ Blade PlayWell(const std::vector<Note>& Notes, Hand Side, double Time)
 	for (const Note& N : Notes)
 	{
 		if (N.Side != Side) continue;
-		if (N.Time + Half < Time) Before = &N;
+		if (N.Time + Half < Time) { Before = &N; Count++; }
 		else { After = &N; break; }
 	}
 	Pose P{ { Side ? 0.2 : -0.2, -0.3, -0.12 }, { 0, 0, -1 } };
-	if (After) P = Swing(*After, (Time - After->Time) / Half);
+	if (After) P = Swing(*After, Count, (Time - After->Time) / Half);
 	if (Before)
 	{
-		const Pose From = Swing(*Before, 1);
+		const Pose From = Swing(*Before, Count - 1, 1);
 		const double End = Before->Time + Half, U = After ? std::clamp((Time - End) / std::max(1e-6, After->Time - Half - End), 0.0, 1.0) : 0;
 		P = U < 1 ? Pose{ Mix(From.Base, P.Base, U), Unit(Mix(From.Along, P.Along, U)) } : P;
 	}
@@ -694,7 +706,7 @@ Blade PlayWell(const std::vector<Note>& Notes, Hand Side, double Time)
 }
 
 Game::Game(const Options& Setup)
-	: Notes(MakeChart(Setup)), Duration(Setup.Duration), bStrict(Setup.Level != Difficulty::Easy)
+	: Notes(MakeChart(Setup)), Duration(Setup.Duration), Mods(Setup.Mods())
 {
 }
 
@@ -737,16 +749,16 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades)
 				// A strict block lets a wrong swing pass, so that brushing it on the
 				// way back doesn't spoil the real cut.
 				N.bWrongWay |= Found.bWrongWay;
-				if (!Found.bWrongWay || !bStrict) { Cutter = &B; Cut = Found; }
+				if (!Found.bWrongWay || !Mods.bStrict) { Cutter = &B; Cut = Found; }
 			}
 		if (Cutter)
 		{
 			const double Early = std::clamp((Window - std::abs(Cut.Delta)) / (Window - 0.03), 0.0, 1.0);
 			const double Swept = std::min(1.0, SwingBefore(*Cutter) / FullSwing), Central = std::clamp(1.25 * (1 - Cut.Aside / Reach), 0.0, 1.0);
-			int Value = int(40 * Early + 40 * Swept + 20 * Central + 0.5);
-			if (Cut.bWrongWay) Value /= 2;
 			// A fine swing can't make up for being off the beat.
 			const double Error = std::abs(Cut.Delta);
+			int Value = Mods.bSwings ? int(40 * Early + 40 * Swept + 20 * Central + 0.5) : Error <= 0.06 ? 100 : Error <= 0.11 ? 75 : 50;
+			if (Cut.bWrongWay) Value /= 2;
 			const bool bPerfect = !Cut.bWrongWay && Value >= 85 && Error <= 0.06, bGreat = !Cut.bWrongWay && !bPerfect && Value >= 65 && Error <= 0.11;
 			Hits++;
 			Quality += Value;

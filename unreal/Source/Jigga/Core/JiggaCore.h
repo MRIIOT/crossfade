@@ -3,6 +3,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -34,6 +35,18 @@ Tempo AnalyzeTempo(const std::vector<const float*>& Channels, size_t Count, doub
 enum class Difficulty { Easy, Normal, Hard };
 enum Hand { Left = 0, Right = 1 };
 
+// What the player can switch, whatever the difficulty.
+struct Modifiers
+{
+	bool bArrows = true;    // Blocks show which way to cut
+	bool bStrict = true;    // A cut against the arrow doesn't count
+	bool bSwings = true;    // Points for the swing and the centre, not only timing
+	bool bQuick = true;     // Sixteenth notes
+	bool bDoubles = true;   // Both sabers at once
+	int Pace = 1;           // Block speed: 0 slow, 1 medium, 2 fast
+};
+Modifiers UsualFor(Difficulty Level);
+
 struct Options
 {
 	double Duration = 60;
@@ -41,6 +54,8 @@ struct Options
 	int Sabers = 2;
 	Hand Solo = Right;
 	Difficulty Level = Difficulty::Normal;
+	std::optional<Modifiers> Chosen; // Otherwise the usual ones
+	Modifiers Mods() const { return Chosen ? *Chosen : UsualFor(Level); }
 };
 
 // Metres relative to the player's eyes: x right, y up, z towards the player.
@@ -85,7 +100,7 @@ private:
 	double SwingBefore(const Blade& Now) const;
 
 	double Duration;
-	bool bStrict;
+	Modifiers Mods;
 	long long Quality = 0;
 	std::vector<Moment> Swings[2];
 	size_t Next = 0;

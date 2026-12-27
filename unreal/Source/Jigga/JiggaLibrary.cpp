@@ -449,6 +449,76 @@ void AJiggaPawn::DrawLibrary()
 	}
 }
 
+/** Shown after Play, while the song loads behind it. */
+void AJiggaPawn::DrawModifiers()
+{
+	auto& C = Menu;
+	const TCHAR* Difficulties[] = { TEXT("Easy"), TEXT("Normal"), TEXT("Hard") };
+	const jigga::Modifiers Now = Mods();
+	Record(222, 326, 292, Selected, true, false);
+	C.Box(46, 480, 352, 112, Ink, 46);
+	C.Marquee(FJiggaAudio::TitleOf(Selected), 222, 515, 31, Snow, 316);
+	C.Text(FString(Difficulties[Level]) + (Changes[Level] ? TEXT("  /  Modified") : TEXT("")), 222, 558, 25, Changes[Level] ? Cyan : Lilac, 316);
+
+	struct FTile { const TCHAR* Name; const TCHAR* Detail; bool bOn; bool bUsable; };
+	const FTile Tiles[] = {
+		{ TEXT("Arrows"), TEXT("Cut the way each block points"), Now.bArrows, true },
+		{ TEXT("Strict arrows"), Now.bArrows ? TEXT("Wrong-way cuts don't count") : TEXT("Needs arrows"), Now.bArrows && Now.bStrict, Now.bArrows },
+		{ TEXT("Swing scoring"), TEXT("Big, centered cuts earn more"), Now.bSwings, true },
+		{ TEXT("Fast notes"), TEXT("Adds quick runs of blocks"), Now.bQuick, true },
+		{ TEXT("Doubles"), TEXT("Both sabers on big accents"), Now.bDoubles, true },
+		{ TEXT("Block speed"), TEXT("How fast blocks fly at you"), true, true } };
+	const TCHAR* Paces[] = { TEXT("SLOW"), TEXT("MEDIUM"), TEXT("FAST") };
+	for (int32 I = 0; I < 6; I++)
+	{
+		const FTile& Tile = Tiles[I];
+		const double X = 434 + I % 2 * 407, Y = 182 + I / 2 * 138, Width = 393, Height = 126;
+		const bool bHover = Tile.bUsable && C.Hover(X, Y, Width, Height);
+		C.Box(X, Y, Width, Height, bHover ? Snow : Tile.bOn ? Cyan : Violet, 30);
+		C.Box(X + 3, Y + 3, Width - 6, Height - 6, Ink, 27);
+		C.Text(Tile.Name, X + 24, Y + 42, 32, Tile.bUsable ? Snow : Lilac, 228, 0);
+		C.Text(Tile.Detail, X + 24, Y + 88, 22, Lilac, 345, 0);
+		C.Box(X + 260, Y + 18, 112, 46, Tile.bOn ? Cyan : Violet, 23);
+		C.Text(I == 5 ? Paces[Now.Pace] : Tile.bOn ? TEXT("ON") : TEXT("OFF"), X + 316, Y + 41, 24, Tile.bOn ? Ink : Snow, 96);
+		if (!Tile.bUsable) continue;
+		C.Target(Tile.Name, X + Width / 2, Y + Height / 2, Width, Height, [this, I]
+		{
+			int32& Each = Changes[Level];
+			Each = I < 5 ? Each ^ 1 << I : Each % 32 + ((Each >> 5) + 1) % 3 * 32;
+			SavePrefs();
+		});
+	}
+
+	C.Button(46, 646, 164, 84, TEXT("Back"), 30, false, [this]
+	{
+		Track.reset();
+		Mode = EMode::Menu;
+		Select(Selected);
+	});
+	C.Button(228, 646, 170, 84, TEXT("Reset"), 30, false, [this] { Changes[Level] = 0; SavePrefs(); });
+
+	C.Box(434, 646, 440, 84, Ink, 42);
+	const auto Stage = LoadStage.load();
+	if (Track) C.Text(TEXT("Ready when you are"), 654, 688, 32, Cyan, 390);
+	else
+	{
+		// The spinner animates independently. Only worker milestones change the label.
+		const int32 Phase = int32(FMath::Fmod(FPlatformTime::Seconds(), 1.0) * 24);
+		for (int32 J = 0; J < 20; J++)
+		{
+			const double Angle = (Phase - J) * UE_DOUBLE_PI / 12;
+			C.Box(477 + 22 * FMath::Cos(Angle), 684 + 22 * FMath::Sin(Angle), 8, 8, FLinearColor(0.04f, 0.94f, 1.f, FMath::Square(1.f - J / 21.f)), 4);
+		}
+		C.Text(bStartWhenReady ? TEXT("Starting when ready...") : Pending.IsValid() && PendingFile != Selected ? TEXT("Waiting...")
+			: Stage == FJiggaAudio::EStage::Decode ? TEXT("Decoding audio...") : Stage == FJiggaAudio::EStage::Analyze ? TEXT("Analyzing rhythm...") : TEXT("Preparing playback..."),
+			526, 688, 30, Snow, 330, 0);
+	}
+	const double D = C.Hover(910, 605, 304, 166) ? 244 : 225;
+	C.Image(Orbit[TEXT("Play")], 1062, 688, D * 1.19, D);
+	C.Text(TEXT("PLAY"), 1039, 688, 39, Snow);
+	C.Target(TEXT("PLAY"), 1062, 688, 304, 166, [this] { if (Track) Start(); else bStartWhenReady = true; });
+}
+
 void AJiggaPawn::DrawSettings()
 {
 	auto& C = Menu;

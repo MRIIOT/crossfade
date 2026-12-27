@@ -70,6 +70,9 @@ private:
 	void ScrollLibrary(float Dt);
 	void RememberPlayed();
 	void DrawSettings();
+	void DrawModifiers();
+	void Load();
+	jigga::Modifiers Mods() const;
 	void DrawPause();
 	void Record(double X, double Y, double Size, const FString& File, bool bActive, bool bHover);
 	void OrbitButton(double X, double Y, double Size, const FString& Label, const FString& Symbol, TFunction<void()> Action);
@@ -141,6 +144,9 @@ private:
 	int32 ScrollDirection = 0;
 	bool bScrubbing = false;
 	bool bNewBest = false, bCentered = false, bReduced = false;
+	int32 Changes[3] = {}; // For each difficulty: modifiers switched from their usual state, one bit each, then steps of pace
+	FString PendingFile;
+	bool bStartWhenReady = false;
 	int32 Level = 0, Setup = 2; // Setup: 0 left hand, 1 right hand, 2 both
 	float DelayMs = 0;
 	int32 Pointing = 1;

@@ -62,10 +62,10 @@ void CheckPlayable(const std::string& Name, const Options& O)
 		{
 			// A saber may repeat its direction to join a pair, given time.
 			const bool bRewound = N.Time - Before->Time >= 0.5 && Times[N.Time] == 2;
-			Jerks += !bRewound && Turn(N.Cut, (Before->Cut + 4) % 8) > (N.Time - Before->Time < 0.6 ? 1 : 3);
+			Jerks += N.Cut != AnyWay && !bRewound && Turn(N.Cut, (Before->Cut + 4) % 8) > (N.Time - Before->Time < 0.6 ? 1 : 3);
 		}
 		const Note* Other = Swung[1 - N.Side];
-		if (Other && Other->Time == N.Time) Opposed += N.Cut != (12 - Other->Cut) % 8 && Turn(N.Cut, Other->Cut) > 2;
+		if (N.Cut != AnyWay && Other && Other->Time == N.Time) Opposed += N.Cut != (12 - Other->Cut) % 8 && Turn(N.Cut, Other->Cut) > 2;
 		Before = &N;
 	}
 	Check(!Jerks && !Opposed, Where + std::to_string(Jerks) + " cuts don't flow, " + std::to_string(Opposed) + " pairs pull apart");
@@ -73,6 +73,7 @@ void CheckPlayable(const std::string& Name, const Options& O)
 	// opposite should not.
 	for (bool bBackwards : { false, true })
 	{
+		if (bBackwards && !O.Mods().bArrows) break;
 		Game G(O);
 		std::vector<Note> Path = G.Notes;
 		if (bBackwards) for (Note& N : Path) N.Cut = (N.Cut + 4) % 8;
@@ -219,6 +220,43 @@ void Test()
 	}
 	Check(Rhythms["house 124"] != Rhythms["trap 140, half time"] && Rhythms["rock 118"] != Rhythms["funk 108"], "different songs share a rhythm");
 
+	// Every choice of modifiers does what it says and stays playable.
+	const std::vector<float> Funk = Render(Invented[8], 30);
+	Tempo Heard = AnalyzeTempo({ Funk.data() }, Funk.size(), Rate), Pulse;
+	for (int I = 0; I < 60; I++) Pulse.Beats.push_back(I / 2.0);
+	for (int Mask = 0; Mask < 96; Mask++)
+		for (int L = 0; L < 3; L++)
+			for (int Sabers : { 2, 1 })
+				for (const Tempo& Each : { Heard, Pulse })
+				{
+					Options O;
+					O.Duration = 30;
+					O.Beat = Each;
+					O.Level = Difficulty(L);
+					O.Sabers = Sabers;
+					const Modifiers M{ (Mask & 1) != 0, (Mask & 2) != 0, (Mask & 4) != 0, (Mask & 8) != 0, (Mask & 16) != 0, Mask / 32 };
+					O.Chosen = M;
+					const std::string Name = "modifiers " + std::to_string(Mask);
+					if (!Each.Heard.Flux.empty()) CheckPlayable(Name, O);
+					const Doubles Grid = PlayableBeats(O);
+					int Pairs = 0, Pointed = 0, Fine = 0;
+					double Last = -1;
+					for (const Note& N : MakeChart(O))
+					{
+						Pairs += N.Time == Last;
+						Last = N.Time;
+						Pointed += N.Cut != AnyWay;
+						Check(N.Speed == (M.Pace == 0 ? 4 : M.Pace == 1 ? 5 : 6.5), Name + ": wrong speed");
+						bool bEighth = std::abs(N.Time - Grid.back()) < 0.001;
+						for (size_t I = 0; I + 1 < Grid.size(); I++) bEighth |= std::abs(N.Time - Grid[I]) < 0.001 || std::abs(N.Time - Grid[I] - (Grid[I + 1] - Grid[I]) * O.Beat.Swing) < 0.001;
+						Fine += !bEighth;
+					}
+					Check((Pointed > 0) == M.bArrows, Name + ": wrong arrows");
+					Check(M.bDoubles || !Pairs, Name + ": doubles remain");
+					Check(M.bQuick || !Fine, Name + ": sixteenths remain");
+					if (M.bQuick && L == 2 && !Each.Heard.Flux.empty()) Check(Fine > 0, Name + ": no sixteenths");
+				}
+
 	// Pulse training has beats but no recording to follow.
 	Options Training;
 	for (int I = 0; I < 120; I++) Training.Beat.Beats.push_back(I / 2.0);
@@ -244,6 +282,16 @@ void Test()
 		Swing(Hand(Side), 0.05);
 		Check(G.Hits == 1, "the right saber missed a block");
 		Check(G.AverageCut() < 65, "a flick scored like a full swing");
+		Options Simple = Training;
+		Simple.Chosen = UsualFor(Simple.Level);
+		Simple.Chosen->bSwings = false;
+		Game Timed(Simple);
+		for (double U : { -0.01, 0.01 })
+		{
+			const Vec Way = Direction(N.Cut);
+			Timed.Update(N.Time + U, { { N.Side, { N.Position.X + Way.X * U * 25, N.Position.Y + Way.Y * U * 25, -0.3 }, { N.Position.X + Way.X * U * 25, N.Position.Y + Way.Y * U * 25, -1.3 } } });
+		}
+		Check(Timed.AverageCut() == 100, "timing alone should have earned full points");
 	}
 	// Against the arrow, a strict level lets the saber pass and Easy gives half.
 	for (Difficulty Level : { Difficulty::Easy, Difficulty::Normal, Difficulty::Hard })

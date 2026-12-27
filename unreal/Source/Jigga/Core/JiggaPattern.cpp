@@ -182,7 +182,10 @@ int FirstBeat(const Options& Setup, const std::vector<double>& Grid) { return Op
 std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& Grid)
 {
 	std::vector<Step> Out;
-	const Rules& R = RulesFor(Setup.Level);
+	Rules R = RulesFor(Setup.Level);
+	const Modifiers Mods = Setup.Mods();
+	R.Parts = Mods.bQuick ? 4 : 2;
+	if (!Mods.bDoubles) R.Pairs = 0;
 	const size_t Row = 8 * R.Parts; // Two bars
 	const Slots All = Listen(Setup, Grid, R.Parts);
 	if (All.empty()) return Out;
