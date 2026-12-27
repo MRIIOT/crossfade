@@ -10,6 +10,7 @@
 #include "HeadMountedDisplayFunctionLibrary.h"
 #include "IOpenXRHMD.h"
 #include "InputAction.h"
+#include "InputMappingContext.h"
 #include "IXRTrackingSystem.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
@@ -129,6 +130,22 @@ void AJiggaPawn::BeginPlay()
 		Actions[I] = LoadObject<UInputAction>(nullptr, *FString::Printf(TEXT("/Game/Jigga/%s.%s"), Names[I], Names[I]));
 		if (!Actions[I]) UE_LOG(LogJigga, Error, TEXT("Missing action %s. Run Scripts/make_content.py."), Names[I]);
 	}
+	// A button missing here would never reach the game.
+	const TCHAR* Keys[] = { TEXT("Left_Trigger"), TEXT("Right_Trigger"), TEXT("Left_X"), TEXT("Right_A"), TEXT("Left_Y"), TEXT("Right_B"), TEXT("Left_Menu") };
+	const int32 Owners[] = { LeftTrigger, RightTrigger, PauseButton, PauseButton, BackButton, BackButton, MenuButton };
+	const UInputMappingContext* Mapping = LoadObject<UInputMappingContext>(nullptr, TEXT("/Game/Jigga/IMC_Jigga.IMC_Jigga"));
+	int32 Bound = 0, Blank = 0;
+	for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Keys)); I++)
+	{
+		const FString Wanted = FString::Printf(TEXT("OculusTouch_%s_Click"), Keys[I]);
+		bool bFound = false;
+		if (Mapping)
+			for (const FEnhancedActionKeyMapping& Each : Mapping->GetMappings()) bFound |= Each.Key.ToString() == Wanted && Each.Action == Actions[Owners[I]];
+		if (bFound) Bound++;
+		else UE_LOG(LogJigga, Error, TEXT("Button %s isn't mapped. Run Scripts/make_content.py."), *Wanted);
+	}
+	if (Mapping) for (const FEnhancedActionKeyMapping& Each : Mapping->GetMappings()) Blank += !Each.Action;
+	UE_LOG(LogJigga, Display, TEXT("Buttons mapped: %d of %d, %d blank"), Bound, int32(UE_ARRAY_COUNT(Keys)), Blank);
 
 	Audio = MakeUnique<FJiggaAudio>();
 	LoadPrefs();
@@ -280,6 +297,7 @@ void AJiggaPawn::Start()
 	FeedbackUntil = 0;
 	Beat = 0;
 	Lost = 0;
+	PausedAt = 0;
 	SavePrefs();
 	bCentered = false;
 	Mode = EMode::Playing;
@@ -371,6 +389,8 @@ void AJiggaPawn::ReadInput(float Dt)
 			Pointing = H;
 		}
 	bPauseButton = bPressed[PauseButton] || bPressed[MenuButton];
+	// A and X also select, except where they pause and resume.
+	if (bPressed[PauseButton] && Mode != EMode::Playing && Mode != EMode::Paused) bTrigger = true;
 	bBackButton = bPressed[BackButton];
 }
 
@@ -443,11 +463,14 @@ void AJiggaPawn::Quit()
 /** Development only: press each control through the same path as the headset. */
 void AJiggaPawn::PressButtons(float Dt)
 {
-	struct FStep { EMode Wanted; EButton Button; const TCHAR* Label; };
+	struct FStep { EMode Wanted; EButton Button; const TCHAR* Label; float Wait = 1.2f; };
 	const FStep Steps[] = {
 		{ EMode::Menu, RightTrigger, TEXT("Hard") }, { EMode::Menu, LeftTrigger, TEXT("Normal") }, { EMode::Menu, RightTrigger, TEXT("PLAY") },
 		{ EMode::Playing, PauseButton, nullptr }, { EMode::Paused, PauseButton, nullptr }, { EMode::Playing, BackButton, nullptr },
 		{ EMode::Paused, LeftTrigger, TEXT("Resume") }, { EMode::Playing, MenuButton, nullptr }, { EMode::Paused, BackButton, nullptr },
+		// A second song, then a restart, after pausing partway through another.
+		{ EMode::Menu, RightTrigger, TEXT("*") }, { EMode::Menu, RightTrigger, TEXT("PLAY") }, { EMode::Playing, BackButton, nullptr, 6 },
+		{ EMode::Paused, RightTrigger, TEXT("Restart") }, { EMode::Playing, BackButton, nullptr, 6 }, { EMode::Paused, BackButton, nullptr },
 		{ EMode::Menu, RightTrigger, TEXT("Quit") } };
 	if (TestStep >= int32(UE_ARRAY_COUNT(Steps))) return;
 	const FStep& Step = Steps[TestStep];
@@ -455,11 +478,18 @@ void AJiggaPawn::PressButtons(float Dt)
 	TestAge += Dt;
 	if (Step.Label)
 		for (const FJiggaCanvas::FButton& Button : Menu.Buttons)
-			if (Button.Label == Step.Label) { Pointer = Button.Area.GetCenter(); Pointing = Step.Button; }
+			if (Step.Label[0] == '*' ? Button.Area.Min.X < 50 && Button.Area.Max.Y < 556 && Button.Label != FJiggaAudio::TitleOf(Selected) && Button.Label != Track->Title
+				: Button.Label == Step.Label) { Pointer = Button.Area.GetCenter(); Pointing = Step.Button; }
 	APlayerController* Player = Cast<APlayerController>(GetController());
 	UEnhancedPlayerInput* Input = Player ? Cast<UEnhancedPlayerInput>(Player->PlayerInput) : nullptr;
-	if (Input && TestAge > 1.2f && TestAge < 1.4f) Input->InjectInputForAction(Actions[Step.Button], FInputActionValue(true));
-	if (TestAge < 1.8f) return;
+	if (Input && TestAge > Step.Wait && TestAge < Step.Wait + 0.2f) Input->InjectInputForAction(Actions[Step.Button], FInputActionValue(true));
+	if (Mode == EMode::Playing && TestAge > Step.Wait - 0.1f && TestAge - Dt <= Step.Wait - 0.1f)
+	{
+		double Next = 1e9;
+		for (const jigga::Note& N : Game->Visible) Next = FMath::Min(Next, N.Time - SongTime());
+		UE_LOG(LogJigga, Display, TEXT("Blocks in '%s' at %.1f s: %d on the way, next in %.1f s, %d hit, %d missed"), *Track->Title, SongTime(), int32(Game->Visible.size()), Next, Game->Hits, Game->Misses);
+	}
+	if (TestAge < Step.Wait + 0.6f) return;
 	UE_LOG(LogJigga, Display, TEXT("Button test step %d done: now mode %d, level %d"), TestStep, int32(Mode), Level);
 	TestStep++;
 	TestAge = 0;
@@ -499,7 +529,7 @@ void AJiggaPawn::Tick(float Dt)
 		Mode = EMode::Menu;
 	}
 
-	const double Time = Mode == EMode::Playing ? SongTime() : PausedAt;
+	double Time = Mode == EMode::Playing ? SongTime() : PausedAt;
 	if (bDemo) Demo(Time);
 	PoseSabers();
 	PointAtMenu();
@@ -521,6 +551,8 @@ void AJiggaPawn::Tick(float Dt)
 
 	if (Mode == EMode::Playing)
 	{
+		// A button may just have started this song. Never show it the last one's position.
+		Time = SongTime();
 		if (Time >= FeedbackUntil) Feedback.Empty();
 		const auto& Beats = Track->Beat.Beats;
 		while (Beat + 1 < int32(Beats.size()) && Beats[Beat + 1] <= Time) Beat++;

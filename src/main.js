@@ -155,7 +155,7 @@ $('sabers').onclick=()=>{
 }
 $('help').onclick=()=>{
   show('How to play',`
-    <p><strong>On Quest</strong> · Select Enter VR, face forward and pull a trigger. Swing a blade through each cube as it reaches the brackets. Either blade can cut either color.</p>
+    <p><strong>On Quest</strong> · Select Enter VR, face forward and pull a trigger. Swing a blade through each cube as it reaches the brackets. The orange blade cuts orange cubes and the cyan blade cuts cyan ones.</p>
     <p><strong>On screen</strong> · Swipe across cubes with the mouse or a finger on the beat. No click needed. The pointer selects a blade automatically.</p>
     <p><strong>Score</strong> · A perfect cut earns 100 points. Keep your streak for a multiplier up to 4×. A miss resets it.</p>
     <p>Press A or X to pause in VR, then B or Y to exit. Use Esc on screen.</p>`)

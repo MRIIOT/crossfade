@@ -219,7 +219,8 @@ export class Game {
       if (dt > 0 && dt <= 0.125 && time >= note.time - WINDOW && this._time <= note.time + WINDOW) {
         for (const pose of active) {
           const last = this._previous.get(pose.hand);
-          if (!last) continue;
+          // Each saber cuts only its own color.
+          if (!last || pose.hand !== note.hand) continue;
           const d = cutDelta(note, last, pose, this._time, dt);
           if (Math.abs(d) < Math.abs(delta)) {
             blade = pose;

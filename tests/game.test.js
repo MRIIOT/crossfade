@@ -93,10 +93,10 @@ test('the cube arrives on beat and a missed cube is judged exactly once', () => 
   assert.equal(game.finished, true);
 });
 
-test('an opposite-hand swing between frames scores, even if neither endpoint overlaps', () => {
+test('a swing between frames scores, even if neither endpoint overlaps', () => {
   const game = new Game();
   const [note] = game.notes;
-  const blade = pose(note, -0.4, 'right');
+  const blade = pose(note, -0.4);
   game.update(note.time - 0.01, [blade]);
   blade.base.x += 0.8;
   blade.tip.x += 0.8;
@@ -108,6 +108,20 @@ test('an opposite-hand swing between frames scores, even if neither endpoint ove
   assert.equal(event.points, 100);
   assert.equal(game.visible.includes(note), false);
   assert.deepEqual(game.update(note.time + 0.2), []);
+});
+
+test('a saber passes through the other color, which its own saber can still cut', () => {
+  for (const hand of ['left', 'right']) {
+    const game = new Game();
+    const note = game.notes.find(n => n.hand === hand);
+    const other = hand === 'left' ? 'right' : 'left';
+    assert.deepEqual(cut(game, note, -0.05, other).filter(e => e.note === note), []);
+    assert.equal(game.hits, 0);
+    assert.ok(game.visible.includes(note));
+    const [event] = cut(game, note, 0.05).filter(e => e.note === note);
+    assert.equal(event.type, 'hit');
+    assert.equal(event.blade.hand, hand);
+  }
 });
 
 test('a tracked saber can cut with the middle of the blade', () => {
