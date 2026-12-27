@@ -324,6 +324,11 @@ void Elements()
 		printf("Elements, level %d: %d walls, %d bombs, %d trails, %d drops\n", L, (int)Made.Walls.size(), (int)Made.Bombs.size(), Trails, (int)Made.Drops.size());
 		Check(Made.Walls.size() >= 3 && Made.Bombs.size() >= 4, Name + "too few walls or bombs");
 		Check(Made.Drops.size() == 1 && std::abs(Made.Drops[0].Time - 0.65 * 60) < 2.5, Name + "the drop after the breakdown wasn't found");
+		// The world opens up with the song: calm in the breakdown, and at its biggest on the drop.
+		double Calm = 9;
+		for (double T = 0.5 * 60; T < 0.65 * 60; T += 0.5) Calm = std::min(Calm, Made.Mood.At(T));
+		Check(Calm + 0.25 < Made.Mood.At(0.65 * 60 + 8), Name + "the breakdown doesn't feel calmer: " + std::to_string(Calm) + " and " + std::to_string(Made.Mood.At(0.65 * 60 + 8)));
+		Check(std::abs(Made.Peak - 0.65 * 60) < 2.5, Name + "the biggest moment is at " + std::to_string(Made.Peak));
 		if (Made.Drops.size())
 		{
 			int Together = 0;
@@ -343,6 +348,31 @@ void Elements()
 		Check(Play(O, Well, Still).WallsHit == (int)Made.Walls.size(), Name + "standing still should hit every wall");
 		const Game Lazy = Play(O, Nobody, Dodge);
 		Check(Lazy.bFailed && Lazy.WallsHit == 0, Name + "doing nothing should run out of energy");
+		// A run of misses in a good song doesn't end it, but missing half of everything does.
+		for (int Bad : { 16, -2 })
+		{
+			Options Long = Options();
+			for (int I = 0; I < 240; I++) Long.Beat.Beats.push_back(I / 2.0);
+			Long.Duration = 110;
+			Long.Level = O.Level;
+			Long.Chosen = UsualFor(O.Level);
+			Long.Chosen->bEnergy = true;
+			Long.Chosen->bWalls = false;
+			Game G(Long);
+			std::vector<Note> Cut;
+			for (size_t I = 0; I < G.Notes.size(); I++) if (Bad > 0 ? I < 40 || I >= size_t(40 + Bad) : I % 4 == 0) Cut.push_back(G.Notes[I]);
+			for (double T = 0; !G.bFinished; T += 1 / 72.0)
+			{
+				std::vector<Blade> Held;
+				for (Hand H : { Left, Right })
+				{
+					const bool bSoon = std::any_of(Cut.begin(), Cut.end(), [&](const Note& N) { return N.Side == H && std::abs(N.Time - T) < 0.12; });
+					if (bSoon) Held.push_back(PlayWell(Cut, H, T));
+				}
+				G.Update(T, Held);
+			}
+			Check(G.bFailed == (Bad < 0), Name + (Bad > 0 ? "16 misses in a row" : "three misses in four") + (G.bFailed ? " ended the song" : " didn't end the song") + ", " + std::to_string(G.Misses) + " missed, energy " + std::to_string(G.Energy));
+		}
 		O.Chosen->bEnergy = false;
 		Check(!Play(O, Nobody, Dodge).bFailed, Name + "failed with energy switched off");
 		auto Drag = [&](const Game& G, double T)

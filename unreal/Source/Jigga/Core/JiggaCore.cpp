@@ -599,6 +599,8 @@ constexpr double SameWay = 0.17; // Within 80 degrees of the arrow
 constexpr double Settled = 0.05; // Seconds of movement that show which way a swing goes
 constexpr double RealSwing = 1.5, RealTurn = 20, Slash = 3; // Metres a second, degrees, and a speed that needs no turn. Less is drifting, not cutting
 constexpr double CatchUp = 0.12; // Seconds from the beat for a cut that puts a player back in step
+// What each further miss in a row costs, against the first. A bad moment shouldn't end a good song.
+constexpr double Easing[] = { 1, 0.8, 0.6, 0.45, 0.35 };
 constexpr double FullSwing = 60, Remembered = 0.4; // Degrees and seconds before a cut
 
 double Length(const Blade& B) { return std::hypot(B.Tip.X - B.Base.X, B.Tip.Y - B.Base.Y, B.Tip.Z - B.Base.Z); }
@@ -1051,6 +1053,9 @@ Chart MakeLevel(const Options& Setup)
 	for (Bomb& B : Out.Bombs) { B.Time *= Setup.Slow; B.Speed /= Setup.Slow; }
 	for (auto& P : Out.Middle.Points) P.first *= Setup.Slow;
 	for (const Bar& B : SongBars(Setup, Grid)) Out.Bars.push_back(B.Time * Setup.Slow);
+	for (const auto& P : SongPacing(Setup, Grid).Points) Out.Mood.Points.push_back({ P.first * Setup.Slow, std::clamp(0.5 + 0.8 * P.second, 0.0, 1.0) });
+	Out.Peak = FindPeak(Setup, Grid);
+	if (Out.Peak > 0) Out.Peak *= Setup.Slow;
 	for (Drop& D : Out.Drops) { D.From *= Setup.Slow; D.Time *= Setup.Slow; D.To *= Setup.Slow; }
 	if (Setup.StartAt > 0)
 	{
@@ -1163,6 +1168,8 @@ Game::Game(const Options& Setup)
 	Drops = std::move(Made.Drops);
 	Middle = std::move(Made.Middle);
 	Bars = std::move(Made.Bars);
+	Mood = std::move(Made.Mood);
+	Peak = Made.Peak;
 	for (const Note& N : Notes)
 	{
 		if (N.Bleep >= (int)BleepsLeft.size()) BleepsLeft.resize(size_t(N.Bleep) + 1);
@@ -1265,6 +1272,7 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 			if (Cut.bWrongWay) Value /= 2;
 			const bool bPerfect = !Cut.bWrongWay && Value >= 85 && Error <= 0.06, bGreat = !Cut.bWrongWay && !bPerfect && Value >= 65 && Error <= 0.11;
 			Hits++;
+			Slipping = std::max(0, Slipping - 1);
 			// A block without an arrow says nothing about being in step.
 			if (Cut.bWrongWay) Behind[N.Side] = 2;
 			else if (N.Cut != AnyWay && Behind[N.Side]) Behind[N.Side]--;
@@ -1284,7 +1292,8 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 			Misses++;
 			Behind[N.Side] = 2;
 			Combo = 0;
-			Spend(Level == Difficulty::Easy ? 0.03 : 0.045);
+			Spend((Level == Difficulty::Easy ? 0.03 : 0.045) * Easing[std::min(Slipping, 4)]);
+			Slipping = std::min(Slipping + 1, 5);
 			Events.push_back({ Event::Block, false, N, N.Side, 0, 0, N.bWrongWay ? "wrong way" : "miss" });
 			Bleep(N, false, N.Side);
 		}

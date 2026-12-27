@@ -169,6 +169,8 @@ private:
 	TArray<FPose> Trace[2]; // Where each blade was, newest first
 	float EdgeFlash = 0, BuildUp = 0;
 	int32 LastHit = 0;
+	float Swell = .5f, Glory = 0; // How big the song is now, and what is left of its biggest moment
+	double PeakAt = -100;
 	float Bang = 0, Reward = 0; // The last big moment, and what a long streak has earned
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Roadside[4]; // Stretches of the way, one after another
 	double Travelled = 0;

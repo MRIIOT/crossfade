@@ -126,7 +126,9 @@ inline Vec Entry(const Note& N, double Eta)
 	default: return { Out * 2.6 * Off, 2.2 * Off, 0 };
 	}
 }
-struct Chart { Way Middle; std::vector<Note> Notes; std::vector<Wall> Walls; std::vector<Bomb> Bombs; std::vector<Drop> Drops; std::vector<double> Bars; };
+struct Chart { Way Middle; std::vector<Note> Notes; std::vector<Wall> Walls; std::vector<Bomb> Bombs; std::vector<Drop> Drops; std::vector<double> Bars;
+	// How loud and busy the song is over time, from 0 at its calmest to 1, and when its biggest moment begins. Below zero, it has none.
+	Way Mood; double Peak = -1; };
 
 Chart MakeLevel(const Options& Setup);
 std::vector<Note> MakeChart(const Options& Setup);
@@ -171,6 +173,8 @@ public:
 	std::vector<Drop> Drops;
 	Way Middle;
 	std::vector<double> Bars;  // When each one begins
+	Way Mood;                  // How big the world should feel, from 0 to 1
+	double Peak = -1;
 	double Late = 0;           // Seconds after the beat, summed over all hits
 	double Energy = 0.6;
 	int BleepsHit = 0, BleepsLost = 0;
@@ -186,6 +190,7 @@ private:
 	void Spend(double Amount);
 	// How many blocks of each censored word are left to cut. Below zero, it was missed.
 	std::vector<int> BleepsLeft;
+	int Slipping = 0; // Misses lately. Each hit takes one back
 
 	double Duration;
 	Modifiers Mods;

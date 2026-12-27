@@ -65,7 +65,9 @@ void AJiggaPawn::ResetEffects()
 {
 	Lights.Clear();
 	for (TArray<FPose>& Each : Trace) Each.Reset();
-	EdgeFlash = Heat = Blaze = Sweep = Bang = Reward = 0;
+	EdgeFlash = Heat = Blaze = Sweep = Bang = Reward = Glory = 0;
+	Swell = .5f;
+	PeakAt = -100;
 	Fired = -100;
 	LastCutTime = -100;
 	for (FBuzz& Each : Buzz) Each = {};
@@ -208,11 +210,24 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 	Lights.Begin(Eye);
 	const bool bPlaying = Mode == EMode::Playing && Game;
 	float Charge = 0, Drop = 0;
+	// The world is quiet in a calm verse and wide open in a chorus, whoever is playing.
+	const bool bMood = bPlaying && Game->Mood.Points.size();
+	if (Mode != EMode::Paused) Swell = FMath::FInterpTo(Swell, bMood ? float(Game->Mood.At(Time + .4)) : .5f, Dt, 1.6f);
+	const double ToPeak = bPlaying && Game->Peak > 0 ? Game->Peak - Time : -100;
+	if (ToPeak <= 0 && ToPeak > -.25 && PeakAt < Game->Peak)
+	{
+		// The biggest moment of the song happens once.
+		PeakAt = Game->Peak;
+		Surge(1);
+		Bang = 1;
+		for (int32 I = 0; I < 3; I++) Lights.Ring(::ToWorld(0, 1, -14), FVector::RightVector, FVector::UpVector, 900 + I * 420, 1.3f, 46, I == 1 ? Barrier : Neon[I / 2]);
+	}
+	if (Mode != EMode::Paused) Glory = FMath::Clamp(1 - float(Time - PeakAt - 6) / 5, 0.f, 1.f) * (bPlaying && Time >= PeakAt);
 	// The world warms up over a streak, and cools quickly when it ends.
-	const float Hot = bPlaying ? FMath::Clamp(Game->Combo / 40.f, 0.f, 1.f) : Mode == EMode::Paused ? Heat : 0;
-	Heat = FMath::FInterpTo(Heat, Hot, Dt, Hot > Heat ? 2.5f : 4.f);
+	const float Hot = bPlaying ? FMath::Max(FMath::Clamp(Game->Combo / 40.f, 0.f, 1.f) * (.65f + .35f * Swell) + .22f * Swell, .9f * Glory) : Mode == EMode::Paused ? Heat : 0;
+	Heat = FMath::FInterpTo(Heat, FMath::Min(1.f, Hot), Dt, Hot > Heat ? 2.5f : 4.f);
 	// A long one goes on building: 25 in a row starts it, and 100 is as far as it goes.
-	const float Wild = bPlaying ? FMath::Clamp((Game->Combo - 25) / 75.f, 0.f, 1.f) : Mode == EMode::Paused ? Blaze : 0;
+	const float Wild = bPlaying ? FMath::Max(FMath::Clamp((Game->Combo - 25) / 75.f, 0.f, 1.f) * (.6f + .4f * Swell), .85f * Glory) : Mode == EMode::Paused ? Blaze : 0;
 	Blaze = FMath::FInterpTo(Blaze, Wild, Dt, Wild > Blaze ? 1.5f : 3.f);
 	Sweep = FMath::Max(0.f, Sweep - Dt / 1.1f);
 	Bang = FMath::Max(0.f, Bang - Dt / .7f);
@@ -286,7 +301,7 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 		}
 
 		// ---- Beams swing across the sky on the beat, once a streak has earned them
-		if (const float Power = FMath::Max(Reward, .8f * Bang); Power > .02f)
+		if (const float Power = FMath::Max3(Reward * (.55f + .45f * Swell), .8f * Bang, Glory); Power > .02f)
 		{
 			const auto& Beats = Current().Beat.Beats;
 			const double Since = Beats.size() ? Time - Beats[Beat] : 0, SwungTo = Beat + 1 - FMath::Exp(-FMath::Max(0., Since) * 7);
@@ -453,6 +468,7 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 			Path.Add(At(To));
 			// It clings to the saber that touches it.
 			FVector Held = At(FMath::Max(Time, N.Time));
+			const FVector Bead = Held; // Where the song is now, and where the saber should be
 			if (Grip > 0)
 			{
 				const FVector Base = ToWorld(Blades[N.Side].Base), Tip = ToWorld(Blades[N.Side].Tip);
@@ -468,17 +484,43 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 				Held = FMath::Lerp(On, Touch, .75 * Grip);
 			}
 			const bool bWhole = To >= N.Time + N.Hold - .001;
-			Lights.Tube(Path, 36, Color * .35f, bWhole);
-			Lights.Tube(Path, 17, Color, bWhole);
-			Lights.Tube(Path, 5.5, White * (.6f + .4f * Grip), bWhole);
-			// Show where the saber belongs until it gets there.
-			if (bActive) Lights.Glow(Held, 30 + 26 * Grip, FMath::Lerp(White * .6f, Neon[N.Side], Grip));
+			Lights.Tube(Path, 30, Color * .25f, bWhole);
+			Lights.Tube(Path, 14, Color * .8f, bWhole);
+			Lights.Tube(Path, 4, White * (.45f + .3f * Grip), bWhole);
+			// A bright bead runs along the ribbon to show where the saber belongs. A ring closes on it as
+			// the saber gets near, and dots lead over from a saber that is somewhere else.
+			const double Soon = N.Time - Time, Over = N.Time + N.Hold - Time;
+			if (Over > 0 && Soon < .5)
+			{
+				const float Shown = FMath::Clamp(1 - Soon / .5, 0., 1.), Beating = .5f + .5f * FMath::Sin(Time * 18);
+				const FLinearColor Shine = FMath::Lerp(White, Neon[N.Side], .25f * (1 - Grip));
+				Lights.Glow(Bead, (22 + 6 * Grip + 3 * Beating) * Shown, Neon[N.Side] * (.6f * Shown));
+				Lights.Glow(Bead, 9 * Shown, White * Shown);
+				const double Radius = FMath::Lerp(17. + 2 * Beating, 11., double(Grip));
+				FVector Rim = Bead + FVector(-2, Radius, 0);
+				for (int32 I = 1; I <= 12; I++)
+				{
+					const FVector Next = Bead + FVector(-2, Radius * FMath::Cos(I * UE_TWO_PI / 12), Radius * FMath::Sin(I * UE_TWO_PI / 12));
+					Lights.Line(Rim, Next, 2.4f, Shine * (Shown * (.65f + .35f * Grip)));
+					Rim = Next;
+				}
+				// Where it goes next.
+				for (int32 I = 1; I <= 3; I++)
+					if (const double When = FMath::Max(Time, N.Time) + I * .11; When < N.Time + N.Hold) Lights.Glow(At(When), 15 - 3 * I, White * (Shown * (.6f - .13f * I)));
+				if (bActive && Grip < .7f && bTracked[N.Side])
+				{
+					const FVector Closest = FMath::ClosestPointOnSegment(Bead, ToWorld(Blades[N.Side].Base), ToWorld(Blades[N.Side].Tip));
+					const float Astray = FMath::Clamp((FVector::Dist(Closest, Bead) - 14) / 20, 0.f, 1.f) * (1 - Grip / .7f);
+					for (int32 I = 0; I < 6; I++) Lights.Glow(FMath::Lerp(Closest, Bead, (I + FMath::Frac(Time * 3)) / 6.), 8, Shine * (.7f * Astray));
+				}
+			}
 			if (Grip <= 0) return;
+			Lights.Glow(Held, 18 * Grip, Neon[N.Side] * (.45f * Grip));
 			// A soft hum, which fades as the saber strays from the middle.
 			Touching[N.Side] = FMath::Max(Touching[N.Side], Grip);
-			Humming[N.Side] = FMath::Max(Humming[N.Side], .12f + .5f * Grip);
+			Humming[N.Side] = FMath::Max(Humming[N.Side], .18f + .72f * Grip);
 			HummingHz[N.Side] = 0;
-			if (FMath::FRand() < Dt * 60 * Grip) Lights.Spark(Held, FMath::VRand() * 200, FMath::RandBool() ? White : Neon[N.Side], .3f, 1);
+			if (FMath::FRand() < Dt * 90 * Grip) Lights.Spark(Held, FMath::VRand() * 200, FMath::RandBool() ? White : Neon[N.Side], .3f, 1);
 		};
 		for (const jigga::Note& N : Game->Visible) if (N.Hold > 0 && !N.bEcho) Ribbon(N, false, 0);
 		for (const jigga::Game::Trail& Each : Game->Trails) Ribbon(Each.Note, true, float(Each.Grip));
@@ -558,7 +600,7 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 		else if (bLowEnergy && EdgeFlash < .22f) { EdgeFlash = .22f; EdgeColor = Danger; }
 	}
 	for (; Balls < Bombs.Num(); Balls++) Bombs[Balls]->SetVisibility(false);
-	Audio->Hum(.35f * FMath::Max(Touching[0], Touching[1]));
+	Audio->Hum(.45f * FMath::Max(Touching[0], Touching[1]));
 	for (int32 H = 0; H < 2; H++) Touched[H] = FMath::FInterpTo(Touched[H], Touching[H], Dt, Touching[H] > Touched[H] ? 22.f : 7.f);
 
 	// Glow around the edge of sight.
@@ -593,6 +635,10 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 	{
 		Arena[I]->SetScalarParameterValue(TEXT("Charge"), Charge);
 		Arena[I]->SetScalarParameterValue(TEXT("Drop"), Drop);
+		// Brighter in a chorus, though never so much that blocks get lost, least of all against snow.
+		// It holds its breath just before the biggest moment.
+		const float Hush = ToPeak > 0 && ToPeak < 3 ? 1 - float(ToPeak) / 3 : 0;
+		Arena[I]->SetScalarParameterValue(TEXT("Lift"), bMood ? (Swell < .5f ? .62f : Place == 2 ? .12f : .26f) * (Swell - .5f) + (Place == 2 ? .02f : .07f) * Glory - .16f * Hush * (1 - Charge) : 0);
 		Arena[I]->SetScalarParameterValue(TEXT("Heat"), Heat);
 		Arena[I]->SetScalarParameterValue(TEXT("Sweep"), Sweep);
 		Arena[I]->SetScalarParameterValue(TEXT("Blaze"), Blaze);

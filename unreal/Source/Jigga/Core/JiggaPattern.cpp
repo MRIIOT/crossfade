@@ -323,6 +323,26 @@ std::vector<Drop> FindDrops(const Options& Setup, const std::vector<double>& Gri
 	return Out;
 }
 
+double FindPeak(const Options& Setup, const std::vector<double>& Grid)
+{
+	const std::vector<Bar> Bars = SongBars(Setup, Grid);
+	const Pacing Pace = SongPacing(Setup, Grid);
+	if (Bars.size() < 16 || Pace.Points.empty()) return -1;
+	auto Force = [&](size_t From, size_t To) { double Sum = 0; for (size_t I = From; I < To; I++) Sum += Pace.At((Bars[I].Time + Bars[I].End) / 2); return Sum / double(To - From); };
+	double Best = 0, At = -1;
+	for (size_t I = 4; I + 4 <= Bars.size(); I++)
+	{
+		// The loudest four bars, best of all when they arrive suddenly and late in the song.
+		const double After = Force(I, I + 4);
+		if (After < 0.15) continue;
+		const double Value = After + 0.6 * (After - Force(I - 2, I)) + 0.5 * std::clamp(Bars[I].Energy - Bars[I - 1].Energy, -1.0, 1.0) + 0.25 * double(I) / double(Bars.size());
+		if (Value > Best) { Best = Value; At = Bars[I].Time; }
+	}
+	// A drop close by is what the player will feel.
+	if (At >= 0) for (const Drop& D : FindDrops(Setup, Grid)) if (std::abs(D.Time - At) < 2.5 * (Bars[1].Time - Bars[0].Time)) return D.Time;
+	return At;
+}
+
 std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& Grid)
 {
 	std::vector<Step> Out;

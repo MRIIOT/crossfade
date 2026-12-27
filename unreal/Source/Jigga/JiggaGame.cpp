@@ -681,6 +681,7 @@ void AJiggaPawn::Start()
 		int32 Bleeps = 0;
 		for (const jigga::Note& N : Game->Notes) Bleeps = FMath::Max(Bleeps, N.Bleep);
 		UE_LOG(LogJigga, Display, TEXT("Bleeps: %d, from %d known swears"), Bleeps, int32(Options.Swears.size()));
+		UE_LOG(LogJigga, Display, TEXT("Biggest moment at %.1f s"), Game->Peak);
 	}
 	Feedback.Empty();
 	FeedbackUntil = 0;
@@ -1098,6 +1099,9 @@ void AJiggaPawn::Demo(double Time)
 	{
 		Blades[H] = jigga::PlayWell(Game->Notes, jigga::Hand(H), Time);
 		bTracked[H] = true;
+		// -JiggaStray holds the saber beside each ribbon instead of on it.
+		if (FParse::Param(FCommandLine::Get(), TEXT("JiggaStray")))
+			for (const jigga::Game::Trail& Each : Game->Trails) if (Each.Note.Side == H) { Blades[H].Base.X += H ? .45 : -.45; Blades[H].Tip.X += H ? .45 : -.45; }
 	}
 #if !UE_BUILD_SHIPPING && !PLATFORM_ANDROID
 	// Pictures of the first censored word on its way, and just after.
@@ -1285,7 +1289,7 @@ void AJiggaPawn::Tick(float Dt)
 	for (int32 I = 0; I < 3; I++) Arena[I]->SetScalarParameterValue(TEXT("Pulse"), Pulse);
 
 	// The world comes toward the player, faster during a streak. It changes speed gently, for comfort.
-	const float Wanted = Mode == EMode::Playing ? 4 + 1.5f * Heat + 2.5f * Blaze + 1.5f * BuildUp : Mode == EMode::Paused ? 0 : .8f;
+	const float Wanted = Mode == EMode::Playing ? 3.4f + 1.3f * Swell + 1.5f * Heat + 2.2f * Blaze + 1.5f * BuildUp : Mode == EMode::Paused ? 0 : .8f;
 	Going = FMath::FInterpTo(Going, Wanted, Dt, Mode == EMode::Paused ? 4 : .8f);
 	Travelled = FMath::Fmod(Travelled + Going * Dt, FJiggaMesh::Stretch);
 	Arena[1]->SetScalarParameterValue(TEXT("Travel"), Travelled);

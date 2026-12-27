@@ -88,8 +88,8 @@ The modifiers screen can change any of these for the chosen difficulty:
 | Block speed | Slow, medium or fast: 4, 5 or 6.5 m/s | |
 | Walls | Lean left or right, or duck, to keep your head out of them | No walls |
 | Bombs | Touching one costs energy and your streak | No bombs |
-| Energy | Misses, bombs and walls drain the meter under the combo dial. Hits refill it. The song ends when it is empty | Every song plays to its end |
-| Trails | Long sounds join two blocks with a ribbon. Touch it with any part of the blade for extra points | Blocks only |
+| Energy | Misses, bombs and walls drain the meter under the combo dial. Each further miss in a row costs less, and hits refill it. The song ends when it is empty | Every song plays to its end |
+| Trails | Long sounds join two blocks with a ribbon. Touch it with any part of the blade for extra points. A bead shows where the saber belongs, and its ring closes as you get near | Blocks only |
 | The drop | Fewer blocks as the music builds, then both sabers as it lands | Blocks follow the music as usual |
 | Memory | Some phrases come back with only a glimpse of their blocks. Play them again from memory | Every block stays in sight |
 | Bleeps | A `#!` block lands as each hidden swear word is cut. Slash it with both sabers for a bonus. Needs **Swear words** on and a learned song | Swear words are hidden without a block |
@@ -97,6 +97,8 @@ The modifiers screen can change any of these for the chosen difficulty:
 **Practice** plays a song at 80% or 60% speed without changing its pitch, or starts a quarter, half or three quarters of the way in. It lasts until you choose another song, and its scores aren't kept.
 
 The game remembers your choices for each difficulty, and keeps a separate best score for each combination. **Reset** restores the usual ones.
+
+The world follows the song: darker and slower in calm parts, brighter and faster in loud ones. It holds back most for the song's biggest moment, which lights up everything once. A streak adds to that.
 
 With swing scoring, each cut earns up to 100 points: 40 for timing, 40 for the swing and 20 for passing through the centre. Turn the blade 60 degrees on its way to the block for a full swing. A perfect cut has at least 85 points and lands within 60 ms of the beat. A great one has 65 and lands within 110 ms. Arrows allow 80 degrees either way, and the blade cuts a little wider and longer than it looks. After a miss, that hand may cut in any direction for half points until it has followed two arrows in a row, so one slip doesn't put every swing after it out of step. The multiplier increases every eight hits up to 4×. A miss resets the streak. Accuracy counts hits divided by judged blocks.
 

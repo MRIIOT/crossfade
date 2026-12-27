@@ -140,7 +140,7 @@ float rays = pow(.50001 + .5 * sin(atan2(v.y, v.x) * 14. + orbit * .6 + Sweep * 
 col += facing * lerp(float3(1., .45, .22), float3(.85, .2, .8), saturate(d * 1.4)) * rays * Blaze * (1. - .85 * Drop) * (.50 + .45 * Pulse);
 col += lerp(float3(.05, .45, .75), float3(.85, .12, .5), .5 + .5 * sin(a * 2. + h * 5.)) * smoothstep(.42, .75, cloud) * smoothstep(-.05, .25, h) * Blaze * (.40 + .35 * Pulse);
 // Darkens through a build-up, then opens up as the drop lands.
-col *= 1. - .45 * Charge + .6 * Drop;
+col *= 1. - .45 * Charge + .6 * Drop + Lift;
 col += (t.noise(Noise, NoiseSampler, Parameters.SvPosition.xy) - .5) * .026;
 return t.finish(col);
 '''
@@ -181,7 +181,7 @@ col += lerp(float3(.95, .36, .30), float3(.55, .12, .50), saturate(m.y * 2.2 + .
 // Plates of the plain beside the track.
 float2 plate = abs(frac(float2(x - 1.9, z + Travel) / float2(2.2, 5.)) - .5) * float2(2.2, 5.);
 col += float3(.20, .09, .42) * step(1.95, x) * (1. - fog) * exp(-(min(1.1 - plate.x, 2.5 - plate.y)) * 26.);
-col *= 1. - .3 * Charge;
+col *= 1. - .3 * Charge + Lift;
 col += float3(.25, .8, 1.) * Charge * (t.neon(x - 1.5, .03) + .5 * t.neon(x - .52, .012));
 col += float3(1., .42, .95) * Drop * exp(-abs(z - 2. - (1. - Drop) * 45.) * .4) * step(x, 40.);
 // Light runs along the rails toward the player during a streak.
@@ -209,7 +209,7 @@ float far = smoothstep(26., 33., length(P.xy) * .01) * rock;
 float3 skin = Texture2DSample(Surface, SurfaceSampler, uv * lerp(rock > .5 ? .30 : .55, .055, far)).rgb;
 float relief = lerp(skin.r, skin.g, rock);
 float run = pow(.50001 + .5 * cos(z * .55 + A.z * .004 + Clock * 3.), 6.);
-float glow = .62 + .30 * Pulse + Heat * (.25 + .9 * run) + .8 * Charge * run + Blaze * (.5 + .9 * Pulse);
+float glow = .62 + .30 * Pulse + Heat * (.25 + .9 * run) + .8 * Charge * run + Blaze * (.5 + .9 * Pulse) + .8 * Lift;
 glow += 1.6 * Sweep * exp(-abs(z - 2. - (1. - Sweep) * 42.) * .25);
 float3 solid = c * lerp(.42 + 1.15 * relief, .45 + 1.1 * relief, rock);
 // Fine lines in the metal wake up during a streak.
@@ -218,7 +218,7 @@ solid += lerp(float3(.30, .12, .75), lerp(float3(.1, .75, 1.), float3(1., .35, .
 solid = lerp(solid, float3(solid.g * 1.2, solid.r * .8 + solid.g * .4, solid.b * 1.25), Blaze * .7 * (.5 + .5 * sin(z * .12 - Clock * 1.1)));
 solid += float3(.1, .75, .8) * Blaze * Pulse * relief * lerp(.10, .35, rock);
 float3 lit = lerp(c, lerp(c.brg, c.gbr, .5 + .5 * sin(z * .2 + Clock * 1.3)), .55 * Blaze) * glow;
-c = lerp(solid * (1. - .35 * Charge + .5 * Drop), lit, lamp);
+c = lerp(solid * (1. - .35 * Charge + .5 * Drop + Lift), lit, lamp);
 // The far end of the way is lost in the glow of the horizon.
 c = lerp(c, float3(.48, .14, .42), smoothstep(30., 72., z) * .55 * step(A.y * A.y, 4.e6));
 return t.finish(c);
@@ -266,7 +266,7 @@ float warm = Heat * .7 * (1. - .85 * Drop);
 col += lerp(float3(.85, .10, .52), float3(.20, .22, 1.), saturate(h * 1.8)) * smoothstep(.36, .72, cloud) * warm * (.32 + .20 * Pulse) * exp(-max(0., h) * 1.2);
 col += float3(.55, .45, 1.) * Sweep * exp(-abs(h - (1. - Sweep) * .9) * 12.) * .6 * (1. - .85 * Drop);
 col += lerp(float3(.95, .12, .55), float3(.12, .55, .95), .5 + .5 * sin(a * 2.4 + h * 6. + cloud * 3.)) * Blaze * smoothstep(-.02, .16, h) * smoothstep(.34, .72, mist) * (.38 + .36 * Pulse) * (1. - .85 * Drop);
-col *= 1. - .45 * Charge + .6 * Drop;
+col *= 1. - .45 * Charge + .6 * Drop + Lift;
 col += (t.noise(Noise, NoiseSampler, Parameters.SvPosition.xy) - .5) * .026;
 return t.finish(col);
 '''
@@ -373,7 +373,7 @@ float3 col;
   float3 r = reflect(-view, n);
   col += metal * float3(.45, .30, .60) * pow(saturate(1. - abs(r.z - .15)), 6.) * .30;
 }
-col *= stuff < 3 ? 1. : 1. - .35 * Charge + .5 * Drop;
+col *= stuff < 3 ? 1. + .8 * Lift : 1. - .35 * Charge + .5 * Drop + Lift;
 // Distance fades into the haze over the city.
 col = lerp(col, float3(.20, .09, .32), smoothstep(18., 80., length(A.xy) * .01) * .55 * step(length(A.xy), 8400.));
 return t.finish(col);
@@ -412,7 +412,7 @@ float sea = t.clouds(Noise, NoiseSampler, m * 16. + 4.);
 col = lerp(col, float3(.80, .92, .98) * (.72 + .42 * sea), (1. - smoothstep(-.002, .002, d)) * face);
 col += float3(.30, .55, .62) * exp(-max(0., d) * 9.) * step(0., d) * face * (.45 + .25 * Pulse * Heat);
 col += float3(.40, 1., .80) * Sweep * exp(-abs(h - (1. - Sweep) * .9) * 11.) * .6 * (1. - .85 * Drop);
-col *= 1. - .35 * Charge + .5 * Drop;
+col *= 1. - .35 * Charge + .5 * Drop + Lift;
 col += (t.noise(Noise, NoiseSampler, Parameters.SvPosition.xy) - .5) * .026;
 return t.finish(col);
 '''
@@ -513,7 +513,7 @@ float rim = pow(1. - facing, 3.);
   float3 bark = Texture2DSampleGrad(Ice, IceSampler, flat_ * float2(.5, 1.6), fx, fy).rgb;
   col = c * (.35 + .8 * bark.r) * (1. - .5 * bark.g) + float3(.40, .24, .10) * exp(-abs(m.z) * 1.2) * .10;
 }
-col *= stuff == 0 ? 1. : 1. - .35 * Charge + .5 * Drop;
+col *= stuff == 0 ? 1. + .8 * Lift : 1. - .35 * Charge + .5 * Drop + Lift;
 col = lerp(col, float3(.07, .25, .32), smoothstep(16., 74., length(A.xy) * .01) * .50 * step(length(A.xy), 7400.));
 return t.finish(col);
 '''
@@ -723,10 +723,10 @@ def make_input():
 make_input()
 noise = make_noise()
 pictures = {name: make_picture(name) for name in ('Surface', 'Facade', 'Rooms', 'Shops', 'Signs', 'Street', 'Ice')}
-material('M_Sky', SKY, ['P', 'Noise', 'Pulse', 'Charge', 'Drop', 'Heat', 'Sweep', 'Blaze'])
-material('M_Track', TRACK, ['P', 'Noise', 'Surface', 'Travel', 'Clock', 'Pulse', 'Charge', 'Drop', 'Heat', 'Sweep', 'Blaze'])
-material('M_Scene', SCENE, ['P', 'A', 'Surface', 'Color', 'Lamp', 'Clock', 'Pulse', 'Charge', 'Drop', 'Heat', 'Sweep', 'Blaze'])
-STATE = ['Clock', 'Pulse', 'Charge', 'Drop', 'Heat', 'Sweep', 'Blaze']
+material('M_Sky', SKY, ['P', 'Noise', 'Pulse', 'Charge', 'Drop', 'Lift', 'Heat', 'Sweep', 'Blaze'])
+material('M_Track', TRACK, ['P', 'Noise', 'Surface', 'Travel', 'Clock', 'Pulse', 'Charge', 'Drop', 'Lift', 'Heat', 'Sweep', 'Blaze'])
+material('M_Scene', SCENE, ['P', 'A', 'Surface', 'Color', 'Lamp', 'Clock', 'Pulse', 'Charge', 'Drop', 'Lift', 'Heat', 'Sweep', 'Blaze'])
+STATE = ['Clock', 'Pulse', 'Charge', 'Drop', 'Lift', 'Heat', 'Sweep', 'Blaze']
 for number, sky, track, scene, ground, solid in ((1, SKY1, TRACK1, SCENE1, ['Street', 'Shops'], ['Surface', 'Facade', 'Rooms', 'Shops', 'Signs', 'Street', 'Noise']),
                                                  (2, SKY2, TRACK2, SCENE2, ['Ice'], ['Ice', 'Noise'])):
     material(f'M_Sky{number}', sky, ['P', 'Noise', *STATE[1:]])
