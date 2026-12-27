@@ -15,14 +15,14 @@ pwsh tools/build-native.ps1 -Install
 ## Play
 
 1. Open **Jigga** from the app library under **Unknown Sources**. Keep your boundary clear and wear the controller straps.
-2. Point at a song and pull the trigger. Choose two sabers or one hand, pick Easy, Normal or Hard, then select **PLAY**.
+2. Point at a song and pull the trigger to preview it, or choose **+ Add Music** to search. Cycle difficulty on the left and sabers on the right. Select **PLAY** to analyze the song and start the level.
 3. Swing through each block on the beat. The left blade is orange and the right is cyan, and each cuts only blocks of its own color. A stationary blade earns no points.
 
 | Control | Action |
 |---|---|
 | Trigger | Select |
 | A, X or the left Menu button | Pause and resume. A and X also select in menus |
-| B or Y | Pause during a song, or return to the songs from the pause or results screen |
+| B or Y | Back out of search, cancel a transfer, pause during a song, or return to the library from pause or results |
 
 Select **Quit** from the song list, pause or results screen to close the game.
 

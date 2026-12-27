@@ -18,9 +18,11 @@ Open **Jigga** from the app library under **Unknown Sources**. Add `-Content` af
 
 ## Nightfall menu
 
-In the [Nightfall menu](menu/nightfall-native.png), point at a track and pull either trigger. The spinning ring follows decoding, rhythm analysis and preparation for playback. Short stages can finish between frames. When the song is ready, the bar shows its BPM, duration and **Play**. Use the arrows to browse five tracks per page.
+The Nightfall menu opens with a 4 × 3 grid. **+ Add Music** opens search. **Can I Get A** is pinned beside it and previews automatically. Point at another cover and pull either trigger to hear that track. Use the arrows for more songs.
 
-Choose **Easy**, **Normal** or **Hard**, then **Left**, **Right** or **Both** for the sabers. Open **Settings** for volume and beat delay. Select **Done** or press B/Y to return to the difficulty controls. If the cubes arrive early, increase the delay.
+Select **Play** to stop the preview and prepare the level. The spinning ring follows decoding, rhythm analysis and playback preparation. The level starts automatically from the beginning.
+
+Tap the left control to cycle through **Easy**, **Normal** and **Hard**. The right control cycles through **Left**, **Right** and **Both** for the sabers. Open **Settings** for volume and beat delay. Select **Done** or press B/Y to return to the difficulty controls. If the cubes arrive early, increase the delay.
 
 | Control | Action |
 |---|---|
@@ -33,13 +35,11 @@ Choose **Easy**, **Normal** or **Hard**, then **Left**, **Right** or **Both** fo
 
 ## Add songs
 
-The APK contains no music. Copy songs to the headset, then restart Jigga:
+The APK contains no music. The build script with `-Install` copies the original **Can I Get A** file from `og_sounds` if present. It leaves saved songs in place. The Quest grid shows that starter and songs saved through search.
 
-```powershell
-adb push og_sounds/. /sdcard/Android/data/com.jigga.game/files/Music/
-```
+Select **+ Add Music** and use the controller keyboard. Results update after a short pause. Choose a cover, verify the title, then choose **Save to Quest** for music you have permission to download. B/Y backs out or cancels a transfer. Saved tracks appear newest first after the starter. Artwork stays available offline once loaded.
 
-Uninstalling the app deletes those copies.
+To remove a saved song, select its cover, choose **Delete**, then confirm. The pinned song has no delete button. Uninstalling the app removes the library.
 
 ## Troubleshooting
 

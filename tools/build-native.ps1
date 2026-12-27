@@ -25,4 +25,13 @@ if ($Install) {
     $sdk = @($env:ANDROID_HOME, "$env:LOCALAPPDATA\Android\Sdk") | Where-Object { $_ -and (Test-Path "$_\platform-tools\adb.exe") } | Select-Object -First 1
     $target = if ($Serial) { @('-s', $Serial) } else { @() }
     Invoke-Tool "$sdk\platform-tools\adb.exe" ($target + @('install', '-r', $apk.FullName))
+    # Seed only the pinned track. Keep the player's saved music on upgrades.
+    $starter = 'YTSave.to_YouTube_Media_xSCR9wkvvJE_Can-I-Get-A_007_256k.m4a'
+    $music = '/sdcard/Android/data/com.jigga.game/files/Music'
+    if (Test-Path -LiteralPath "$root\og_sounds\$starter") {
+        Invoke-Tool "$sdk\platform-tools\adb.exe" ($target + @('shell', 'mkdir', '-p', $music))
+        Invoke-Tool "$sdk\platform-tools\adb.exe" ($target + @('push', '--sync', "$root\og_sounds\$starter", "$music/"))
+    } else {
+        Write-Warning 'Can I Get A is missing from og_sounds. The install will keep any copy already on the headset.'
+    }
 }

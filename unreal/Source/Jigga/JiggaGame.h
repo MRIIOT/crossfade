@@ -6,6 +6,7 @@
 #include "GameFramework/Pawn.h"
 #include "JiggaAudio.h"
 #include "JiggaPanel.h"
+#include "JiggaMusic.h"
 #include "JiggaGame.generated.h"
 
 class UCameraComponent;
@@ -58,7 +59,20 @@ private:
 	void DrawMenu();
 	void DrawHud(double Time);
 
+	void RefreshLibrary(const FString& NewFile = FString());
+	void DeleteSong();
+	void ToggleSearch();
+	void EditQuery(FString Value);
+	void SearchPage();
+	void Download();
+	void DrawSearch();
+	void DrawLibrary();
+	void ClearCovers();
+	UTexture2D* Cover(const FString& Url, const FString& File);
+	void Tile(double X, double Y, double W, double H, const FString& Title, const FString& Subtitle,
+		UTexture2D* Art, bool bActive, TFunction<void()> Action);
 	void Select(const FString& File);
+	void PrepareLevel();
 	void Start();
 	void Pause();
 	void Resume();
@@ -101,7 +115,17 @@ private:
 	std::shared_ptr<FJiggaTrack> Track;
 	TFuture<std::shared_ptr<FJiggaTrack>> Pending;
 	TUniquePtr<jigga::Game> Game;
+	TUniquePtr<FJiggaSource> Music;
 	TArray<FString> Songs;
+	FString Pinned, SearchText, More, SearchError;
+	TArray<FJiggaResult> Results;
+	double SearchAt = 0;
+	int32 SearchPageIndex = 0, Choice = INDEX_NONE;
+	int64 Received = 0, Total = 0;
+	bool bSearching = false, bWaiting = false, bDownloading = false, bDeleting = false;
+	UPROPERTY() TMap<FString, TObjectPtr<UTexture2D>> Covers;
+	TArray<TSharedPtr<class IHttpRequest, ESPMode::ThreadSafe>> CoverRequests;
+	TMap<FString, TArray<uint8>> CoverBytes;
 	FString Selected, Message, Feedback;
 	double FeedbackUntil = 0, PausedAt = 0;
 	int32 Page = 0, Beat = 0, Best = 0;

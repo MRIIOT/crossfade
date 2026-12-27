@@ -36,6 +36,8 @@ public:
 	static std::shared_ptr<FJiggaTrack> Training();
 	static constexpr const TCHAR* TrainingId = TEXT("training");
 
+	/** Stream a local file via Android. An empty path releases the preview. */
+	void Preview(const FString& Path = FString(), bool bVolumeOnly = false);
 	void Play(std::shared_ptr<FJiggaTrack> Track, double Position);
 	void Stop();
 	/** The song position heard at a CLOCK_MONOTONIC time in seconds. */

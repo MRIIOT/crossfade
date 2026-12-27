@@ -33,10 +33,17 @@ int32 SJiggaPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, co
 	const FSlateBrush* Brush = FCoreStyle::Get().GetBrush("WhiteBrush");
 	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 	if (LogoBrush.GetResourceObject())
-		FSlateDrawElement::MakeBox(Out, ++Layer, Geometry.ToPaintGeometry(FVector2f(796, 268), FSlateLayoutTransform(FVector2f(242, -12))), &LogoBrush, ESlateDrawEffect::None);
+		FSlateDrawElement::MakeBox(Out, ++Layer, Geometry.ToPaintGeometry(FVector2f(548, 184), FSlateLayoutTransform(FVector2f(366, -14))), &LogoBrush, ESlateDrawEffect::None);
 	for (const FJiggaCanvas::FItem& Item : Items)
 	{
 		Layer++;
+		if (UObject* Art = Item.Art.Get())
+		{
+			FSlateBrush Cover;
+			Cover.SetResourceObject(Art);
+			FSlateDrawElement::MakeBox(Out, Layer, Geometry.ToPaintGeometry(FVector2f(Item.Size), FSlateLayoutTransform(FVector2f(Item.At))), &Cover);
+			continue;
+		}
 		if (!Item.bText)
 		{
 			const FSlateRoundedBoxBrush Round(FLinearColor::White, Item.Radius);
