@@ -1,46 +1,45 @@
-# Why songs feel alike
+# How blocks follow the song
 
-Measured on the six songs in `og_sounds`. Repeat it with ffmpeg installed:
+Every song used to get the same blocks. The native Quest game now builds them from each song's own sounds. The WebXR game still has the fixed patterns.
+
+Test the native code on a PC, and compare the songs in a folder (needs Visual Studio's C++ tools and ffmpeg):
 
 ```powershell
-node tools/analyze-rhythm.mjs og_sounds normal
+pwsh tools/test-rhythm.ps1 -Songs og_sounds -Level Normal
 ```
 
-## Finding
+## What was wrong
 
-Every song gets the same blocks. The song sets only when each step happens.
+A fixed list of two-bar patterns and positions repeated in the same order in every chart. Beat detection supplied the tempo, beat times and swing, but nothing about which drums played or how busy the song was.
 
-`PHRASES` in `src/game.js` holds a fixed list of two-bar patterns for each difficulty, and `PATH` a fixed list of eight positions. Every chart starts at the first of each and repeats them in order. The C++ port does the same. Beat detection supplies the tempo, beat times and swing, but nothing about which drums or notes play, or how busy the song is.
+## How it works now
+
+`unreal/Source/Jigga/Core/JiggaPattern.cpp`:
+
+1. Measures the overall attack, kick and snare at every eighth note.
+2. Estimates the first beat of the bar from the kicks and snares, and splits the song into two-bar rows from there.
+3. Groups rows that sound alike at a similar level. They share one rhythm, with the sabers swapped on each repeat.
+4. Puts blocks on the strongest steps in each row. Busy rows get more, quiet rows fewer. Silence gets none.
+5. Puts kicks low, snares high and other sounds in between. On Normal and Hard, the biggest accents use both sabers where there is room.
+
+Limits on spacing, on cuts by one saber and on the balance between sabers keep it playable. Pulse training, and audio without a pulse, still use the fixed patterns.
 
 ## Measurements
 
-| | Easy | Normal | Hard |
+Six songs from `og_sounds`, two sabers. Before is the fixed patterns.
+
+| | Easy, before → now | Normal | Hard |
 |---|---|---|---|
-| Same block, saber or rest at the same step, between any two songs | 100% | 100% | 100% |
-| Same positions as well | 100% | 100% | 100% |
-| Different two-bar patterns in a whole song | 3 | 6 | 8 |
-| Blocks on the song's strongest sounds | 28% | 49% | 56% |
-| Expected from random placement | 22% | 37% | 48% |
-| Reachable with the same number of blocks per two bars | 77% | 79% | 80% |
-| Strongest sounds with no block | 72% | 51% | 44% |
-| Link between block density and how busy the music is (1 is perfect) | 0.02 | 0.13 | 0.00 |
+| Same block, saber or rest at the same step, between two songs | 100% → 68% | 100% → 47% | 100% → 38% |
+| Same positions as well | 100% → 64% | 100% → 40% | 100% → 24% |
+| Blocks on the song's strongest sounds | 28% → 61% | 49% → 73% | 56% → 82% |
+| Expected from random placement | 22% → 23% | 37% → 41% | 48% → 58% |
+| Strongest sounds with no block | 72% → 39% | 51% → 27% | 44% → 18% |
+| Link between block density and how busy the music is (1 is perfect) | 0.02 → 0.82 | 0.13 → 0.92 | 0.00 → 0.95 |
 
-- **The songs differ; the charts don't.** The songs' average grooves barely resemble each other (correlation 0.17). Putting the same number of blocks on each song's strongest sounds would make two songs agree on 58% of steps on Normal. Unrelated patterns this dense agree on about 54%.
-- **Timing isn't the problem.** Blocks land on the beat, and usually on some sound. They miss the sounds that stand out.
-- **Quiet and loud sections play the same.**
+The targets for Normal were at least 70% on strong sounds, under 65% agreement and a clear link to energy.
 
-"Strongest" means the loudest attacks across all frequencies on the eighth-note grid, counting as many steps as there are blocks. It is a stand-in for what a listener notices. It can't separate vocals from drums. Few strong sounds fall between eighth notes (3% on Normal, 7% on Hard), so the grid itself is adequate.
-
-## Recommendation
-
-Build each chart from the song, and keep the fixed patterns as playability rules only.
-
-1. Return the strength of the kick, snare and overall attack at each step from the tempo analysis. It is already computed, then discarded.
-2. Choose blocks by strength, with limits on spacing and on repeats for each saber.
-3. Vary the number of blocks with the energy of each section.
-4. Reuse a pattern when the music repeats, so that choruses feel familiar.
-5. Choose saber, height and chords from the sound. For example, put kicks low, snares high and the largest accents on both sabers.
-
-The analysis finds beats but not the first beat of the bar. Finding it would let patterns line up with musical phrases.
-
-Check the result with the same tool. On Normal, aim for at least 70% of blocks on strong sounds, under 65% agreement between songs, and a clear link between density and energy.
+- Agreement on Easy stays high because most steps are rests in every song.
+- Results vary by song. On Normal, Monochromatic has 52% of its blocks on the strongest sounds and Can I Get A has 89%.
+- "Strongest" means the loudest attacks across all frequencies. Block choice also weighs kicks and snares, so it differs from this measure on purpose.
+- The first beat of the bar is an estimate. Syncopated songs can start on another beat.

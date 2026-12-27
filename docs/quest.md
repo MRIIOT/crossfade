@@ -44,6 +44,6 @@ adb push og_sounds/. /sdcard/Android/data/com.jigga.game/files/Music/
 
 Uninstalling the app deletes those copies.
 
-The beat detection and cube patterns in `unreal/Source/Jigga/Core` are a C++ port of `src/tempo.js` and `src/game.js`. Change both together.
+The beat detection and block patterns are in `unreal/Source/Jigga/Core`. Check changes with `pwsh tools/test-rhythm.ps1`. [How blocks follow the song](rhythm-analysis.md) explains the patterns, which the web game doesn't share.
 
 `npm.cmd run apk:web` builds the earlier launcher in `android/`, which runs the web game in Quest Browser. It shares the native app's package name and has a lower version, so it can't be installed over it.

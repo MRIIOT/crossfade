@@ -1,5 +1,5 @@
-// Beat detection, cube charts and cutting. Plain C++, so it can be compiled and
-// compared with the web version (src/tempo.js and src/game.js) without Unreal.
+// Beat detection, cube charts and cutting. Plain C++, so that Tests/rhythm.cpp
+// can check it without Unreal.
 #pragma once
 
 #include <functional>
@@ -14,11 +14,20 @@ constexpr double Speed = 4;
 constexpr double Lead = 2;
 constexpr double Window = 0.16;
 
+// How suddenly the music, its kicks and its snares get louder in each frame.
+constexpr int SoundRate = 200;
+struct Sounds { std::vector<float> Flux, Kick, Snare; };
+
 struct Tempo
 {
 	double Bpm = 120, Offset = 0, Swing = 0.5;
 	std::vector<double> Beats;
+	Sounds Heard; // Empty without a clear pulse to follow
 };
+
+struct Options;
+// The beats that blocks may use: neither rushed nor far apart.
+std::vector<double> PlayableBeats(const Options& Setup);
 
 // Channels point at Count samples each, in the range -1 to 1.
 Tempo AnalyzeTempo(const std::vector<const float*>& Channels, size_t Count, double SampleRate);
