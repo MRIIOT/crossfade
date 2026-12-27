@@ -249,6 +249,7 @@ FString FJiggaAudio::TitleOf(const FString& File)
 		if (Match.FindNext()) Title = Title.Left(Match.GetMatchBeginning()) + Title.Mid(Match.GetMatchEnding());
 	};
 	Cut(TEXT("^YTSave\\.to_YouTube_Media_.{11}_"));
+	Cut(TEXT("\\s*\\[[^\\]\\s]{1,64}\\]$")); // The id that a downloaded song is filed under
 	Cut(TEXT("_\\d+_\\d+k$"));
 	Title = Title.Replace(TEXT("_"), TEXT(" ")).Replace(TEXT("-"), TEXT(" "));
 	Cut(TEXT("\\s+(lyrics?|official (music )?(audio|video))$"));

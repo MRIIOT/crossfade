@@ -273,7 +273,8 @@ def make_input():
         for key_name in keys:
             key = unreal.Key()
             key.import_text(key_name)
-            context.map_key(action, key)
+            mapping = context.map_key(action, key)
+            assert mapping.get_editor_property('action') == action, key_name
     assets.save_loaded_asset(context)
     unreal.log('Jigga: made controller mappings')
 

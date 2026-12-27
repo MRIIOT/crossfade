@@ -10,11 +10,14 @@
 #include "HeadMountedDisplayFunctionLibrary.h"
 #include "IOpenXRHMD.h"
 #include "InputAction.h"
+#include "InputMappingContext.h"
 #include "IXRTrackingSystem.h"
+#include "JiggaMusic.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "MotionControllerComponent.h"
 #include "ProceduralMeshComponent.h"
@@ -129,6 +132,22 @@ void AJiggaPawn::BeginPlay()
 		Actions[I] = LoadObject<UInputAction>(nullptr, *FString::Printf(TEXT("/Game/Jigga/%s.%s"), Names[I], Names[I]));
 		if (!Actions[I]) UE_LOG(LogJigga, Error, TEXT("Missing action %s. Run Scripts/make_content.py."), Names[I]);
 	}
+	// A button missing here would never reach the game.
+	const TCHAR* Keys[] = { TEXT("Left_Trigger"), TEXT("Right_Trigger"), TEXT("Left_X"), TEXT("Right_A"), TEXT("Left_Y"), TEXT("Right_B"), TEXT("Left_Menu") };
+	const int32 Owners[] = { LeftTrigger, RightTrigger, PauseButton, PauseButton, BackButton, BackButton, MenuButton };
+	const UInputMappingContext* Mapping = LoadObject<UInputMappingContext>(nullptr, TEXT("/Game/Jigga/IMC_Jigga.IMC_Jigga"));
+	int32 Bound = 0, Blank = 0;
+	for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Keys)); I++)
+	{
+		const FString Wanted = FString::Printf(TEXT("OculusTouch_%s_Click"), Keys[I]);
+		bool bFound = false;
+		if (Mapping)
+			for (const FEnhancedActionKeyMapping& Each : Mapping->GetMappings()) bFound |= Each.Key.ToString() == Wanted && Each.Action == Actions[Owners[I]];
+		if (bFound) Bound++;
+		else UE_LOG(LogJigga, Error, TEXT("Button %s isn't mapped. Run Scripts/make_content.py."), *Wanted);
+	}
+	if (Mapping) for (const FEnhancedActionKeyMapping& Each : Mapping->GetMappings()) Blank += !Each.Action;
+	UE_LOG(LogJigga, Display, TEXT("Buttons mapped: %d of %d, %d blank"), Bound, int32(UE_ARRAY_COUNT(Keys)), Blank);
 
 	Audio = MakeUnique<FJiggaAudio>();
 	LoadPrefs();
@@ -211,12 +230,21 @@ void AJiggaPawn::BeginPlay()
 	Page = FMath::Max(0, Songs.Find(Selected)) / SongsPerPage;
 #if !UE_BUILD_SHIPPING
 	// Development only: plays by itself, to test timing and rendering unattended.
+	FString Query, Id;
+	FParse::Value(FCommandLine::Get(), TEXT("JiggaSearch="), Query);
+	FParse::Value(FCommandLine::Get(), TEXT("JiggaFetch="), Id);
 	bButtonTest = FParse::Param(FCommandLine::Get(), TEXT("JiggaButtons"));
 	bDemo = FParse::Param(FCommandLine::Get(), TEXT("JiggaDemo")) || FPaths::FileExists(FPaths::ProjectSavedDir() / TEXT("demo.txt"));
 #if PLATFORM_ANDROID
 	if (FILE* Flag = fopen(TCHAR_TO_UTF8(*(FJiggaAudio::MusicFolder() / TEXT("../demo.txt"))), "r")) { bDemo = true; fclose(Flag); }
 	if (FILE* Flag = fopen(TCHAR_TO_UTF8(*(FJiggaAudio::MusicFolder() / TEXT("../buttons.txt"))), "r")) { bButtonTest = true; fclose(Flag); }
+	// The headset has no command line to type on, so a file with a query or an id starts a search or a fetch.
+	FFileHelper::LoadFileToString(Query, *(FJiggaAudio::MusicFolder() / TEXT("../search.txt")));
+	FFileHelper::LoadFileToString(Id, *(FJiggaAudio::MusicFolder() / TEXT("../fetch.txt")));
 #endif
+	Query.TrimStartAndEndInline();
+	Id.TrimStartAndEndInline();
+	if (!Query.IsEmpty() || !Id.IsEmpty()) FJiggaSource::Probe(Query, Id);
 #endif
 }
 
@@ -371,6 +399,8 @@ void AJiggaPawn::ReadInput(float Dt)
 			Pointing = H;
 		}
 	bPauseButton = bPressed[PauseButton] || bPressed[MenuButton];
+	// A and X also select, except where they pause and resume.
+	if (bPressed[PauseButton] && Mode != EMode::Playing && Mode != EMode::Paused) bTrigger = true;
 	bBackButton = bPressed[BackButton];
 }
 

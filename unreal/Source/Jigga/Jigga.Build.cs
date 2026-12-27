@@ -7,7 +7,7 @@ public class Jigga : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput" });
 		PrivateDependencyModuleNames.AddRange(new string[] {
-			"Slate", "SlateCore", "UMG", "HeadMountedDisplay", "XRBase", "OpenXRHMD", "ProceduralMeshComponent" });
+			"Slate", "SlateCore", "UMG", "HeadMountedDisplay", "XRBase", "OpenXRHMD", "ProceduralMeshComponent", "HTTP", "Json" });
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenXR");
 		if (Target.Platform == UnrealTargetPlatform.Android)
 		{
