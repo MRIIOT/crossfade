@@ -249,6 +249,7 @@ FString FJiggaAudio::TitleOf(const FString& File)
 		if (Match.FindNext()) Title = Title.Left(Match.GetMatchBeginning()) + Title.Mid(Match.GetMatchEnding());
 	};
 	Cut(TEXT("^YTSave\\.to_YouTube_Media_.{11}_"));
+	Cut(TEXT("\\s*\\[[^\\]\\s]{1,64}\\]$")); // The id that a downloaded song is filed under
 	Cut(TEXT("_\\d+_\\d+k$"));
 	Title = Title.Replace(TEXT("_"), TEXT(" ")).Replace(TEXT("-"), TEXT(" "));
 	Cut(TEXT("\\s+(lyrics?|official (music )?(audio|video))$"));
@@ -257,7 +258,7 @@ FString FJiggaAudio::TitleOf(const FString& File)
 	return Words.IsEmpty() ? TEXT("Untitled") : FString::Join(Words, TEXT(" "));
 }
 
-std::shared_ptr<FJiggaTrack> FJiggaAudio::Load(const FString& Path)
+std::shared_ptr<FJiggaTrack> FJiggaAudio::Load(const FString& Path, std::atomic<EStage>& Stage)
 {
 	auto Track = std::make_shared<FJiggaTrack>();
 	Track->Path = Path;
@@ -274,6 +275,7 @@ std::shared_ptr<FJiggaTrack> FJiggaAudio::Load(const FString& Path)
 		Track->Error = TEXT("Songs must be at least five seconds long.");
 		return Track;
 	}
+	Stage.store(EStage::Analyze);
 	const double Decoded = FPlatformTime::Seconds();
 	{
 		std::vector<float> Left(Count), Right(Count);
@@ -284,6 +286,7 @@ std::shared_ptr<FJiggaTrack> FJiggaAudio::Load(const FString& Path)
 		}
 		Track->Beat = jigga::AnalyzeTempo({ Left.data(), Right.data() }, Count, SampleRate);
 	}
+	Stage.store(EStage::Prepare);
 	const double Analyzed = FPlatformTime::Seconds();
 	Resample(Track->Samples, SampleRate, Rate);
 	Track->SampleRate = Rate;

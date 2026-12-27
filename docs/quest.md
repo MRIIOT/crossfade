@@ -16,6 +16,12 @@ pwsh tools/build-native.ps1 -Install
 
 Open **Jigga** from the app library under **Unknown Sources**. Add `-Content` after editing the shaders in `unreal/Scripts/make_content.py`, and `-Configuration Shipping` for a build without logging.
 
+## Nightfall menu
+
+In the [Nightfall menu](menu/nightfall-native.png), point at a track and pull either trigger. The spinning ring follows decoding, rhythm analysis and preparation for playback. Short stages can finish between frames. When the song is ready, the bar shows its BPM, duration and **Play**. Use the arrows to browse five tracks per page.
+
+Choose **Easy**, **Normal** or **Hard**, then **Left**, **Right** or **Both** for the sabers. Open **Settings** for volume and beat delay. Select **Done** or press B/Y to return to the difficulty controls. If the cubes arrive early, increase the delay.
+
 | Control | Action |
 |---|---|
 | Trigger | Select |

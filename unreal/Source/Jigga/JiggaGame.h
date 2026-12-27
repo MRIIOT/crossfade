@@ -92,6 +92,9 @@ private:
 	TSharedPtr<SJiggaPanel> MenuPanel, HudPanel;
 	FJiggaCanvas Menu;
 	FString MenuKey, HudKey;
+	UPROPERTY() TObjectPtr<UTexture2D> Nightfall;
+	bool bSettings = false;
+	std::atomic<FJiggaAudio::EStage> LoadStage{ FJiggaAudio::EStage::Decode };
 
 	EMode Mode = EMode::Menu;
 	TUniquePtr<FJiggaAudio> Audio;

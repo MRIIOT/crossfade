@@ -31,7 +31,8 @@ public:
 	static TArray<FString> FindSongs();
 	static FString TitleOf(const FString& File);
 	/** Decode and analyze. Takes seconds, so call it from a worker thread. */
-	static std::shared_ptr<FJiggaTrack> Load(const FString& Path);
+	enum class EStage { Decode, Analyze, Prepare };
+	static std::shared_ptr<FJiggaTrack> Load(const FString& Path, std::atomic<EStage>& Stage);
 	static std::shared_ptr<FJiggaTrack> Training();
 	static constexpr const TCHAR* TrainingId = TEXT("training");
 
