@@ -1,9 +1,11 @@
 #include "JiggaPanel.h"
+#include "Core/PreviewPulse.h"
 #include "Engine/Texture2D.h"
 #include "Fonts/FontMeasure.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Rendering/DrawElements.h"
+#include "Rendering/SlateRenderer.h"
 #include "Styling/CoreStyle.h"
 
 void FJiggaCanvas::Image(UObject* Texture, double X, double Y, double W, double H, FLinearColor Tint, bool bSpin)
@@ -67,6 +69,13 @@ void FJiggaCanvas::Button(double X, double Y, double W, double H, const FString&
 	if (Action) Buttons.Add({ Label, FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), MoveTemp(Action) });
 }
 
+void SJiggaPanel::SetNod(float Value)
+{
+	if (Nod == Value) return;
+	Nod = Value;
+	Invalidate(EInvalidateWidgetReason::Paint);
+}
+
 // Laser motion must repaint even while the cached menu and hover target stay unchanged.
 void SJiggaPanel::SetTips(FVector2D Left, FVector2D Right)
 {
@@ -90,7 +99,48 @@ int32 SJiggaPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, co
 		{
 			FSlateBrush Cover;
 			Cover.SetResourceObject(Art);
-			if (Item.UV.bIsValid) Cover.SetUVRegion(Item.UV);
+			if (Item.bPortrait)
+			{
+				// The glasses stay almost level as the head comes forward. Only the
+				// neck flexes between the rigid face and the anchored collar.
+				const FVector2f SizePx(Item.Size);
+				const auto Handle = FSlateApplication::Get().GetRenderer()->GetResourceHandle(Cover, SizePx, 1.f);
+				const auto& Transform = Geometry.GetAccumulatedRenderTransform();
+				TArray<FSlateVertex> Vertices;
+				Vertices.Reserve(28);
+				const auto Pose = jigga::PortraitPose(Nod);
+				const FVector2f Offset((Pose.X - 6.f) * 1.48f, (Pose.Y - 2.f) * 1.48f);
+				auto Row = [&](float Y, float Neck, float Jacket)
+				{
+					for (float X : {0.f, .36f, .65f, 1.f})
+					{
+						const FVector2f Local(X, Y);
+						const float Weight = X > 0 && X < 1 ? Neck : Jacket;
+						const FVector2f Tilt = FVector2f(.39f - Y, X - .52f) * SizePx * Pose.Tilt;
+						const FVector2f Position = FVector2f(Item.At) + Local * SizePx + (Offset + Tilt) * Weight;
+						// Upright drawing in the top middle cell of the 3 by 2 atlas.
+						const FVector2f UV((1.f + X) / 3.f, Y * .5f);
+						Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, Position, UV, FColor::White));
+					}
+				};
+				Row(0, 1, 1);
+				Row(.5f, 1, 1);
+				Row(.62f, 1, .55f);
+				Row(.68f, .91f, .05f);
+				Row(.76f, .37f, 0);
+				Row(.84f, 0, 0);
+				Row(1, 0, 0);
+				static const TArray<SlateIndex> Indices = [] {
+					TArray<SlateIndex> Result;
+					for (int R = 0; R < 6; ++R)
+						for (int C = 0; C < 3; ++C)
+							for (int Corner : {0,1,4, 4,1,5}) Result.Add(R*4 + C + Corner);
+					return Result;
+				}();
+				FSlateDrawElement::MakeCustomVerts(Out, Layer, Handle, Vertices, Indices, nullptr, 0, 0);
+				continue;
+			}
+			else if (Item.UV.bIsValid) Cover.SetUVRegion(Item.UV);
 			else if (const auto* Texture = Cast<UTexture2D>(Art); Texture && Item.Size.X == Item.Size.Y && Texture->GetSizeX() != Texture->GetSizeY())
 			{
 				const FVector2f Pixels(Texture->GetSizeX(), Texture->GetSizeY());
