@@ -811,6 +811,7 @@ void FJiggaAudio::Render(int16* Out, int32 Frames, int64 FirstFrame)
 		for (int32 I = 0; I < Frames; I++, NextFrame++)
 		{
 			// Dips within 3 ms and swells back over a tenth of a second.
+			if (DuckWait > 0 && --DuckWait == 0) Ducked = FMath::Max(Ducked, DuckNext);
 			DuckNow += (Ducked - DuckNow) * (Ducked > DuckNow ? .007f : .0006f);
 			Ducked *= .9995f;
 			if (NextFrame >= 0 && NextFrame < Count)
@@ -821,7 +822,9 @@ void FJiggaAudio::Render(int16* Out, int32 Frames, int64 FirstFrame)
 	{
 		if (!Voice.Sound) continue;
 		const std::vector<int16>& From = *Voice.Sound;
-		for (int32 I = 0; I < Frames && Voice.At + 1 < From.size(); I++, Voice.At += Voice.Pitch)
+		const int32 First = int32(FMath::Min<int64>(Voice.Wait, Frames));
+		Voice.Wait -= First;
+		for (int32 I = First; I < Frames && Voice.At + 1 < From.size(); I++, Voice.At += Voice.Pitch)
 		{
 			const size_t K = size_t(Voice.At);
 			const float V = FMath::Lerp(float(From[K]), float(From[K + 1]), float(Voice.At - K)) * SoundGain;
@@ -845,19 +848,28 @@ void FJiggaAudio::Render(int16* Out, int32 Frames, int64 FirstFrame)
 	}
 }
 
-void FJiggaAudio::Duck(float Depth)
+int64 FJiggaAudio::Until(double Beat) const
 {
-	std::lock_guard<std::mutex> Guard(Lock);
-	Ducked = FMath::Max(Ducked, Depth);
+	if (Beat < 0 || !Song) return 0;
+	// Never long: only a cut's few hundredths of a second.
+	const int64 Wait = int64(Beat * Rate) - NextFrame;
+	return Wait > 0 && Wait < Rate / 4 ? Wait : 0;
 }
 
-void FJiggaAudio::Cue(const TCHAR* Name, float Gain, double From, float Pan, float Pitch)
+void FJiggaAudio::Duck(float Depth, double Beat)
+{
+	std::lock_guard<std::mutex> Guard(Lock);
+	DuckNext = FMath::Max(DuckWait > 0 ? DuckNext : 0, Depth);
+	DuckWait = FMath::Max<int64>(1, Until(Beat));
+}
+
+void FJiggaAudio::Cue(const TCHAR* Name, float Gain, double From, float Pan, float Pitch, double Beat)
 {
 	const auto* Found = Sounds.Find(Name);
 	UE_LOG(LogJiggaAudio, Verbose, TEXT("Sound %s%s"), Name, Found ? TEXT("") : TEXT(" is missing"));
 	if (!Found) return;
 	std::lock_guard<std::mutex> Guard(Lock);
-	Voices[NextVoice++ % UE_ARRAY_COUNT(Voices)] = { Found->Get(), FMath::Max(0.0, From) * Rate, { Gain * FMath::Min(1.f, 1 - Pan), Gain * FMath::Min(1.f, 1 + Pan) }, Pitch };
+	Voices[NextVoice++ % UE_ARRAY_COUNT(Voices)] = { Found->Get(), FMath::Max(0.0, From) * Rate, { Gain * FMath::Min(1.f, 1 - Pan), Gain * FMath::Min(1.f, 1 + Pan) }, Pitch, Until(Beat) };
 }
 
 std::shared_ptr<FJiggaTrack> FJiggaTrack::Slowed(double Factor) const

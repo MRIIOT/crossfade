@@ -135,6 +135,8 @@ Open **Settings**, then **Voice & words**. Each model unlocks the options beside
 
 The sounds in `unreal/Content/Sfx` were made with ElevenLabs. To make one again, delete it or name it, and give the file that holds your API key: `python tools/make-sfx.py path/to/key.txt Bomb`. Keep the key out of Git. `keys/` is ignored.
 
+The hits (`Hit`, `Clean` and `Double`) are cut from recordings of a real drum kit instead, by `tools/make-cuts.py`. The recordings are from [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums) by Versilian Studios, released under CC0.
+
 [The running list](docs/roadmap.md) shows what is built and what might come next.
 
 ## Test

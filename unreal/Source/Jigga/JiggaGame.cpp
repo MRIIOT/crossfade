@@ -1283,12 +1283,13 @@ void AJiggaPawn::ShowCubes(double Time)
 			double Size = FMath::Min3(1.0, (jigga::Lead - Eta) * 4, 1 + Eta * 6);
 			// A phrase to play from memory shows only a glimpse, far away.
 			if (N.bEcho) Size = FMath::Min(Size, (Eta - 1.45) * 5);
-			const FVector At = ::ToWorld(N.Position.X, N.Position.Y + jigga::Slope(Eta), FMath::Min(N.Position.Z, -0.62));
+			const jigga::Vec Off = jigga::Entry(N, Eta);
+			const FVector At = ::ToWorld(N.Position.X + Off.X, N.Position.Y + Off.Y, FMath::Min(N.Position.Z, -0.62));
 			const FVector Scale(FMath::Max(0.001, jigga::CubeSize * Size));
 			// The halves of a censored word stay square to each other.
 			// A diagonal cut tilts the whole block, so blocks turn only slightly on their way in.
 			const FQuat Tilt(FVector::ForwardVector, jigga::IsTilted(N.Cut) ? UE_PI / 4 : 0);
-			const FQuat Turn = FRotator(0, 0, N.Bleep ? 0 : (N.Side ? -1 : 1) * FMath::RadiansToDegrees(0.05 * FMath::Max(0.0, Eta))).Quaternion();
+			const FQuat Turn = FRotator(0, 0, N.Bleep ? 0 : (N.Side ? -1 : 1) * FMath::RadiansToDegrees(0.05 * FMath::Max(0.0, Eta) + .9 * Off.Y)).Quaternion();
 			Cube.Block->SetWorldLocationAndRotation(At, Turn * Tilt);
 			Cube.Block->SetWorldScale3D(Scale);
 			Cube.Block->SetMaterial(0, CubeSkins[N.Side]);

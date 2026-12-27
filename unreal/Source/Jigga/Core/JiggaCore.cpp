@@ -1054,11 +1054,9 @@ Vec Follow(const Note& N, double Time)
 	const double U = N.Hold > 0 ? std::clamp((Time - N.Time) / N.Hold, 0.0, 1.0) : 0;
 	// One curve, which leaves the way the first cut goes and arrives the way the next one does.
 	const Vec Out = Direction(N.Flow), In = Direction(N.EndFlow);
-	constexpr double Sweep = 0.8;
+	constexpr double Sweep = 1.1;
 	const double S = U * U * (3 - 2 * U), A = Sweep * U * (1 - U) * (1 - U), B = Sweep * U * U * (U - 1);
-	// Bow away from the other saber, so that it reads as an arc from behind.
-	const double Bow = (N.Position.X + N.End.X < 0 ? -0.5 : 0.5) * U * (1 - U);
-	return { N.Position.X + (N.End.X - N.Position.X) * S + A * Out.X + B * In.X + Bow, N.Position.Y + (N.End.Y - N.Position.Y) * S + A * Out.Y + B * In.Y, HitZ };
+	return { N.Position.X + (N.End.X - N.Position.X) * S + A * Out.X + B * In.X, N.Position.Y + (N.End.Y - N.Position.Y) * S + A * Out.Y + B * In.Y, HitZ };
 }
 
 Vec DodgeWell(const std::vector<Wall>& Walls, double Time)

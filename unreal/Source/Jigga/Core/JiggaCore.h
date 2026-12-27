@@ -98,7 +98,7 @@ struct Blade { Hand Side; Vec Base, Tip; };
 // Side is -1 to block the left half, 1 the right half or 0 for above.
 struct Wall { double From, To; int Side; double Speed = 4; };
 // How near its path a saber has to be to feel it at all, and to feel all of it.
-constexpr double TrailReach = 0.42, TrailCore = 0.05, TrailShare = 0.35;
+constexpr double TrailReach = 0.6, TrailCore = 0.05, TrailShare = 0.3;
 // A trail counts between the swings through its two blocks.
 constexpr double TrailStart = 0.25, TrailStop = 0.3;
 constexpr double WallEdge = 0.06, WallBottom = -0.18, HeadSize = 0.08;
@@ -108,8 +108,19 @@ constexpr double BombSize = 0.12;
 struct Drop { double From, Time, To; };
 // Where the middle of the blocks is over time, so the player moves with the song.
 struct Way { std::vector<std::pair<double, double>> Points; double At(double Time) const; };
-// Blocks come in down a slope, so that a near one doesn't hide the arrow behind it.
-inline double Slope(double Eta) { const double Up = std::min(0.85, std::max(0.0, Eta - 0.22)); return Up - 0.35 * Up * Up; }
+// Where a block still is from its place, as it swoops in from the side or from above.
+// Once there it comes straight on, at the height where it is cut.
+constexpr double Arrival = 0.5;
+inline Vec Entry(const Note& N, double Eta)
+{
+	const double Left = std::clamp(1 - (Lead - Eta) / Arrival, 0.0, 1.0), Off = Left * Left * Left, Out = N.Side == Right ? 1 : -1;
+	switch ((N.Id >= 0 ? N.Id / 2 : 0) % 3)
+	{
+	case 0: return { Out * 3.4 * Off, 0.9 * Off, 0 };
+	case 1: return { Out * 1.2 * Off, 3.0 * Off, 0 };
+	default: return { Out * 2.6 * Off, 2.2 * Off, 0 };
+	}
+}
 struct Chart { Way Middle; std::vector<Note> Notes; std::vector<Wall> Walls; std::vector<Bomb> Bombs; std::vector<Drop> Drops; std::vector<double> Bars; };
 
 Chart MakeLevel(const Options& Setup);

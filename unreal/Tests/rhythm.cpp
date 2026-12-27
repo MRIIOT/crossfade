@@ -65,11 +65,12 @@ void CheckPlayable(const std::string& Name, const Options& O)
 		auto Turn = [](int A, int B) { const int D = std::abs(A - B) % 8; return std::min(D, 8 - D); };
 		// Any way will do for a censored word, and what follows leaves time to wind up.
 		if (N.Bleep || (Before && Before->Bleep)) { Before = &N; continue; }
-		if (Before && N.Time - Before->Time < 1.2) 
+		if (Before && N.Time - Before->Time < 2.9)
 		{
-			// A saber may repeat its direction to join a pair, given time.
-			const bool bRewound = (N.Time - Before->Time >= 0.5 && Times[N.Time] == 2) || Before->Hold > 0;
-			Jerks += N.Cut != AnyWay && !bRewound && Turn(N.Cut, (Before->Cut + 4) % 8) > (N.Time - Before->Time < 0.6 ? 1 : 3);
+			// Only the landing of a drop may ask for the same direction twice.
+			bool bRewound = false;
+			for (const Drop& D : Made.Drops) bRewound |= std::abs(N.Time - D.Time) < 0.01 && Times[N.Time] == 2;
+			Jerks += N.Cut != AnyWay && !bRewound && Turn(N.Cut, (Before->Cut + 4) % 8) > 1;
 		}
 		const Note* Other = Swung[1 - N.Side];
 		if (N.Cut != AnyWay && Other && Other->Time == N.Time) Opposed += N.Cut != (12 - Other->Cut) % 8 && Turn(N.Cut, Other->Cut) > 2;
@@ -407,7 +408,7 @@ void Elements()
 			Check(To != Notes.end() && std::abs(To->Time - N.Time - N.Hold) < 1e-6 && std::hypot(To->Position.X - End.X, To->Position.Y - End.Y) < 1e-6, "a trail doesn't end on a block");
 			Joined++;
 			double Felt = 2;
-			for (double Off : { 0.05, 0.15, 0.25, 0.33, 0.6 })
+			for (double Off : { 0.05, 0.15, 0.25, 0.33, 0.85 })
 			{
 				Game G(O);
 				double Grip = 0;

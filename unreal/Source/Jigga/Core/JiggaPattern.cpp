@@ -32,6 +32,7 @@ enum Kind { Kick, Other, Snare };
 // middle itself moves, so nobody has to stretch both ways at once.
 constexpr double Widths[8] = { 0.24, 0.32, 0.27, 0.36, 0.24, 0.33, 0.38, 0.28 };
 constexpr double Heights[3] = { -0.59, -0.40, -0.24 };
+constexpr double Rested = 3; // Seconds after which a saber may start over
 constexpr double Nudges[3] = { 0, 0.03, -0.03 };
 
 // Strength of each sound at one step, where 1 is the song's average.
@@ -433,6 +434,12 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 			Hits.push_back({ G.Mean[J], Time, J * 2 / R.Parts, Uses[I].second % 2 == 1, I, J, When, G.Big[J] });
 		}
 	}
+	std::vector<bool> Skipped(Hits.size());
+	for (bool bAgain = true; bAgain;)
+	{
+	bAgain = false;
+	Out.clear();
+	int Single = -1; // The first hit since both sabers last moved together
 	int Counts[2] = {}, Side = 1, Streak = 0;
 	double Last[2] = { -Never, -Never };
 	// Each saber swings back the way it came. Its angle turns gradually, and
@@ -463,14 +470,14 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 	auto Down = [&](int Hand, double Time, Kind Drum)
 	{
 		const Stroke& S = Strokes[Hand];
-		return Time - S.Time > 1.2 ? Drum != Snare : !S.bDown;
+		return Time - S.Time > Rested ? Drum != Snare : !S.bDown;
 	};
 	auto Swing = [&](int Hand, const Hit& H, Kind Drum, bool bDown)
 	{
 		constexpr int Leans[4] = { 2, -1, 1, 0 };
 		Stroke& S = Strokes[Hand];
 		int Lean = std::clamp(Drum == Kick ? 0 : Drum == Snare ? 1 : Leans[(H.Index + H.Index / 4) % 4], R.Outward, R.Inward);
-		if (H.Time - S.Time < 0.6) Lean = std::clamp(Lean, S.Lean - 1, S.Lean + 1);
+		if (H.Time - S.Time < Rested) Lean = std::clamp(Lean, S.Lean - 1, S.Lean + 1);
 		S = { H.Time, bDown, Lean };
 		// For the right hand: down, leaning in to the left. Up strokes reverse it.
 		int Cut = 6 - Lean;
@@ -482,6 +489,8 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 	{
 		Step S{ H.Time, Which, Lane, Width, Height, Cut };
 		S.Hold = Hold;
+		// A saber that has just come down is waiting low, so the next block is there too.
+		S.Height = std::clamp(S.Height + (Strokes[Hand].bDown ? 0.09 : -0.09), -0.62, -0.21);
 		S.Row = H.Row;
 		S.Slot = H.Slot;
 		S.Lean = Strokes[Hand].Lean;
@@ -513,9 +522,9 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 				if (First < 0) continue;
 				const double Gap = Rows[This][Out[First].Slot].Time - Out[Final].Time - Out[Final].Hold;
 				// The phrase has to lead back into itself. Shorten it until it does.
-				if (Gap >= 1.2 || (Gap >= std::max(R.Same, Out[Final].Hold ? 0.3 : 0.0) && Turn(Out[First].Cut, Out[Final].Cut + 4) <= (Gap < 0.6 ? 1 : 3))) continue;
+				if (Gap >= Rested || (Gap >= std::max(R.Same, Out[Final].Hold ? 0.3 : 0.0) && Turn(Out[First].Cut, Out[Final].Cut + 4) <= 1)) continue;
 				const double Time = Out[Final].Time;
-				Out.erase(std::remove_if(Out.begin(), Out.end(), [&](const Step& S) { return S.Time == Time; }), Out.end());
+				Out.erase(std::remove_if(Out.begin(), Out.end(), [&](const Step& S) { return S.Time >= Time; }), Out.end());
 				bAgain = true;
 			}
 		}
@@ -544,8 +553,10 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 	for (size_t I = 0; I < Hits.size(); I++)
 	{
 		const Hit& H = Hits[I];
+		if (Skipped[I]) continue;
 		if (Echo[H.Row])
 		{
+			Single = -1;
 			if (Played != H.Row) Replay(H.Row);
 			Played = H.Row;
 			continue;
@@ -557,12 +568,26 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 		const bool bSolo = Setup.Sabers == 1;
 		// Both sabers go the same way. One that isn't ready needs time to wind up.
 		const bool bLeft = Down(0, H.Time, Drum), bRight = Down(1, H.Time, Drum);
-		const bool bReady[2] = { H.Time - Strokes[bLeft ? 0 : 1].Time >= 0.5, H.Time - Strokes[bLeft ? 1 : 0].Time >= 0.5 };
-		// Raising the saber that would go down takes the first, lowering the other the second.
 		const bool bBig = H.bBig || (R.Pairs > 0 && (H.When == Landing || (H.When == Moment::After && H.Heard.Tick % (2 * R.Parts) == 0)));
-		if (bBig && Busy[0] < H.Time && Busy[1] < H.Time && std::min(Before, After) >= R.Pair && (bSolo || bLeft == bRight || bReady[0] || bReady[1]))
+		if (bBig && Busy[0] < H.Time && Busy[1] < H.Time && std::min(Before, After) >= R.Pair
+			&& !bSolo && bLeft != bRight)
 		{
-			const bool bDown = bSolo ? Down((int)Setup.Solo, H.Time, Drum) : bLeft == bRight ? bLeft : bReady[1];
+			// One saber is up and the other down. Leave out the least of the hits since
+			// they last matched, so that neither has to repeat a stroke.
+			int Least = -1;
+			auto Matters = [&](const Hit& Each) { return Each.Heard.Weight() + (Each.Heard.Tick % R.Parts ? 0 : 1.5) + (Each.When == Usual ? 0 : 1); };
+			for (int J = std::max(0, Single); J < (int)I; J++)
+				if (!Skipped[J] && !Echo[Hits[J].Row] && Hits[J].When != Landing && Single >= 0 && (Least < 0 || Matters(Hits[J]) < Matters(Hits[Least]))) Least = J;
+			if (Least >= 0 && (Hits[Least].Heard.Tick % R.Parts || H.When == Landing || int(I) - Single > 3))
+			{
+				Skipped[Least] = bAgain = true;
+				break;
+			}
+		}
+		if (bBig && Busy[0] < H.Time && Busy[1] < H.Time && std::min(Before, After) >= R.Pair && (bSolo || bLeft == bRight || H.When == Landing))
+		{
+			Single = -1;
+			const bool bDown = bSolo ? Down((int)Setup.Solo, H.Time, Drum) : bLeft == bRight ? bLeft : true;
 			if (bSolo) { const int Way = Swing(Setup.Solo, H, Kick, bDown); Put(H, Side, 0, Width, Height, Setup.Solo, Way); }
 			else for (int Hand = 0; Hand < 2; Hand++) { const int Way = Swing(Hand, H, Kick, bDown); Put(H, Hand, Hand ? 1 : -1, Width, Height, Hand, Way); }
 			Last[0] = Last[1] = H.Time;
@@ -570,10 +595,11 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 			Streak = 0;
 			continue;
 		}
+		if (Single < 0) Single = (int)I;
 		// Kicks lean left and snares right, swapping on each repeat. Otherwise
 		// alternate. Neither saber has to rush, or do most of the work.
 		int Next = Drum == Other || Before < 0.4 ? 1 - Side : (Drum == Snare) != H.bMirrored ? 1 : 0;
-		if (Counts[Next] - Counts[1 - Next] >= 3) Next = 1 - Next;
+		if (Counts[Next] - Counts[1 - Next] >= (Mods.bMemory ? 2 : 3)) Next = 1 - Next;
 		if (H.Time - Last[Next] < R.Same || (Next == Side && Streak >= 2)) Next = Last[0] < Last[1] ? 0 : Last[1] < Last[0] ? 1 : 1 - Next;
 		if (bSolo ? Busy[Setup.Solo] > H.Time : Busy[0] > H.Time || Busy[1] > H.Time)
 		{
@@ -599,6 +625,7 @@ std::vector<Step> SongPattern(const Options& Setup, const std::vector<double>& G
 			if (!bSolo) Tied = Side;
 		}
 		Put(H, Side, Side ? 1 : -1, Width, Height, Hand, Way, Hold);
+	}
 	}
 	return Out;
 }

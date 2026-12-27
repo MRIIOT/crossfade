@@ -63,7 +63,7 @@ void AJiggaPawn::Surge(float Strength)
 void AJiggaPawn::ResetEffects()
 {
 	Lights.Clear();
-	for (TArray<FVector>& Each : Trace) Each.Reset();
+	for (TArray<FPose>& Each : Trace) Each.Reset();
 	EdgeFlash = Heat = Sweep = Bang = Reward = 0;
 	LastCutTime = -100;
 	for (FBuzz& Each : Buzz) Each = {};
@@ -144,24 +144,21 @@ void AJiggaPawn::React(const jigga::Event& Event, double Time)
 	if (bWrong) Audio->Cue(TEXT("Wrong"), .5f);
 	else
 	{
-		// Every hit is built from layers: the crack of contact, a punch, the slice and
-		// what falls away. Low blocks punch deeper, and a streak adds a chord on top.
-		const float Pan = Event.Note.Side ? .3f : -.3f, Pitch = FMath::FRandRange(.96f, 1.04f) * (Event.Note.Position.Y < -.5 ? .9f : Event.Note.Position.Y > -.33 ? 1.12f : 1.f);
-		const TCHAR* Slices[] = { TEXT("Cut1"), TEXT("Cut2"), TEXT("Cut3") };
-		Audio->Duck(bPerfect ? .5f : .4f);
-		Audio->Cue(TEXT("Crack"), .75f, 0, Pan, FMath::FRandRange(.93f, 1.07f));
-		Audio->Cue(TEXT("Punch"), bPerfect ? 1.05f : .9f, 0, Pan * .4f, Pitch);
-		Audio->Cue(Slices[FMath::RandHelper(3)], .6f, 0, Pan, FMath::FRandRange(.95f, 1.05f));
-		Audio->Cue(TEXT("Shards"), .28f + .003f * Event.Quality, 0, Pan * 2, FMath::FRandRange(.9f, 1.1f));
-		if (bPerfect) Audio->Cue(TEXT("Perfect"), .22f + .22f * Heat, 0, Pan);
+		// A quick slice with a tight thump under it. An early cut waits for the beat, so
+		// that the player's hits sound like part of the song. No two in a row are the same.
+		const TCHAR* Hits[] = { TEXT("Hit1"), TEXT("Hit2"), TEXT("Hit3"), TEXT("Hit4") };
+		const TCHAR* Cleans[] = { TEXT("Clean1"), TEXT("Clean2"), TEXT("Clean3"), TEXT("Clean4") };
+		LastHit = (LastHit + 1 + FMath::RandHelper(3)) % 4;
+		Audio->Duck(.3f, Event.Note.Time);
+		Audio->Cue((bPerfect ? Cleans : Hits)[LastHit], bPerfect ? .95f : .85f, 0, Event.Note.Side ? .22f : -.22f, FMath::FRandRange(.97f, 1.03f), Event.Note.Time);
 	}
 	Rumble(H, bWrong ? .5f : 1, bWrong ? .08f : bPerfect ? .2f : .15f, 0);
 	if (Event.Note.Time == LastCutTime && !Event.Note.Bleep)
 	{
 		// Both of a pair: one deep hit, with light between them.
-		Audio->Cue(TEXT("Double"), 1.05f);
+		Audio->Cue(FMath::RandBool() ? TEXT("Double1") : TEXT("Double2"), 1, 0, 0, 1, Event.Note.Time);
 		for (int32 Side = 0; Side < 2; Side++) if (bTracked[Side]) Rumble(Side, 1, .32f, 0);
-		Audio->Duck(.65f);
+		Audio->Duck(.45f, Event.Note.Time);
 		Bang = 1;
 		const FVector Middle = (At + LastCutAt) / 2;
 		Lights.Spark(Middle, (At - LastCutAt) * 7, White, .22f, 6, 0);
@@ -194,8 +191,8 @@ void AJiggaPawn::React(const jigga::Event& Event, double Time)
 	{
 		// Every ten in a row send a wave through the world, each larger than the last.
 		const float Strength = FMath::Min(1.f, Game->Combo / 60.f);
-		Audio->Cue(TEXT("Boost"), .4f + .3f * Strength, 0, 0, FMath::Min(1.35f, 1 + Game->Combo / 200.f));
-		Audio->Cue(TEXT("Double"), .5f + .4f * Strength);
+		Audio->Cue(TEXT("Boost"), .25f + .15f * Strength);
+		Audio->Cue(TEXT("Double1"), .5f + .4f * Strength, 0, 0, .85f, Event.Note.Time);
 		Feedback = FString::Printf(TEXT("%d STREAK"), Game->Combo);
 		FeedbackUntil = Time + 1;
 		Surge(.5f + .5f * Strength);
@@ -368,7 +365,7 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 		for (const jigga::Bomb& Each : Game->Bombs)
 		{
 			if (Each.Time > Time + jigga::Lead || Balls == Bombs.Num()) break;
-			const FVector At = ToWorld(Each.Position) + FVector(0, 0, 100 * jigga::Slope(Each.Time - Time));
+			const FVector At = ToWorld(Each.Position);
 			const float Size = FMath::Clamp((jigga::Lead - (Each.Time - Time)) * 4, .01, 1.);
 			Bombs[Balls]->SetWorldLocationAndRotation(At, FRotator(Time * 90 + Each.Id * 50, Time * 130, 0));
 			Bombs[Balls]->SetWorldScale3D(FVector(Size));
@@ -383,7 +380,7 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 			if (N.Bleep > LastBleep) { LastBleep = N.Bleep; Audio->Cue(TEXT("Crackle"), .3f); }
 			const double Eta = N.Time - Time;
 			const float Size = FMath::Clamp((jigga::Lead - Eta) * 4, .01, 1.) * jigga::CubeSize * 50;
-			const FVector At = ToWorld(N.Position) + FVector(-Size - 1.5, 0, 100 * jigga::Slope(Eta));
+			const FVector At = ToWorld(N.Position) + FVector(-Size - 1.5, 100 * jigga::Entry(N, Eta).X, 100 * jigga::Entry(N, Eta).Y);
 			auto On = [&](double Y, double Z) { return At + FVector(0, Y * Size, Z * Size); };
 			// #! across the two halves, in light.
 			if (N.Side == jigga::Left)
@@ -418,16 +415,21 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 		// ---- Trails to follow
 		auto Ribbon = [&](const jigga::Note& N, bool bActive, float Grip)
 		{
-			const double From = FMath::Max(Time, N.Time), To = FMath::Min(N.Time + N.Hold, Time + 2.1);
+			// It grows out of its first block, once that is in place, and reaches the other as that lands.
+			const double From = FMath::Max(Time, N.Time), To = FMath::Min(N.Time + N.Hold, Time + jigga::Lead - jigga::Arrival);
 			if (To - From < .01) return;
-			const FLinearColor Color = Neon[N.Side] * (Grip > 0 ? .6f + .4f * Grip : bActive ? .45f : .7f);
-			auto At = [&](double When) { const jigga::Vec P = jigga::Follow(N, When); return ::ToWorld(P.X, P.Y + jigga::Slope(When - Time), FMath::Min(-.6, jigga::HitZ + N.Speed * (Time - When))); };
-			constexpr int32 Steps = 30;
-			FVector Path[Steps + 1];
-			for (int32 I = 0; I <= Steps; I++) Path[I] = At(FMath::Lerp(From, To, double(I) / Steps));
-			Lights.Band(Path, 34, Color * .5f);
-			Lights.Band(Path, 15, Color);
-			Lights.Band(Path, 5, White * (.55f + .45f * Grip));
+			const FLinearColor Color = Neon[N.Side] * (Grip > 0 ? .7f + .3f * Grip : bActive ? .55f : .75f);
+			auto At = [&](double When) { const jigga::Vec P = jigga::Follow(N, When); return ::ToWorld(P.X, P.Y, jigga::HitZ + N.Speed * (Time - When)); };
+			// The joints stay at fixed places in the song. Moving them along would make it shimmer.
+			constexpr double Step = 1 / 36.;
+			TArray<FVector, TInlineAllocator<80>> Path;
+			Path.Add(At(From));
+			for (double When = (FMath::FloorToDouble(From / Step) + 1) * Step; When < To - .002; When += Step) if (When > From + .002) Path.Add(At(When));
+			Path.Add(At(To));
+			const bool bWhole = To >= N.Time + N.Hold - .001;
+			Lights.Tube(Path, 36, Color * .35f, bWhole);
+			Lights.Tube(Path, 17, Color, bWhole);
+			Lights.Tube(Path, 5.5, White * (.6f + .4f * Grip), bWhole);
 			// Show where the saber belongs until it gets there.
 			if (bActive) Lights.Glow(Path[0], 30 + 20 * Grip, FMath::Lerp(White * .6f, Neon[N.Side], Grip));
 			if (Grip <= 0) return;
@@ -451,21 +453,48 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 		// ---- Light left behind by the blades
 		for (int32 H = 0; H < 2; H++)
 		{
-			TArray<FVector>& Past = Trace[H];
+			TArray<FPose>& Past = Trace[H];
 			if (!bTracked[H] || (Setup != 2 && Setup != H)) { Past.Reset(); continue; }
-			const FVector Tip = ToWorld(Blades[H].Tip), Low = FMath::Lerp(ToWorld(Blades[H].Base), Tip, .3);
-			Past.Insert({ Tip, Low }, 0);
-			Past.SetNum(FMath::Min(Past.Num(), 28));
-			for (int32 I = 0; I + 3 < Past.Num(); I += 2)
+			const FVector Tip = ToWorld(Blades[H].Tip), Base = ToWorld(Blades[H].Base), Low = FMath::Lerp(Base, Tip, .3);
+			if (Past.Num() && (Time < Past[0].Time || Time - Past[0].Time > .1 || FVector::Dist(Tip, Past[0].Tip) > 150)) Past.Reset();
+			if (Past.Num() && Time - Past[0].Time < .0005) Past.RemoveAt(0);
+			Past.Insert({ Time, Tip, Base }, 0);
+			// Like a film camera's blur: the whole blade smears over where it was a moment ago.
+			constexpr double Blur = .13;
+			while (Past.Num() > 3 && Past.Last(1).Time < Time - Blur) Past.Pop();
+			auto Was = [&](double Ago)
 			{
-				const double Moved = FVector::Dist(Past[I], Past[I + 2]);
-				if (Moved < 1.5 || Moved > 120) continue;
-				const float Fade = FMath::Square(1 - I / 28.f) * FMath::Clamp(Moved / 14, 0., 1.);
-				// A sheet of color, a brighter one near the tip, and a white-hot edge.
-				Lights.Quad(Past[I], Past[I + 1], Past[I + 3], Past[I + 2], Neon[H] * (.34f * Fade));
-				Lights.Quad(Past[I], FMath::Lerp(Past[I], Past[I + 1], .4), FMath::Lerp(Past[I + 2], Past[I + 3], .4), Past[I + 2], Neon[H] * (.45f * Fade));
-				Lights.Line(Past[I], Past[I + 2], 7, Neon[H] * Fade);
-				Lights.Line(Past[I], Past[I + 2], 2.5f, White * (Fade * Fade));
+				int32 I = 0;
+				while (I + 2 < Past.Num() && Past[I + 1].Time > Time - Ago) I++;
+				const FPose &B = Past[I], &C = Past[FMath::Min(I + 1, Past.Num() - 1)], &A = Past[FMath::Max(I - 1, 0)], &D = Past[FMath::Min(I + 2, Past.Num() - 1)];
+				const double U = B.Time > C.Time ? FMath::Clamp((B.Time - (Time - Ago)) / (B.Time - C.Time), 0., 1.) : 0;
+				auto Curve = [U](const FVector& P, const FVector& Q, const FVector& S, const FVector& T)
+				{
+					return .5 * (2 * Q + (S - P) * U + (2 * P - 5 * Q + 4 * S - T) * U * U + (3 * Q - P - 3 * S + T) * U * U * U);
+				};
+				return FPose{ Time - Ago, Curve(A.Tip, B.Tip, C.Tip, D.Tip), Curve(A.Base, B.Base, C.Base, D.Base) };
+			};
+			constexpr int32 Slices = 22;
+			const double Length = FMath::Min(Blur, Time - Past.Last().Time);
+			FPose Now = Was(0);
+			for (int32 I = 0; I < Slices && Length > .01; I++)
+			{
+				const FPose Then = Was(Length * (I + 1) / Slices);
+				// Only a swing leaves a mark, and a quick one a bright mark.
+				const double Speed = FVector::Dist(Now.Tip, Then.Tip) * Slices / Length;
+				auto Fades = [&](double U) { return float(FMath::Pow(1 - U, 1.7) * FMath::SmoothStep(120., 520., Speed)); };
+				const float Near = Fades(double(I) / Slices), Next = Fades(double(I + 1) / Slices);
+				if (Near > .01f)
+				{
+					const FVector NowLow = FMath::Lerp(Now.Base, Now.Tip, .06), ThenLow = FMath::Lerp(Then.Base, Then.Tip, .06);
+					Lights.Sheet(Now.Tip, NowLow, ThenLow, Then.Tip, Neon[H] * (.62f * Near), Neon[H] * (.40f * Near), Neon[H] * (.40f * Next), Neon[H] * (.62f * Next));
+					// Feather its outer edge, past the tip.
+					Lights.Sheet(Now.Tip + (Now.Tip - Now.Base) * .09, Now.Tip, Then.Tip, Then.Tip + (Then.Tip - Then.Base) * .09, FLinearColor::Transparent, Neon[H] * (.62f * Near), Neon[H] * (.62f * Next), FLinearColor::Transparent);
+					// The part it has only just left is still nearly white.
+					const float Fresh = FMath::Square(FMath::Max(0.f, 1 - 2.6f * I / Slices)), Cooler = FMath::Square(FMath::Max(0.f, 1 - 2.6f * (I + 1) / Slices));
+					if (Fresh > .02f) Lights.Sheet(Now.Tip, NowLow, ThenLow, Then.Tip, White * (.6f * Near * Fresh), White * (.35f * Near * Fresh), White * (.35f * Next * Cooler), White * (.6f * Next * Cooler));
+				}
+				Now = Then;
 			}
 			// The blade lights the ground, and sheds a few sparks during a streak.
 			const FVector Under(Tip.X, Tip.Y, -148);

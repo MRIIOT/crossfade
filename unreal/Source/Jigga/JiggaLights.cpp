@@ -34,6 +34,49 @@ void FJiggaLights::Quad(const FVector& A, const FVector& B, const FVector& C, co
 	for (int32 J = 0; J < 4; J++) Colors[I + J] = Tint;
 }
 
+void FJiggaLights::Sheet(const FVector& A, const FVector& B, const FVector& C, const FVector& D, const FLinearColor& AtA, const FLinearColor& AtB, const FLinearColor& AtC, const FLinearColor& AtD)
+{
+	if (Used == Most) return;
+	const int32 I = Used * 4;
+	Quad(A, B, C, D, AtA);
+	const FLinearColor* Each[] = { &AtA, &AtB, &AtC, &AtD };
+	for (int32 J = 0; J < 4; J++)
+	{
+		Colors[I + J] = Each[J]->GetClamped().ToFColor(false);
+		Colors[I + J].A = 0;
+	}
+}
+
+void FJiggaLights::Tube(TConstArrayView<FVector> Path, float Width, const FLinearColor& Color, bool bWhole)
+{
+	const int32 Count = Path.Num();
+	if (Count < 2) return;
+	TArray<FVector, TInlineAllocator<80>> Sides;
+	FVector Last = FVector::ZeroVector;
+	for (int32 I = 0; I < Count; I++)
+	{
+		const FVector Along = (Path[FMath::Min(I + 1, Count - 1)] - Path[FMath::Max(I - 1, 0)]).GetSafeNormal(), Toward = (Eye - Path[I]).GetSafeNormal();
+		FVector Side = FVector::CrossProduct(Along, Toward);
+		// Seen end on there is no telling which side is which, so lean on the neighbor.
+		const double Sure = Side.Size();
+		if (Side.Dot(Last) < 0) Side = -Side;
+		Side = Side.GetSafeNormal() * FMath::Min(1., Sure * 5) + Last * (1 - FMath::Min(1., Sure * 5));
+		Last = (Side - Along * Side.Dot(Along)).GetSafeNormal();
+		Sides.Add(Last * Width / 2);
+	}
+	for (int32 Pass = 0; Pass < 2; Pass++)
+		for (int32 I = 1; I + 1 < Count; I++) Sides[I] = (Sides[I - 1] + 2 * Sides[I] + Sides[I + 1]) / 4;
+	auto Fade = [&](int32 I) { return bWhole ? 1.f : FMath::Min(1.f, float(Count - 1 - I) / 8); };
+	for (int32 I = 0; I + 1 < Count; I++)
+	{
+		if (Used == Most) return;
+		const int32 K = Used * 4;
+		Quad(Path[I] - Sides[I], Path[I] + Sides[I], Path[I + 1] + Sides[I + 1], Path[I + 1] - Sides[I + 1], Color * Fade(I), Ribbon);
+		const FColor Far = (Color * Fade(I + 1)).GetClamped().ToFColor(false);
+		for (const int32 J : { 2, 3 }) Colors[K + J] = FColor(Far.R, Far.G, Far.B, Colors[K + J].A);
+	}
+}
+
 void FJiggaLights::Line(const FVector& A, const FVector& B, float Width, const FLinearColor& Color)
 {
 	const FVector Side = FVector::CrossProduct(B - A, Eye - (A + B) / 2).GetSafeNormal() * Width / 2;
