@@ -2,6 +2,8 @@
 
 Jigga is a VR rhythm game for Meta Quest, made with Unreal Engine 5.9. It plays your own music. Swing through the colored blocks as they reach the four corner guides. Each song's blocks follow its own drums and accents.
 
+![Jigga gameplay with the score, combo dial and time remaining above the lanes](docs/menu/orbit/hud.jpg)
+
 ## Install
 
 With Unreal Engine 5.9, its Android support, the Android SDK and NDK 27 installed, and a Quest in Developer Mode connected over USB:
@@ -12,19 +14,41 @@ pwsh tools/build-native.ps1 -Install
 
 [Build, install and add songs](docs/quest.md) covers headset setup and copying music.
 
+If **Can I Get A** is missing after a fresh install, copy the starter track from this checkout. Skip this step if the song already appears in the library.
+
+```powershell
+adb shell mkdir -p /sdcard/Android/data/com.jigga.game/files/Music
+adb push og_sounds/Can-I-Get-A.m4a /sdcard/Android/data/com.jigga.game/files/Music/
+```
+
 ## Play
 
 1. Open **Jigga** from the app library under **Unknown Sources**. Keep your boundary clear and wear the controller straps.
-2. Point at a song and pull the trigger to preview it, or choose **+ Add Music** to search. Cycle difficulty on the left and sabers on the right. Select **PLAY** to load the song and choose modifiers, then **PLAY** again to start.
+2. Point at a record and pull the trigger to preview it. The neon portrait moves to the beat. Cycle difficulty on the left and sabers on the right. Select **PLAY** to load the song and choose modifiers, then **PLAY** again to start.
 3. Swing through each block on the beat, the way its arrow points. A block with a dot can be cut in any direction. The left blade is orange and the right is cyan, and each cuts only blocks of its own color. A stationary blade earns no points.
 
 | Control | Action |
 |---|---|
 | Trigger | Select |
+| Thumbstick | Scroll through the library. Push farther to scroll faster |
 | A, X or the left Menu button | Pause and resume. A and X also select in menus |
 | B or Y | Back out of search, cancel a transfer, pause during a song, or return to the library from pause or results |
 
 Select **Quit** from the song list, pause or results screen to close the game.
+
+### Reading the HUD
+
+Your score is on the left and the time remaining is on the right. The vinyl dial in the middle shows your combo. Its ring fills toward the maximum 4× multiplier at 24 consecutive hits. The segmented meter beneath it shows energy when enabled.
+
+### Dodging walls
+
+The game checks the headset's position relative to where you recentered. For a side wall, move your head more than 14 cm (5½ in) toward the open lane. To duck, lower it more than 26 cm (10¼ in). Hold that position until the wall passes. Turning your head in place won't clear the wall. Contact breaks your combo and drains energy when enabled.
+
+| Pause | Results |
+|---|---|
+| ![Pause controls](docs/menu/orbit/pause.jpg) | ![Score, accuracy, best combo and cut breakdown](docs/menu/orbit/results.jpg) |
+
+### Difficulty and modifiers
 
 | | Easy | Normal | Hard |
 |---|---|---|---|
@@ -48,7 +72,7 @@ The modifiers screen can change any of these for the chosen difficulty:
 | Block speed | Slow, medium or fast: 4, 5 or 6.5 m/s | |
 | Walls | Lean left or right, or duck, to keep your head out of them | No walls |
 | Bombs | Touching one costs energy and your streak | No bombs |
-| Energy | Misses, bombs and walls drain the bar under the score, and hits refill it. The song ends when it is empty | Every song plays to its end |
+| Energy | Misses, bombs and walls drain the meter under the combo dial. Hits refill it. The song ends when it is empty | Every song plays to its end |
 | Trails | Long sounds leave a trail after their block. Keep the blade on it for extra points | Blocks only |
 | The drop | Fewer blocks as the music builds, then both sabers as it lands | Blocks follow the music as usual |
 | Memory | Some phrases come back with only a glimpse of their blocks. Play them again from memory | Every block stays in sight |
@@ -60,6 +84,12 @@ The game remembers your choices for each difficulty, and keeps a separate best s
 With swing scoring, each cut earns up to 100 points: 40 for timing, 40 for the swing and 20 for passing through the centre. Turn the blade 60 degrees on its way to the block for a full swing. A perfect cut has at least 85 points and lands within 60 ms of the beat. A great one has 65 and lands within 110 ms. Arrows allow 65 degrees either way. The multiplier increases every eight hits up to 4×. A miss resets the streak. Accuracy counts hits divided by judged blocks.
 
 ## Songs
+
+**Can I Get A** stays pinned first. Choose **+ Add Music**, type a song or artist on the controller keyboard, then select a cover to check its title, artist and duration. Choose **Save to Quest** for music you have permission to download. **Back to results** keeps your search. New downloads and recently played tracks move to the front after the pinned song.
+
+| Search | Save to Quest |
+|---|---|
+| ![Search results and keyboard](docs/menu/orbit/search.jpg) | ![Selected song with cover and save button](docs/menu/orbit/ready-to-download.jpg) |
 
 Songs must be at least five seconds long. The headset can load MP3, M4A, MP4, AAC, WAV, FLAC, OGG, Opus and WebM files, depending on its codecs. **Pulse training** is a one-minute practice track that needs no music.
 
@@ -78,3 +108,5 @@ pwsh tools/test-rhythm.ps1
 ```
 
 This checks the beat and block code on a PC, without Unreal or a headset. [How blocks follow the song](docs/rhythm-analysis.md) explains the patterns and how to compare songs.
+
+For an offline tour of the four screens, run the Windows development build with `-JiggaDemo -JiggaShots -JiggaScreens`. It uses sample search results and the training track. [Preview instructions](docs/quest.md#preview-the-orbit-screens) explain where to find the captures.
