@@ -4,3 +4,4 @@ artifacts/
 *.local
 og_sounds/
 android/build/
+keys/

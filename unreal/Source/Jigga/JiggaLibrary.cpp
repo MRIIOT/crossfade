@@ -141,6 +141,7 @@ void AJiggaPawn::SearchPage()
 		Menu.Buttons.Reset();
 		bWaiting = false;
 		SearchError = MoveTemp(Error);
+		if (!SearchError.IsEmpty()) Audio->Cue(TEXT("Error"), .5f);
 		if (!SearchError.IsEmpty()) return;
 		More = MoveTemp(Matches.More);
 		Results.Append(MoveTemp(Matches.Results));
@@ -165,6 +166,7 @@ void AJiggaPawn::Download()
 			bDownloading = false;
 			Choice = INDEX_NONE;
 			SearchError = MoveTemp(Error);
+			Audio->Cue(SearchError.IsEmpty() ? TEXT("Saved") : TEXT("Error"), .55f);
 			MenuKey.Empty();
 			if (!SearchError.IsEmpty()) return;
 			if (!Url.IsEmpty())
@@ -468,50 +470,79 @@ void AJiggaPawn::DrawModifiers()
 	Record(222, 326, 292, Selected, true, false);
 	C.Box(46, 480, 352, 112, Ink, 46);
 	C.Marquee(FJiggaAudio::TitleOf(Selected), 222, 515, 31, Snow, 316);
-	C.Text(FString(Difficulties[Level]) + (Changes[Level] ? TEXT("  /  Modified") : TEXT("")), 222, 558, 25, Changes[Level] ? Cyan : Lilac, 316);
+	C.Text(FString(Difficulties[Level]) + (IsPractice() ? TEXT("  /  Practice") : Changes[Level] ? TEXT("  /  Modified") : TEXT("")), 222, 558, 25, Changes[Level] || IsPractice() ? Cyan : Lilac, 316);
 
 	const FLinearColor Dim(FColor(108, 104, 146)), Pink(FColor(255, 66, 176));
-	struct FDial { const TCHAR* Name; const TCHAR* Label; const TCHAR* Detail; bool bOn; bool bUsable; };
-	const FDial Dials[] = {
-		{ TEXT("Arrows"), TEXT("ARROWS"), TEXT("Cut the way each block points"), Now.bArrows, true },
-		{ TEXT("Strict arrows"), TEXT("STRICT ARROWS"), Now.bArrows ? TEXT("Wrong-way cuts don't count") : TEXT("Turn on Arrows to use this"), Now.bArrows && Now.bStrict, Now.bArrows },
-		{ TEXT("Swing scoring"), TEXT("SWING SCORING"), TEXT("Big, centered cuts earn more"), Now.bSwings, true },
-		{ TEXT("Fast notes"), TEXT("FAST NOTES"), TEXT("Adds quick runs of blocks"), Now.bQuick, true },
-		{ TEXT("Doubles"), TEXT("DOUBLES"), TEXT("Both sabers on big accents"), Now.bDoubles, true },
-		{ TEXT("Block speed"), TEXT("BLOCK SPEED"), TEXT("How fast blocks fly at you"), true, true } };
+	struct FDial { const TCHAR* Name; const TCHAR* Label; const TCHAR* Detail; const TCHAR* Icon; double Size; bool bOn; int32 Bit; const TCHAR* Value = nullptr; bool bUsable = true; };
 	const TCHAR* Paces[] = { TEXT("Slow"), TEXT("Medium"), TEXT("Fast") };
+	const TCHAR* Speeds[] = { TEXT("100%"), TEXT("80%"), TEXT("60%") };
+	const TCHAR* Starts[] = { TEXT("Start"), TEXT("25%"), TEXT("50%"), TEXT("75%") };
+	const TCHAR* Gauges[] = { TEXT("Level0"), TEXT("Level1"), TEXT("Level2") };
+	const TArray<FDial> Pages[] = {
+		{
+			{ TEXT("Arrows"), TEXT("ARROWS"), TEXT("Cut the way each block points"), TEXT("Arrow"), 58, Now.bArrows, 0 },
+			{ TEXT("Strict arrows"), TEXT("STRICT ARROWS"), Now.bArrows ? TEXT("Wrong-way cuts don't count") : TEXT("Turn on Arrows to use this"), nullptr, 0, Now.bArrows && Now.bStrict, 1, nullptr, Now.bArrows },
+			{ TEXT("Swing scoring"), TEXT("SWING SCORING"), TEXT("Big, centered cuts earn more"), TEXT("Swing"), 72, Now.bSwings, 2 },
+			{ TEXT("Fast notes"), TEXT("FAST NOTES"), TEXT("Adds quick runs of blocks"), TEXT("Quick"), 58, Now.bQuick, 3 },
+			{ TEXT("Doubles"), TEXT("DOUBLES"), TEXT("Both sabers on big accents"), TEXT("Hand2"), 74, Now.bDoubles, 4 },
+			{ TEXT("Block speed"), TEXT("BLOCK SPEED"), TEXT("How fast blocks fly at you"), Gauges[Now.Pace], 171, true, -1, Paces[Now.Pace] },
+		},
+		{
+			{ TEXT("Walls"), TEXT("WALLS"), TEXT("Lean and duck out of the way"), TEXT("Walls"), 60, Now.bWalls, 7 },
+			{ TEXT("Bombs"), TEXT("BOMBS"), TEXT("Keep your sabers off them"), TEXT("Bomb"), 64, Now.bBombs, 8 },
+			{ TEXT("Energy"), TEXT("ENERGY"), TEXT("Run out and the song ends"), TEXT("Energy"), 60, Now.bEnergy, 9 },
+			{ TEXT("Trails"), TEXT("TRAILS"), TEXT("Follow long sounds with a saber"), TEXT("Trail"), 66, Now.bTrails, 10 },
+			{ TEXT("The drop"), TEXT("THE DROP"), TEXT("Quiet build-ups, then a burst"), TEXT("Drop"), 60, Now.bDrop, 11 },
+			{ TEXT("Memory"), TEXT("MEMORY"), TEXT("Repeat phrases without seeing them"), TEXT("Memory"), 64, Now.bMemory, 12 },
+		},
+		{
+			{ TEXT("Song speed"), TEXT("SONG SPEED"), TEXT("Slow it down to learn it"), TEXT("Slow"), 62, PracticeSpeed > 0, -2, Speeds[PracticeSpeed] },
+			{ TEXT("Start from"), TEXT("START FROM"), TEXT("Skip ahead to a harder part"), TEXT("Start"), 58, PracticeStart > 0, -3, Starts[PracticeStart] },
+		} };
 	const TCHAR* Detail = nullptr;
-	for (int32 I = 0; I < 6; I++)
+	const TArray<FDial>& Shown = Pages[Page];
+	for (int32 I = 0; I < Shown.Num(); I++)
 	{
-		const FDial& Dial = Dials[I];
-		const double X = 560 + I % 3 * 235, Y = 280 + I / 3 * 214, Reach = 196;
+		const FDial& Dial = Shown[I];
+		const bool bPair = Shown.Num() == 2;
+		const double X = bPair ? 677 + I * 235 : 560 + I % 3 * 235, Y = bPair ? 387 : 280 + I / 3 * 214, Reach = 196;
 		const bool bOver = C.Hover(X - Reach / 2, Y - Reach / 2, Reach, Reach);
 		const double Size = bOver && Dial.bUsable ? 238 : 222;
 		const FLinearColor Tint = !Dial.bUsable ? Dim.CopyWithNewOpacity(.55f) : Dial.bOn ? Cyan : Dim;
 		if (bOver) Detail = Dial.Detail;
 		C.Box(X - 88, Y - 88, 176, 176, Ink, 88);
-		C.Image(Orbit[TEXT("Dial")], X, Y, Size, Size, Dial.bOn || bOver && Dial.bUsable ? Snow : Dim);
+		C.Image(Orbit[TEXT("Dial")], X, Y, Size, Size, Dial.bOn || (bOver && Dial.bUsable) ? Snow : Dim);
 		const double Top = Y - 37;
-		if (I == 0) C.Image(Orbit[TEXT("Arrow")], X, Top, 58, 58, Tint);
-		else if (I == 1)
+		if (!Dial.Icon)
 		{
 			// The right way, and a crossed out wrong one.
 			C.Image(Orbit[TEXT("Arrow")], X - 25, Top, 54, 54, Tint);
 			C.Image(Orbit[TEXT("Cross")], X + 27, Top, 44, 44, Dial.bOn ? Pink : Tint);
 		}
-		else if (I == 2) C.Image(Orbit[TEXT("Swing")], X, Top - 2, 72, 72, Tint);
-		else if (I == 3) C.Image(Orbit[TEXT("Quick")], X - 3, Top, 58, 58, Tint);
-		else if (I == 4) C.Image(Orbit[TEXT("Hand2")], X, Top - 1, 74, 74, Dial.bOn ? Snow : Dim);
-		else C.Image(Orbit[FString::Printf(TEXT("Level%d"), Now.Pace)], X, Y, 171, 171);
+		// The gauge spans its dial, and the sabers have their own colours.
+		else if (Dial.Bit == -1) C.Image(Orbit[Dial.Icon], X, Y, Dial.Size, Dial.Size);
+		else C.Image(Orbit[Dial.Icon], X, Top, Dial.Size, Dial.Size, Dial.Bit == 4 && Dial.bOn ? Snow : Tint);
 		C.Text(Dial.Label, X, Y + 22, 18, Dial.bUsable ? Lilac : Dim, 160);
-		C.Text(I == 5 ? Paces[Now.Pace] : Dial.bOn ? TEXT("On") : TEXT("Off"), X, Y + 53, 30, Dial.bOn ? Snow : Dim, 124);
+		C.Text(Dial.Value ? Dial.Value : Dial.bOn ? TEXT("On") : TEXT("Off"), X, Y + 53, 30, Dial.bOn || Dial.Value ? Snow : Dim, 124);
 		if (!Dial.bUsable) continue;
-		C.Target(Dial.Name, X, Y, Reach, Reach, [this, I]
+		C.Target(Dial.Name, X, Y, Reach, Reach, [this, Bit = Dial.Bit]
 		{
 			int32& Each = Changes[Level];
-			Each = I < 5 ? Each ^ 1 << I : Each % 32 + ((Each >> 5) + 1) % 3 * 32;
+			if (Bit >= 0) Each ^= 1 << Bit;
+			else if (Bit == -1) Each = (Each & ~(3 << 5)) | ((Each >> 5 & 3) + 1) % 3 << 5;
+			else if (Bit == -2) PracticeSpeed = (PracticeSpeed + 1) % 3;
+			else PracticeStart = (PracticeStart + 1) % 4;
 			SavePrefs();
 		});
+	}
+	{
+		const TCHAR* Names[] = { TEXT("Stage"), TEXT("Practice"), TEXT("Blocks") };
+		const double Size = C.Hover(1155, 322, 118, 160) ? 124 : 112;
+		C.Image(Orbit[TEXT("Dial")], 1214, 376, Size, Size);
+		C.Image(Orbit[TEXT("More")], 1214, 376, Size * .5, Size * .5);
+		C.Box(1157, 430, 114, 40, Ink, 20);
+		C.Text(Names[Page], 1214, 449, 23, Snow, 104);
+		C.Target(TEXT("More"), 1214, 400, 118, 160, [this] { Page = (Page + 1) % 3; });
 	}
 
 	// The same round buttons as the pause menu.
@@ -530,12 +561,13 @@ void AJiggaPawn::DrawModifiers()
 		Mode = EMode::Menu;
 		Select(Selected);
 	});
-	Action(298, TEXT("Reset"), TEXT("Restart"), [this] { Changes[Level] = 0; SavePrefs(); });
+	Action(298, TEXT("Reset"), TEXT("Restart"), [this] { Changes[Level] = PracticeSpeed = PracticeStart = 0; SavePrefs(); });
 
 	// One line for the loading progress, or for what the dial being pointed at does.
 	C.Box(442, 650, 440, 76, Ink, 38);
 	const auto Stage = LoadStage.load();
-	if (!Track)
+	const bool bBusy = !Track || SlowPending.IsValid();
+	if (bBusy)
 	{
 		// The spinner animates independently. Only worker milestones change the label.
 		const int32 Phase = int32(FMath::Fmod(FPlatformTime::Seconds(), 1.0) * 24);
@@ -545,10 +577,10 @@ void AJiggaPawn::DrawModifiers()
 			C.Box(479 + 20 * FMath::Cos(Angle), 684 + 20 * FMath::Sin(Angle), 8, 8, FLinearColor(0.04f, 0.94f, 1.f, FMath::Square(1.f - J / 21.f)), 4);
 		}
 	}
-	const FString Status = Detail ? Detail : Track ? TEXT("Ready when you are") : bStartWhenReady ? TEXT("Starting when ready...")
+	const FString Status = Detail ? Detail : SlowPending.IsValid() ? TEXT("Slowing the song down...") : Track ? TEXT("Ready when you are") : bStartWhenReady ? TEXT("Starting when ready...")
 		: Pending.IsValid() && PendingFile != Selected ? TEXT("Waiting...") : Stage == FJiggaAudio::EStage::Decode ? TEXT("Decoding audio...")
 		: Stage == FJiggaAudio::EStage::Analyze ? TEXT("Analyzing rhythm...") : TEXT("Preparing playback...");
-	C.Text(Status, Track ? 662 : 688, 688, 27, Track && !Detail ? Cyan : Snow, Track ? 400 : 344);
+	C.Text(Status, bBusy ? 688 : 662, 688, 27, !bBusy && !Detail ? Cyan : Snow, bBusy ? 344 : 400);
 	const double D = C.Hover(910, 607, 304, 166) ? 244 : 225;
 	C.Image(Orbit[TEXT("Play")], 1062, 688, D * 1.19, D);
 	C.Text(TEXT("PLAY"), 1039, 688, 39, Snow);
