@@ -146,3 +146,5 @@ pwsh tools/test-rhythm.ps1
 This checks the beat and block code on a PC, without Unreal or a headset. [How blocks follow the song](docs/rhythm-analysis.md) explains the patterns and how to compare songs.
 
 For an offline tour of the four screens, run the Windows development build with `-JiggaDemo -JiggaShots -JiggaScreens`. It uses sample search results and the training track. [Preview instructions](docs/quest.md#preview-the-orbit-screens) explain where to find the captures.
+
+The speech and voice models are used under the MIT License. See [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
