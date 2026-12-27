@@ -1264,7 +1264,10 @@ void AJiggaPawn::ShowCubes(double Time)
 			const FVector At = ::ToWorld(N.Position.X, N.Position.Y, FMath::Min(N.Position.Z, -0.62));
 			const FVector Scale(FMath::Max(0.001, jigga::CubeSize * Size));
 			// The halves of a censored word stay square to each other.
-			Cube.Block->SetWorldLocationAndRotation(At, FRotator(0, 0, N.Bleep ? 0 : (N.Side ? -1 : 1) * FMath::RadiansToDegrees(0.18 * FMath::Max(0.0, Eta))));
+			// A diagonal cut tilts the whole block, so blocks turn only slightly on their way in.
+			const FQuat Tilt(FVector::ForwardVector, jigga::IsTilted(N.Cut) ? UE_PI / 4 : 0);
+			const FQuat Turn = FRotator(0, 0, N.Bleep ? 0 : (N.Side ? -1 : 1) * FMath::RadiansToDegrees(0.05 * FMath::Max(0.0, Eta))).Quaternion();
+			Cube.Block->SetWorldLocationAndRotation(At, Turn * Tilt);
 			Cube.Block->SetWorldScale3D(Scale);
 			Cube.Block->SetMaterial(0, CubeSkins[N.Side]);
 			Cube.Block->SetVisibility(true);
@@ -1274,7 +1277,7 @@ void AJiggaPawn::ShowCubes(double Time)
 			Cube.Glow->SetVisibility(true);
 			const bool bAny = N.Cut == jigga::AnyWay;
 			UProceduralMeshComponent* Mark = bAny ? Cube.Dot : Cube.Arrow;
-			Mark->SetWorldLocationAndRotation(At, Cube.Block->GetComponentQuat() * FQuat(FVector::ForwardVector, FMath::Max(0, N.Cut) * UE_PI / 4));
+			Mark->SetWorldLocationAndRotation(At, Turn * FQuat(FVector::ForwardVector, FMath::Max(0, N.Cut) * UE_PI / 4));
 			Mark->SetWorldScale3D(Scale);
 			Mark->SetMaterial(0, (bAny ? DotSkins : ArrowSkins)[N.Side]);
 			Mark->SetVisibility(true);
@@ -1282,7 +1285,7 @@ void AJiggaPawn::ShowCubes(double Time)
 			if (N.Bleep) Mark->SetVisibility(false);
 			if (N.bEcho || Eta > 0.54 || Eta < -0.09 || J == Targets.Num()) continue;
 			TargetSkins[J]->SetVectorParameterValue(TEXT("Tint"), Hex(N.Side ? 0x84faff : 0xffb58a) * FMath::Min(1.0, (0.54 - Eta) * 6));
-			Targets[J]->SetWorldLocation(::ToWorld(N.Position.X, N.Position.Y, jigga::HitZ));
+			Targets[J]->SetWorldLocationAndRotation(::ToWorld(N.Position.X, N.Position.Y, jigga::HitZ), Tilt);
 			Targets[J++]->SetVisibility(true);
 		}
 	for (; I < Cubes.Num(); I++) 

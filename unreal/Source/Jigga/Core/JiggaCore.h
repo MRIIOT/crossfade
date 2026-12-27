@@ -88,6 +88,8 @@ struct Note { int Id; double Time; Hand Side; Vec Position; int Cut = AnyWay; do
 	int Bleep = 0;               // Blocks sharing a number are one censored word
 };
 Vec Direction(int Cut);
+// Blocks with a diagonal arrow stand on a corner.
+inline bool IsTilted(int Cut) { return Cut >= 0 && Cut % 2; }
 struct Blade { Hand Side; Vec Base, Tip; };
 
 // Side is -1 to block the left half, 1 the right half or 0 for above.

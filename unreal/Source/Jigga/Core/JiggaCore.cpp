@@ -524,10 +524,13 @@ Contact FindCut(const Note& N, const Blade& Before, const Blade& Now, double Sta
 	const int Steps = std::max(1, (int)std::ceil(std::max(Length(Before), Length(Now)) / 0.06));
 	Contact Right, Wrong;
 	Wrong.bWrongWay = true;
-	const Vec Way = Direction(N.Cut);
-	const double* B0 = &Before.Base.X; const double* B1 = &Before.Tip.X;
-	const double* C0 = &Now.Base.X; const double* C1 = &Now.Tip.X;
-	const double* P = &N.Position.X;
+	// Measure from the block, turned to match it.
+	const double Turn = IsTilted(N.Cut) ? std::sqrt(0.5) : 0, Keep = Turn ? Turn : 1;
+	auto Local = [&](const Vec& V) { const double X = V.X - N.Position.X, Y = V.Y - N.Position.Y; return Vec{ X * Keep + Y * Turn, Y * Keep - X * Turn, V.Z }; };
+	const Vec Facing = Direction(N.Cut), Way{ Facing.X * Keep + Facing.Y * Turn, Facing.Y * Keep - Facing.X * Turn };
+	const Vec From0 = Local(Before.Base), From1 = Local(Before.Tip), To0 = Local(Now.Base), To1 = Local(Now.Tip);
+	const double* B0 = &From0.X; const double* B1 = &From1.X;
+	const double* C0 = &To0.X; const double* C1 = &To1.X;
 	for (int I = 0; I <= Steps; I++)
 	{
 		const double U = double(I) / Steps;
@@ -544,7 +547,6 @@ Contact FindCut(const Note& N, const Blade& Before, const Blade& Now, double Sta
 				From -= HitZ + N.Speed * (Start - N.Time);
 				Travel -= N.Speed * Dt;
 			}
-			else From -= P[A];
 			if (std::abs(Travel) < 1e-8) bMiss = std::abs(From) > Reach;
 			else
 			{
