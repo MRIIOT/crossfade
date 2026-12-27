@@ -362,6 +362,16 @@ void AJiggaPawn::ScrollLibrary(float Dt)
 void AJiggaPawn::DrawLibrary()
 {
 	auto& C = Menu;
+	if (Portrait && Nightfall)
+	{
+		C.Logo = nullptr;
+		// Compress just the straight underline so the face keeps its proportions.
+		C.Image(Portrait, 502, 6, 400, 316);
+		C.Items.Last().UV = FBox2f(FVector2f(0, 0), FVector2f(.68f, 1));
+		C.Image(Portrait, 858, 6, 312, 316);
+		C.Items.Last().UV = FBox2f(FVector2f(.68f, 0), FVector2f(1, 1));
+		C.Image(Nightfall, 564, 78, 496, 166);
+	}
 	// Keep search accessible from every scroll position without using a song slot.
 	const bool bAddHover = C.Hover(26, 28, 282, 110);
 	Record(85, 83, 102, {}, false, bAddHover);

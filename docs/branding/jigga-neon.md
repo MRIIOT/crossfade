@@ -1,0 +1,7 @@
+# JIGGA neon portrait
+
+The library pairs [the transparent portrait](../../unreal/Content/MenuArt/JiggaPortrait.png) with the existing chrome JIGGA lettering. The underline and head share one texture. The menu scales the straight part separately to preserve the portrait's proportions.
+
+The built-in image generation tool used the selected Orbit mockup as a reference with this prompt.
+
+> Extract ONLY the cyan neon portrait with its long connected underline from the user's game screenshot as a transparent landscape PNG asset. Reproduce exactly the top right illustrated head with glasses in bright electric cyan neon fine-line ink with white-hot core, subtle cyan bloom and a hint of magenta rim glow, solid almost-black midnight navy silhouette interior, jacket collar and the single long thin luminous cyan tapered underline flowing left from the base of the collar. Retain the precise aspect ratio of the reference artwork: portrait occupies the RIGHTMOST 29% of the canvas, the thin underline extends leftwards from his collar the entire remaining 71% of width curving down slightly to a fine point at far lower LEFT, leaving all space above that line on the left COMPLETELY EMPTY AND TRANSPARENT for later typesetting. Wide landscape format. Tight crop, small transparent margin. OMIT JIGGA lettering and its slash entirely, omit all text, buttons, scene, menu and background. Only head with attached long sweeping underline on alpha transparency.

@@ -114,6 +114,7 @@ private:
 	FJiggaCanvas Menu;
 	FString MenuKey, HudKey;
 	UPROPERTY() TObjectPtr<UTexture2D> Nightfall;
+	UPROPERTY() TObjectPtr<UTexture2D> Portrait;
 	bool bSettings = false;
 	std::atomic<FJiggaAudio::EStage> LoadStage{ FJiggaAudio::EStage::Decode };
 

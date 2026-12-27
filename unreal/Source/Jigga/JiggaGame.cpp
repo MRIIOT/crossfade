@@ -3,6 +3,7 @@
 #include "Async/Async.h"
 #include "Camera/CameraComponent.h"
 #include "Components/WidgetComponent.h"
+#include "Widgets/Layout/SBox.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "ImageUtils.h"
@@ -234,6 +235,7 @@ void AJiggaPawn::BeginPlay()
 		}
 
 	Nightfall = FImageUtils::ImportFileAsTexture2D(FPaths::ProjectContentDir() / TEXT("MenuArt/JiggaLogo.png"));
+	Portrait = FImageUtils::ImportFileAsTexture2D(FPaths::ProjectContentDir() / TEXT("MenuArt/JiggaPortrait.png"));
 	for (const TCHAR* Name : { TEXT("Vinyl"), TEXT("Halo"), TEXT("Sunset"), TEXT("Dial"), TEXT("Danger"),
 		TEXT("Level0"), TEXT("Level1"), TEXT("Level2"), TEXT("Hand0"), TEXT("Hand1"), TEXT("Hand2"),
 		TEXT("Restart"), TEXT("Songs"), TEXT("Wave0"), TEXT("Wave1"), TEXT("Wave2"), TEXT("Pin"), TEXT("Play"), TEXT("Gear"), TEXT("Power"), TEXT("Speaker"), TEXT("Bin") })
@@ -245,6 +247,14 @@ void AJiggaPawn::BeginPlay()
 	}
 	if (!Nightfall) UE_LOG(LogJigga, Warning, TEXT("Nightfall logo unavailable"));
 	MenuCard = AddPanel(MenuPanel, MenuPixels, MenuWidth, MenuHeight, MenuDistance);
+	if (Portrait && Nightfall)
+	{
+		// Extend above the library while keeping its original center at the laser plane origin.
+		constexpr float Top = 160;
+		MenuCard->SetDrawSize(MenuPixels + FVector2D(0, Top));
+		MenuCard->SetPivot(FVector2D(.5, (MenuPixels.Y * .5 + Top) / (MenuPixels.Y + Top)));
+		MenuCard->SetSlateWidget(SNew(SBox).Padding(FMargin(0, Top, 0, 0))[MenuPanel.ToSharedRef()]);
+	}
 	HudCard = AddPanel(HudPanel, HudPixels, 1.76, 0.64, 2.70);
 
 	Music = FJiggaSource::Open();

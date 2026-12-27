@@ -6,7 +6,7 @@
 /** A list of boxes and text, in panel pixels, with the areas that can be selected. */
 struct FJiggaCanvas
 {
-	struct FItem { bool bText; FVector2D At, Size; FString Text; float Height; FLinearColor Color; int32 Align; float Radius = 0; TWeakObjectPtr<UObject> Art = nullptr; bool bSpin = false; bool bMarquee = false; };
+	struct FItem { bool bText; FVector2D At, Size; FString Text; float Height; FLinearColor Color; int32 Align; float Radius = 0; TWeakObjectPtr<UObject> Art = nullptr; bool bSpin = false; bool bMarquee = false; FBox2f UV = FBox2f(ForceInit); };
 	struct FButton { FString Label; FBox2D Area; TFunction<void()> Action; };
 	TArray<FItem> Items;
 	TArray<FButton> Buttons;
