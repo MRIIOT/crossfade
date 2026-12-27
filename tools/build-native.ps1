@@ -1,5 +1,6 @@
 # Package the native Unreal app for Quest. -Install puts it on a connected headset. -Content remakes the materials.
-param([switch]$Install, [switch]$Content, [string]$Serial, [string]$Unreal, [ValidateSet('Development', 'Shipping')][string]$Configuration = 'Development')
+# -Distribution makes a release build, which can't be debugged. It needs a KeyStore in the Android settings.
+param([switch]$Install, [switch]$Content, [switch]$Distribution, [string]$Serial, [string]$Unreal, [ValidateSet('Development', 'Shipping')][string]$Configuration = 'Development')
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $root = Split-Path -Parent $PSScriptRoot
@@ -16,8 +17,8 @@ if ($Content -or !(Test-Path "$root\unreal\Content\Jigga\M_Cube.uasset")) {
     Invoke-Tool "$engine\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" @($project, '-run=pythonscript', "-script=$root\unreal\Scripts\make_content.py", '-AllowCommandletRendering', '-unattended', '-nosplash')
 }
 $out = "$root\unreal\Build\Quest"
-Invoke-Tool "$engine\Engine\Build\BatchFiles\RunUAT.bat" @('BuildCookRun', "-project=$project", '-platform=Android', '-cookflavor=ASTC',
-    "-clientconfig=$Configuration", '-build', '-cook', '-stage', '-pak', '-package', '-archive', "-archivedirectory=$out", '-unattended', '-nop4', '-utf8output')
+Invoke-Tool "$engine\Engine\Build\BatchFiles\RunUAT.bat" (@('BuildCookRun', "-project=$project", '-platform=Android', '-cookflavor=ASTC',
+    "-clientconfig=$Configuration", '-build', '-cook', '-stage', '-pak', '-package', '-archive', "-archivedirectory=$out", '-unattended', '-nop4', '-utf8output') + @(if ($Distribution) { '-distribution' }))
 $apk = Get-ChildItem -Recurse $out -Filter *.apk | Sort-Object LastWriteTime | Select-Object -Last 1
 if (!$apk) { throw 'Unreal finished without making an APK.' }
 Write-Host "Built $($apk.FullName)"
