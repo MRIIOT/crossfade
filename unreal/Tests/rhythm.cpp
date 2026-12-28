@@ -9,6 +9,7 @@
 #include "OrbitSpectrum.h"
 #include "JiggaStage.h"
 #include "JiggaClean.h"
+#include "JiggaLyrics.h"
 
 #include <algorithm>
 #include <cmath>
@@ -637,6 +638,47 @@ void Words()
 	Check(Low.size() == 8000 && std::abs(std::sqrt(2 * Power / double(Low.size())) - 0.5) < 0.02, "audio for listening");
 }
 
+/** Lyrics timed for an album must follow a video that starts late and has an extra break. */
+void PublishedLyrics()
+{
+	const auto Read = ReadLyrics("[ti:Name]\n[00:12.50][00:20.00]Once  <00:12.70>more\r\n[00:14.00]\n[00:30.25] \xC3\x89" "chame\nnonsense\n[01:02]Last");
+	Check(Read.size() == 4 && Read[0].Text == "Once more" && Read[0].Start == 12.5 && Read[0].End == 14 && Read[1].Start == 20 && Read[2].Text == "\xC3\x89" "chame" && Read[3].Start == 62, "reading lyrics");
+	std::mt19937 Random(5);
+	const char* Sounds[] = { "ba", "lo", "mi", "ter", "san", "ke", "vo", "rin", "du", "pal" };
+	std::vector<LyricLine> Lines;
+	std::vector<Word> Truth, Heard;
+	std::vector<float> Loud(size_t(200 * VoiceRate), 0.01f);
+	for (int N = 0; N < 40; N++)
+	{
+		LyricLine Line{ 10 + N * 4.0 + (Random() % 10) * 0.1, 0, {} };
+		Line.End = 10 + (N + 1) * 4.0;
+		const double Shift = N < 25 ? 6.4 : 14.0;
+		for (int W = 0; W < 6; W++)
+		{
+			std::string Text = N % 5 == 4 ? std::string("chorus") + Sounds[W] : std::string(Sounds[Random() % 10]) + Sounds[Random() % 10] + Sounds[Random() % 10];
+			Line.Text += (W ? " " : "") + Text;
+			Truth.push_back({ Line.Start + Shift + W * 0.42, 0, Text });
+			// The model gets about half of it.
+			Heard.push_back({ Truth.back().Start + (Random() % 10) * 0.02, 0, Random() % 2 ? " " + Text : " what" });
+		}
+		for (double T = Line.Start + Shift; T < Line.Start + Shift + 2.5; T += 1 / VoiceRate) Loud[size_t(T * VoiceRate)] = 0.3f;
+		Lines.push_back(Line);
+	}
+	auto Good = [&](const LyricFit& Fit) { int Right = 0; for (size_t N = 0; N < Fit.Shift.size(); N++) Right += std::abs(Fit.Shift[N] - (N < 25 ? 6.4 : 14.0)) < 0.35; return Fit.IsSure() && Right >= 39; };
+	const LyricFit Fit = FitLyrics(Lines, Heard, {}, 200);
+	Check(Good(Fit), "lyrics didn't fit the words heard");
+	Check(Good(FitLyrics(Lines, {}, VoiceStarts(Loud), 200)), "lyrics didn't fit the voice");
+	std::vector<LyricLine> Other = Lines;
+	for (size_t N = 0; N < Other.size(); N++) Other[N].Text = "nothing like any of it";
+	Check(!FitLyrics(Other, Heard, {}, 200).IsSure() && !FitLyrics(Lines, {}, {}, 200).IsSure() && !FitLyrics({}, Heard, {}, 200).IsSure(), "lyrics of another song fitted");
+	const std::vector<Word> Timed = TimeLyrics(Lines, Fit, Heard, 200);
+	int Near = 0;
+	bool bOrder = true;
+	for (size_t I = 0; I < Timed.size() && I < Truth.size(); I++) { Near += std::abs(Timed[I].Start - Truth[I].Start) < 0.35; bOrder &= !I || Timed[I].Start > Timed[I - 1].Start; }
+	Check(Timed.size() == Truth.size() && Near > int(Truth.size()) * 95 / 100 && bOrder, "lyric words are at the wrong times: " + std::to_string(Near));
+	Check(LyricLines(Timed).size() >= 40 && Shown(Timed[0].Text, true)[0] != '\n', "lyric lines don't begin where they should");
+}
+
 void TestSpectrum()
 {
 	for (int Rate : {44100, 48000})
@@ -667,6 +709,7 @@ void Test()
 {
 	TestSpectrum();
 	Words();
+	PublishedLyrics();
 	FindingMusic();
 	Tapping();
 	Doubles Preview{0, .6, 1.2, 1.6, 2, 2.4, 2.8};

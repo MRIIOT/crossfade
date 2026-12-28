@@ -113,6 +113,7 @@ void AJiggaPawn::RelearnSong()
 	// The last play may still be finishing its work, and would save it again.
 	if (Retired.IsValid()) Retired.Wait();
 	FJiggaWords::Forget(Selected);
+	LyricsAsked.Remove(Selected);
 	FJiggaAudio::Forget(Selected);
 	PrepSkip.Remove(Selected);
 	PrepNext = 0;
@@ -802,7 +803,7 @@ void AJiggaPawn::DrawModels()
 		[this, Changed] { Models.Words = (Models.Words + 1) % 3; Changed(); }))
 		Detail = Models.Words == 1 ? TEXT("Hears the words quickly, and misses some") : Models.Words ? TEXT("Hears more words, and takes longer") : TEXT("Turn on for lyrics and the swear filter");
 	if (Dial(640, 315, TEXT("Lyrics"), TEXT("LYRICS"), TEXT("Lyrics"), 62, Models.HasLyrics(), nullptr, Models.Words > 0, [this, Changed] { Models.bLyrics = !Models.bLyrics; Changed(); }))
-		Detail = Models.Words ? TEXT("Shows the words, once a song has been learned") : TEXT("Needs a word model");
+		Detail = Models.Words ? TEXT("Shows published lyrics, or what the model hears") : TEXT("Needs a word model");
 	if (Dial(950, 315, TEXT("Swear words"), TEXT("SWEAR WORDS"), TEXT("Swears"), 84, Models.Filter() > 0, SwearNames[Models.Filter()], Models.Words > 0,
 		[this, Changed] { Models.Swears = Models.Filter() == 0 ? (Models.Voice ? 1 : 2) : Models.Filter() == 1 ? 2 : 0; Changed(); }))
 		Detail = !Models.Words ? TEXT("Needs a word model") : Models.Filter() == 1 ? TEXT("Keeps the music. Works once a song is learned") : Models.Filter() ? TEXT("Silences all. Works once a song is learned")

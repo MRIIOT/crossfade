@@ -34,7 +34,7 @@ bool IsSwear(const std::string& Text)
 
 std::string Shown(const std::string& Text, bool bClean)
 {
-	const size_t From = Text.find_first_not_of(' ');
+	const size_t From = Text.find_first_not_of(" \n");
 	std::string Out = From == std::string::npos ? std::string() : Text.substr(From);
 	std::string Low;
 	for (const char C : Out) Low += char(std::tolower(static_cast<unsigned char>(C)));
@@ -61,7 +61,7 @@ std::vector<std::pair<size_t, size_t>> LyricLines(const std::vector<Word>& Words
 		{
 			const std::string& Before = Words[I - 1].Text;
 			const bool bStop = !Before.empty() && std::string(".?!").find(Before.back()) != std::string::npos;
-			bNew = Words[I].Start - Words[I - 1].End > 0.8 || Letters + Words[I].Text.size() > 34 || (bStop && I - Lines.back().first >= 3);
+			bNew = Words[I].Text[0] == '\n' || Words[I].Start - Words[I - 1].End > 0.8 || Letters + Words[I].Text.size() > 34 || (bStop && I - Lines.back().first >= 3);
 		}
 		if (bNew) { Lines.push_back({ I, I }); Letters = 0; }
 		Lines.back().second = I + 1;

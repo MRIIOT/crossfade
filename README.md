@@ -24,7 +24,7 @@ With Unreal Engine 5.9, its Android support, the Android SDK and NDK 27 installe
 pwsh tools/build-native.ps1 -Install
 ```
 
-For lyrics, the swear filter and karaoke, run `pwsh tools/get-models.ps1` once before building. It downloads about 170 MB. Without it, those options show **Missing** and everything else works.
+For lyrics, the swear filter and karaoke, run `pwsh tools/get-models.ps1` (Windows) or `tools/get-models.sh` (Mac) once before building. It downloads about 170 MB. Without it, those options show **Missing** and everything else works.
 
 [Build, install and add songs](docs/quest.md) covers headset setup and copying music.
 
@@ -122,14 +122,14 @@ If one song's blocks feel off, play it, turn to **Practice** on the modifiers sc
 
 ## Lyrics, swear filter and karaoke
 
-Open **Settings**, then **Voice & words**. Each model unlocks the options beside it, and everything runs on the headset.
+Open **Settings**, then **Voice & words**. Each model unlocks the options beside it, and all the listening is done on the headset.
 
 | Model | Choices | Unlocks |
 |---|---|---|
 | Word model | Off, Fast (Whisper tiny) or Accurate (Whisper base) | **Lyrics** and **Swear words** |
 | Voice model | Off or Spleeter | **Karaoke**, and cutting only the voice from swear words |
 
-- **Lyrics** shows the words as you play, with the current one lit up. It mishears some, especially in rap.
+- **Lyrics** shows the words as you play, with the current one lit up. While the menu is open, the game sends each song's artist and title to [LRCLIB](https://lrclib.net), a free collection of timed lyrics, once. It then moves the lyrics it finds to match your recording, using the words it hears and, for other languages, when the voice comes in. If none fit, it shows the words it heard, and mishears some, especially in rap.
 - **Swear words** can **Cut voice**, which keeps the music going, or **Mute** everything for a moment. Some get through: in tests on three songs, 9 of 29 could still be made out after cutting the voice and 4 after muting. Don't rely on it to make a song safe for children. Once a song is learned, its preview has the voice cut from those words too.
 - **Karaoke** takes the singer out of the whole song.
 

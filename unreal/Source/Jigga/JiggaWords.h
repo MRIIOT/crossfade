@@ -43,6 +43,8 @@ public:
 
 	/** A copy of a learned song with the voice cut from its swear words, or nothing if there isn't one yet. */
 	static FString CleanCopy(const FString& Id, int32 Model);
+	/** Where published lyrics are kept once they have been found, to be fitted to the song. Empty if there were none. */
+	static FString FoundFile(const FString& Id);
 	/** Remove what was saved for a song. */
 	static void Forget(const FString& Id);
 
@@ -81,6 +83,11 @@ private:
 	bool Cut(int64 From, int64 To, int64 Fade, std::vector<int16>& Made);
 	/** Save the clean copy that previews play. */
 	void MakeCopy(bool bAlreadyClean);
+	/** Fit published lyrics to the song, which read better than what a model hears. */
+	void Fit();
+	bool FindVoice(std::vector<float>& Starts);
+	bool LoadLyrics();
+	FString LyricFile() const;
 	bool LoadWords();
 	void SaveWords() const;
 	void Fail(const TCHAR* Why);
@@ -99,6 +106,7 @@ private:
 
 	std::mutex Lock;
 	std::vector<jigga::Word> Words;
+	std::vector<jigga::Word> Lyrics; // Published ones, once they fit
 	int32 Changes = 0;
 	FString Trouble;
 

@@ -1204,6 +1204,7 @@ void AJiggaPawn::Tick(float Dt)
 	if (bButtonTest) PressButtons(Dt);
 	ScrollLibrary(Dt);
 	LearnGenres();
+	FindLyrics();
 
 	if (Mode == EMode::Playing)
 	{

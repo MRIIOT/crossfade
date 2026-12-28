@@ -100,6 +100,7 @@ private:
 	void ForgetSong(const FString& File);
 	void NameArtist(const FString& File, const FString& Channel);
 	void LearnGenres();
+	void FindLyrics();
 	void SortSongs();
 	void OpenBrowser(bool bOpen);
 	TArray<FString> Browsed();
@@ -243,6 +244,10 @@ private:
 	TMap<FString, FJiggaSong> Shelves;
 	TSharedPtr<class IHttpRequest, ESPMode::ThreadSafe> GenreRequest;
 	double NextGenre = 0;
+	TSharedPtr<class IHttpRequest, ESPMode::ThreadSafe> LyricRequest;
+	double NextLyrics = 0;
+	TSet<FString> LyricsAsked;
+	TMap<FString, FString> LyricsSoFar;
 	FString Shelved; // The artist or genre being browsed
 	int32 SortBy = 0, BrowsePage = 0, GroupPage = 0; // SortBy: recent, added, title, artist, genre
 	bool bBrowsing = false;
