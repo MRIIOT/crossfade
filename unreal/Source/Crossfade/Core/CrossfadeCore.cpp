@@ -1,4 +1,5 @@
 #include "CrossfadeCore.h"
+#include "CrossfadeFFT.h"
 #include "CrossfadePattern.h"
 #include "CrossfadeStage.h"
 
@@ -32,40 +33,6 @@ template <class T> double Average(const std::vector<T>& V)
 	return Sum / std::max<size_t>(1, V.size());
 }
 double OrOne(double V) { return V ? V : 1; }
-
-class FFT
-{
-public:
-	explicit FFT(int InSize) : Size(InSize), Cos(InSize / 2), Sin(InSize / 2), Order(InSize)
-	{
-		for (int I = 0; I < Size / 2; I++) { Cos[I] = std::cos(PI2 * I / Size); Sin[I] = -std::sin(PI2 * I / Size); }
-		for (int I = 1; I < Size; I++) Order[I] = (Order[I >> 1] >> 1) | (I & 1 ? Size >> 1 : 0);
-	}
-	void Run(Doubles& Re, Doubles& Im) const
-	{
-		for (int I = 0; I < Size; I++)
-			if (I < Order[I]) { std::swap(Re[I], Re[Order[I]]); std::swap(Im[I], Im[Order[I]]); }
-		for (int Half = 1; Half < Size; Half *= 2)
-		{
-			const int Step = Size / (2 * Half);
-			for (int K = 0; K < Half; K++)
-			{
-				const double C = Cos[K * Step], S = Sin[K * Step];
-				for (int I = K; I < Size; I += 2 * Half)
-				{
-					const int J = I + Half;
-					const double X = Re[J] * C - Im[J] * S, Y = Re[J] * S + Im[J] * C;
-					Re[J] = Re[I] - X; Im[J] = Im[I] - Y;
-					Re[I] += X; Im[I] += Y;
-				}
-			}
-		}
-	}
-private:
-	int Size;
-	Doubles Cos, Sin;
-	std::vector<int> Order;
-};
 
 // Find where syllables begin. A voice sits in the middle of the mix, and holds
 // clear tones for a while, where a drum is a burst of noise that dies at once.

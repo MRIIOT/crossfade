@@ -5,6 +5,7 @@
 #include "CrossfadeCore.h"
 #include "CrossfadeArm.h"
 #include "CrossfadePattern.h"
+#include "CrossfadeHarmony.h"
 #include "PreviewPulse.h"
 #include "OrbitSpectrum.h"
 #include "CrossfadeStage.h"
@@ -694,8 +695,74 @@ void Tunes()
 	}
 }
 
+// Songs whose notes are known, so that what a cut plays can be checked against them.
+void Notes()
+{
+	constexpr int Hz = 44100;
+	struct Song { const char* Name; double Cents; bool bDrums, bBass; int Root; bool bMinor; std::vector<std::vector<int>> Chords; };
+	const Song Songs[] = {
+		{ "A minor", 0, false, false, 9, true, { { 57, 60, 64 }, { 53, 57, 60 }, { 52, 56, 59 }, { 57, 60, 64 } } },
+		{ "A minor with drums", 0, true, true, 9, true, { { 57, 60, 64 }, { 53, 57, 60 }, { 52, 55, 59 }, { 57, 60, 64 } } },
+		{ "D major, 35 cents sharp", 35, true, true, 2, false, { { 62, 66, 69 }, { 55, 59, 62 }, { 57, 61, 64 }, { 62, 66, 69 } } },
+		{ "F minor, 40 cents flat", -40, true, false, 5, true, { { 65, 68, 72 }, { 61, 65, 68 }, { 60, 63, 67 }, { 65, 68, 72 } } },
+	};
+	for (const Song& Each : Songs)
+	{
+		std::mt19937 Random(7);
+		std::uniform_real_distribution<double> Noise(-1, 1);
+		std::vector<float> Sound(Hz * 32);
+		const auto Of = [&](double Time) -> const std::vector<int>& { return Each.Chords[size_t(Time / 2) % Each.Chords.size()]; };
+		for (size_t I = 0; I < Sound.size(); I++)
+		{
+			const double T = double(I) / Hz, In = std::fmod(T, 2), Hit = std::fmod(T, .5);
+			double V = 0;
+			auto Tone = [&](int Key, double Gain) { for (int H = 1; H <= 5; H++) V += Gain / H * std::sin(6.283185307 * 440 * std::exp2((Key - 69 + Each.Cents / 100) / 12) * H * T) * std::min(1., In / .01); };
+			for (int Key : Of(T)) Tone(Key, .08);
+			if (Each.bBass) Tone(Of(T)[0] - 24, .15);
+			if (Each.bDrums) V += .5 * std::exp(-Hit / .06) * std::sin(6.283185307 * (50 * Hit + 8 * (1 - std::exp(-Hit / .02)))) + .2 * std::exp(-std::fmod(T + .25, .5) / .03) * Noise(Random);
+			Sound[I] = float(V);
+		}
+		const Harmony Found = FindHarmony({ Sound.data(), Sound.data() }, Sound.size(), Hz);
+		const std::string Name = std::string("notes in ") + Each.Name;
+		Check(std::abs(Found.Cents - Each.Cents) < 5, Name + ": tuned to " + std::to_string(Found.Cents));
+		Check(Found.Root == Each.Root && Found.bMinor == Each.bMinor, Name + ": heard as " + std::to_string(Found.Root) + (Found.bMinor ? " minor" : " major"));
+		int Before = 0, Wrong = 0, Changes = 0, Count = 0, Clash = 0, Same = 0;
+		for (double T = 0; T < 31; T += .25, Count++)
+		{
+			const auto Playing = [&](int Key) { for (int Note : Of(T)) if ((Key - Note) % 12 == 0) return true; return false; };
+			const int Key = Found.Pick(T, Before, Count % 4 < 2 ? 1 : -1, 0, Same), Pair = Found.Pick(T, Key, 0, Key);
+			Wrong += !Playing(Key) + !Playing(Pair);
+			const int Apart = std::abs(Pair - Key) % 12;
+			Clash += Pair == Key || Apart == 1 || Apart == 2 || Apart == 6 || Apart == 10 || Apart == 11;
+			Check(Key >= Harmony::Lowest && Key <= Harmony::Highest, Name + ": out of range");
+			Changes += Key != Before;
+			Same = Key == Before ? Same + 1 : 1;
+			Before = Key;
+		}
+		Check(Wrong <= Count / 20, Name + ": " + std::to_string(Wrong) + " of " + std::to_string(2 * Count) + " notes are not playing");
+		Check(!Clash, Name + ": " + std::to_string(Clash) + " pairs clash");
+		Check(Changes > Count / 2, Name + ": it hardly moves");
+	}
+	// With nothing to hear, every note still belongs together.
+	std::vector<float> Silence(Hz * 8);
+	for (const Harmony& Quiet : { Harmony(), FindHarmony({ Silence.data() }, Silence.size(), Hz) })
+	{
+		int Before = 0;
+		std::set<int> Used;
+		for (int I = 0; I < 40; I++)
+		{
+			Before = Quiet.Pick(I * .4, Before, I % 6 < 3 ? 1 : -1);
+			Used.insert(Before);
+			const int Above = Before % 12;
+			Check(Above == 0 || Above == 2 || Above == 4 || Above == 7 || Above == 9, "a silent song: " + std::to_string(Before));
+		}
+		Check(Used.size() > 3, "a silent song has a tune");
+	}
+}
+
 void Test()
 {
+	Notes();
 	Tunes();
 	TestSpectrum();
 	Words();

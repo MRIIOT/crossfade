@@ -384,7 +384,7 @@ FString FCrossfadeAudio::TitleOf(const FString& File)
 	return Words.IsEmpty() ? TEXT("Untitled") : FString::Join(Words, TEXT(" "));
 }
 
-static crossfade::Tempo AnalyzeStereo(const std::vector<int16>& PCM, int32 SampleRate)
+static crossfade::Tempo AnalyzeStereo(const std::vector<int16>& PCM, int32 SampleRate, crossfade::Harmony& Harmony)
 {
 	const size_t Count = PCM.size() / 2;
 	std::vector<float> Left(Count), Right(Count);
@@ -393,13 +393,17 @@ static crossfade::Tempo AnalyzeStereo(const std::vector<int16>& PCM, int32 Sampl
 		Left[I] = PCM[I * 2] / 32768.f;
 		Right[I] = PCM[I * 2 + 1] / 32768.f;
 	}
-	return crossfade::AnalyzeTempo({ Left.data(), Right.data() }, Count, SampleRate);
+	// Hear the notes and the beat side by side.
+	TFuture<void> Notes = Async(EAsyncExecution::Thread, [&] { Harmony = crossfade::FindHarmony({ Left.data(), Right.data() }, Count, SampleRate); });
+	crossfade::Tempo Beat = crossfade::AnalyzeTempo({ Left.data(), Right.data() }, Count, SampleRate);
+	Notes.Wait();
+	return Beat;
 }
 
 namespace
 {
-// Change this whenever beat detection does, so that songs are heard again.
-constexpr uint32 BeatVersion = 0x4a420002;
+// Change this whenever beat or note detection does, so that songs are heard again.
+constexpr uint32 BeatVersion = 0x4a420003;
 
 struct FBeatHead
 {
@@ -407,6 +411,8 @@ struct FBeatHead
 	int32 SampleRate = 0;
 	int64 FileSize = 0, Frames = 0;
 	double Bpm = 0, Offset = 0, Swing = 0;
+	float Cents = 0;
+	int16 Root = 0, bMinor = 0;
 };
 
 FString TapFile(const FString& Id) { return FPaths::ProjectSavedDir() / TEXT("Taps") / FString::Printf(TEXT("%08x.txt"), GetTypeHash(Id)); }
@@ -451,6 +457,9 @@ void SaveBeat(const FCrossfadeTrack& Track, int32 SampleRate)
 	Head.Bpm = Track.Found.Bpm;
 	Head.Offset = Track.Found.Offset;
 	Head.Swing = Track.Found.Swing;
+	Head.Cents = Track.Harmony.Cents;
+	Head.Root = Track.Harmony.Root;
+	Head.bMinor = Track.Harmony.bMinor;
 	TArray<uint8> Out;
 	Out.Append(reinterpret_cast<const uint8*>(&Head), sizeof Head);
 	Put(Out, Track.Found.Beats);
@@ -459,6 +468,7 @@ void SaveBeat(const FCrossfadeTrack& Track, int32 SampleRate)
 	Put(Out, Track.Found.Heard.Snare);
 	Put(Out, Track.Found.Heard.Level);
 	Put(Out, Track.Found.Heard.Voice);
+	Put(Out, Track.Harmony.Chords);
 	// Swap the finished file in, so that half of one is never read.
 	const FString File = BeatFile(Track.Id), Part = File + TEXT(".part");
 	if (FFileHelper::SaveArrayToFile(Out, *Part)) IFileManager::Get().Move(*File, *Part);
@@ -474,8 +484,11 @@ bool LoadBeat(FCrossfadeTrack& Track, FBeatHead& Head)
 	Beat.Bpm = Head.Bpm;
 	Beat.Offset = Head.Offset;
 	Beat.Swing = Head.Swing;
+	Track.Harmony.Cents = Head.Cents;
+	Track.Harmony.Root = Head.Root;
+	Track.Harmony.bMinor = Head.bMinor != 0;
 	int64 At = sizeof Head;
-	return Take(In, At, Beat.Beats) && Take(In, At, Beat.Heard.Flux) && Take(In, At, Beat.Heard.Kick) && Take(In, At, Beat.Heard.Snare) && Take(In, At, Beat.Heard.Level) && Take(In, At, Beat.Heard.Voice);
+	return Take(In, At, Beat.Beats) && Take(In, At, Beat.Heard.Flux) && Take(In, At, Beat.Heard.Kick) && Take(In, At, Beat.Heard.Snare) && Take(In, At, Beat.Heard.Level) && Take(In, At, Beat.Heard.Voice) && Take(In, At, Track.Harmony.Chords);
 }
 
 /** Use the beats the player has tapped for this song, if any. */
@@ -593,7 +606,7 @@ std::shared_ptr<FCrossfadeTrack> FCrossfadeAudio::Load(const FString& Path, std:
 		Track->Samples.resize(Resampler.Length(Count, true) * 2);
 		Resampler.Run(Source, Track->Samples, 0, Track->Samples.size() / 2);
 	});
-	Track->Found = AnalyzeStereo(Source, SampleRate);
+	Track->Found = AnalyzeStereo(Source, SampleRate, Track->Harmony);
 	Stage.store(EStage::Prepare);
 	Converted.Wait();
 	Track->SetWhole();
@@ -887,6 +900,14 @@ void FCrossfadeAudio::Cue(const TCHAR* Name, float Gain, double From, float Pan,
 	Voices[NextVoice++ % UE_ARRAY_COUNT(Voices)] = { Found->Get(), FMath::Max(0.0, From) * Rate, { Gain * FMath::Min(1.f, 1 - Pan), Gain * FMath::Min(1.f, 1 + Pan) }, Pitch, Until(Beat) };
 }
 
+void FCrossfadeAudio::Note(int32 Key, float Cents, bool bBright, float Gain, float Pan, double Beat)
+{
+	UE_LOG(LogCrossfadeAudio, Verbose, TEXT("Note %d, %+.0f cents, for %.3f s"), Key, Cents, Beat);
+	// make-cuts.py recorded one note in every six, so none is stretched far.
+	const int32 Near = FMath::Clamp(FMath::RoundToInt((Key - 50) / 6.f), 0, 6) * 6 + 50;
+	Cue(*FString::Printf(TEXT("%s%d"), bBright ? TEXT("Bell") : TEXT("Pluck"), Near), Gain, 0, Pan, FMath::Pow(2.f, (Key - Near + Cents / 100) / 12), Beat);
+}
+
 void FCrossfadeAudio::Tune(const TCHAR* Name, float Gain)
 {
 	const auto* Left = Sounds.Find(FString(Name) + TEXT("L"));
@@ -908,6 +929,7 @@ std::shared_ptr<FCrossfadeTrack> FCrossfadeTrack::Slowed(double Factor) const
 	Out->SampleRate = SampleRate;
 	Out->Duration = Duration * Factor;
 	Out->Beat.Bpm = Beat.Bpm / Factor;
+	Out->Harmony = Harmony;
 	for (const double Time : Beat.Beats) Out->Beat.Beats.push_back(Time * Factor);
 	const double Start = FPlatformTime::Seconds();
 	Out->Samples = crossfade::Stretch(Samples, Factor);

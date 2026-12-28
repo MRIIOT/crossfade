@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Core/CrossfadeClean.h"
 #include "Core/CrossfadeCore.h"
+#include "Core/CrossfadeHarmony.h"
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -20,6 +21,7 @@ struct FCrossfadeTrack
 	void SetWhole() { Ready = int64(Samples.size() / 2); bWhole = true; }
 	double Duration = 0;
 	crossfade::Tempo Beat, Found; // The beat to use, and the one found without any taps
+	crossfade::Harmony Harmony; // The notes it plays, in its own time even when slowed
 	/** Correct the beat with taps, and remember them. No taps goes back to what was found. */
 	crossfade::Tapped::EResult Tap(const std::vector<double>& Taps);
 	FString TapFile() const;
@@ -73,6 +75,8 @@ public:
 	static double HostNow();
 	/** Play a file from Content/Sfx, starting From seconds into it. */
 	void Cue(const TCHAR* Name, float Gain = 1, double From = 0, float Pan = 0, float Pitch = 1, double Beat = -1);
+	/** Play a note by its key number, where middle C is 60. Cents tunes it to the song. */
+	void Note(int32 Key, float Cents, bool bBright, float Gain, float Pan = 0, double Beat = -1);
 	/** Make room in the music for a hit, which would be buried in a loud song otherwise. */
 	void Duck(float Depth, double Beat = -1);
 	/** Play a stereo pair of files, NameL and NameR, until it ends or is ended. */

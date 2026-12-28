@@ -1,7 +1,8 @@
 """Build the sounds of a cut from the recordings in tools/cuts.
 
-Each is one slice: a round, low knock that gives it weight, a soft edge that lands on the
-beat, and a breath of air after it. The recordings were made with ElevenLabs.
+Each cut plays two things at once. One is a slice: a soft edge and a breath of air, with
+no pitch of its own. The recordings for it were made with ElevenLabs. The other is a note,
+which the game picks to suit the song: a warm pluck, or a brighter bell for a perfect cut.
 
 Run from the repository with: python tools/make-cuts.py
 Needs numpy and ffmpeg.
@@ -60,33 +61,38 @@ def save(name, parts, loud, seconds):
     print(f'{name}: {len(data) / RATE:.2f} s, peak {np.abs(out).max():.2f}, loudest at {1000 * np.argmax(np.convolve(out ** 2, np.ones(480), "same")) / RATE:.0f} ms, bands {parts} dB')
 
 
+def notes():
+    """One note in every six, in tune with A at 440 Hz. The game bends them to the rest."""
+    for key in range(50, 87, 6):
+        pitch = 440 * 2 ** ((key - 69) / 12)
+        for name, seconds, loud, partials in (
+            # How high each part is, how strong, and how many seconds it rings.
+            ('Pluck', .75, .34, ((1, 1, .2), (2, .4, .13), (3, .16, .07), (4, .1, .045), (6, .04, .025))),
+            ('Bell', 1.1, .36, ((1, 1, .3), (2, .55, .24), (3, .14, .1), (4, .24, .14), (8, .06, .05)))):
+            t = np.arange(int(seconds * RATE)) / RATE
+            # Low notes ring for longer, as strings do.
+            ring = 2 ** ((68 - key) / 36)
+            sound = sum(np.sin(2 * np.pi * pitch * part * t) * strong * np.exp(-t / (fall * ring)) for part, strong, fall in partials if pitch * part < 9000)
+            save(f'{name}{key}', ((level(sound * np.sin(np.pi / 2 * np.clip(t / .005, 0, 1)) ** 2), 1),), loud, seconds)
+
+
 def main():
     knock, crisp, fruit, quick, silk, air, pair = (recording(n) for n in ('knock', 'crisp', 'fruit', 'quick', 'silk', 'air', 'pair'))
     silk, pair = recording('silk', .018), recording('pair', .02)
     quick = band(quick, 350, 12000)
-    # The headset's speakers fade below about 150 Hz. The weight sits just above that, and
-    # an octave lower there is more for headphones.
-    t = np.arange(RATE) / RATE
-
-    def weight(pitch, fall):
-        # A drum skin settles a little lower after it is struck.
-        low = pitch * (1 + .35 * np.exp(-t / .018))
-        turn = 2 * np.pi * np.cumsum(low) / RATE
-        return level((np.sin(turn) + .45 * np.sin(turn / 2) + .22 * np.sin(2 * turn)) * np.clip(t / .004, 0, 1) * np.exp(-t / fall))[:RATE // 2]
-
-    body = band(knock, 130, 1100)
+    body = band(knock, 300, 1100)
     edges = [(crisp, .86), (fruit, .88), (quick, .84), (silk, .9)]
     for i, (edge, pitch) in enumerate(edges):
         cut = shape(band(edge, 280, 5600), .004, .03, .035, pitch=pitch)
         other = shape(band(edges[(i + 1) % 4][0], 400, 3400), .007, .03, .03, pitch=.8)
         breath = shape(band(air, 700, 5600), .014, .03, .055, pitch=.78 + .04 * i)
         knocked = shape(body, .004, .02, .04, pitch=.92 + .05 * i)
-        low = weight(182 * 2 ** ((0, 2, -1, 3)[i] / 12), .055)
-        save(f'Hit{i + 1}', ((cut, .8), (other, .28), (breath, .24), (knocked, .5), (low, .85)), .32, .26)
-        save(f'Clean{i + 1}', ((cut, .85), (other, .36), (shape(band(air, 700, 5000), .012, .05, .08, pitch=.8 + .04 * i), .26), (knocked, .55), (weight(182 * 2 ** ((0, 2, -1, 3)[i] / 12), .08), 1)), .36, .36)
+        save(f'Hit{i + 1}', ((cut, .8), (other, .28), (breath, .24), (knocked, .2)), .15, .2)
+        save(f'Clean{i + 1}', ((cut, .85), (other, .36), (shape(band(air, 700, 5000), .012, .05, .08, pitch=.8 + .04 * i), .26), (knocked, .2)), .17, .26)
         if i < 2:
             wide = shape(band(pair, 280, 5600), .004, .06, .06, pitch=.85 + .05 * i)
-            save(f'Double{i + 1}', ((wide, .62), (cut, .6), (breath, .2), (knocked, .5), (weight(150 + 14 * i, .12), 1.1)), .40, .46)
+            save(f'Double{i + 1}', ((wide, .62), (cut, .6), (breath, .2), (knocked, .2)), .2, .3)
+    notes()
 
 
 main()

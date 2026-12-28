@@ -144,7 +144,7 @@ Open **Settings**, then **Voice & words**. Each model unlocks the options beside
 
 The sounds in `unreal/Content/Sfx` were made with ElevenLabs. To make one again, delete it or name it, and give the file that holds your API key: `python tools/make-sfx.py path/to/key.txt Bomb`. Keep the key out of Git. `keys/` is ignored.
 
-The hits (`Hit`, `Clean` and `Double`) are mixed by `python tools/make-cuts.py` from the short recordings in `tools/cuts`, which were also made with ElevenLabs. The music on the results screen (`Win`, `Record` and `Lose`) comes from ElevenLabs Music, as a pair of files for left and right.
+The hits (`Hit`, `Clean` and `Double`) are mixed by `python tools/make-cuts.py` from the short recordings in `tools/cuts`, which were also made with ElevenLabs. It also makes the notes (`Pluck` and `Bell`) that the hits play. The game picks each one from the notes in the song at that moment, and tunes it to the song. The music on the results screen (`Win`, `Record` and `Lose`) comes from ElevenLabs Music, as a pair of files for left and right.
 
 ## Textures
 
