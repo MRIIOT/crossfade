@@ -931,9 +931,10 @@ void ACrossfadePawn::Rechart()
 	}
 	if (!bTuneDirty || TunePending.IsValid() || !Track || !Game) return;
 	bTuneDirty = false;
-	TunePending = Async(EAsyncExecution::Thread, [Options = LevelSetup(), Play = PlayCount]
+	TunePending = Async(EAsyncExecution::Thread, [Options = LevelSetup(), Song = Track, Play = PlayCount]() mutable
 	{
 		FRetuned Made;
+		Options.Choruses = FCrossfadeWords::Choruses(Song->Id, Song->Duration);
 		Made.Chart = crossfade::MakeLevel(Options);
 		Made.Slow = Options.Slow;
 		Made.Play = Play;

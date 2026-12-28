@@ -194,6 +194,8 @@ private:
 	void Select(const FString& File);
 	void PrepareLevel();
 	void Start();
+	void Begin(TUniquePtr<crossfade::Game> Made);
+	FString LevelKey() const;
 	void Pause();
 	void Resume();
 	void Finish();
@@ -264,6 +266,8 @@ private:
 	int32 Page = 0, PracticeSpeed = 0, PracticeStart = 0, SlowIndex = 0, SlowJob = 0;
 	std::shared_ptr<FCrossfadeTrack> SlowTrack;
 	TFuture<std::shared_ptr<FCrossfadeTrack>> SlowPending;
+	TFuture<TUniquePtr<crossfade::Game>> LevelPending; // A level being laid out, and what it was for
+	FString LevelFor;
 	int32 NextBurst = 0;
 	TSharedPtr<SCrossfadePanel> MenuPanel, HudPanel;
 	FCrossfadeCanvas Menu;

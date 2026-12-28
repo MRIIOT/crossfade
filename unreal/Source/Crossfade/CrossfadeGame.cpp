@@ -374,6 +374,7 @@ void ACrossfadePawn::EndPlay(const EEndPlayReason::Type Reason)
 	if (PrepPending.IsValid()) PrepPending.Wait();
 	if (Pending.IsValid()) Pending.Wait();
 	if (SlowPending.IsValid()) SlowPending.Wait();
+	if (LevelPending.IsValid()) LevelPending.Wait();
 	Words.Reset();
 	PrepWords.Reset();
 	if (Retired.IsValid()) Retired.Wait();
@@ -745,6 +746,7 @@ crossfade::Modifiers ACrossfadePawn::Mods() const
 	return M;
 }
 
+/** Everything but the choruses, which are read from a file. Whoever lays out the level adds those. */
 crossfade::Options ACrossfadePawn::LevelSetup() const
 {
 	crossfade::Options Options;
@@ -754,7 +756,6 @@ crossfade::Options ACrossfadePawn::LevelSetup() const
 	Options.Chosen = Mods();
 	Options.Slow = Slowness();
 	Options.StartAt = StartsAt() * Slowness();
-	Options.Choruses = FCrossfadeWords::Choruses(Track->Id, Track->Duration);
 	if (Words) Options.Swears = Words->SwearTimes();
 	Options.Sabers = Setup == 2 ? 2 : 1;
 	Options.Solo = Setup == 0 ? crossfade::Left : crossfade::Right;
@@ -762,9 +763,15 @@ crossfade::Options ACrossfadePawn::LevelSetup() const
 	return Options;
 }
 
+/** What a level depends on that the player can change while it is laid out. */
+FString ACrossfadePawn::LevelKey() const
+{
+	return FString::Printf(TEXT("%p|%d|%d|%d|%d|%d|%d|%d"), Track.get(), int32(Mode), Level, Changes[Level], Setup, PracticeSpeed, PracticeStart, int32(bSettings));
+}
+
 void ACrossfadePawn::Start()
 {
-	if (!Track) return;
+	if (!Track || LevelPending.IsValid()) return;
 	// The first play taught the game the words, so use them now.
 	if (Words && Words->IsLearning() && Words->IsDone())
 	{
@@ -785,12 +792,26 @@ void ACrossfadePawn::Start()
 	}
 	RememberPlayed();
 	LoadTune();
-	const crossfade::Options Options = LevelSetup();
-	Game = MakeUnique<crossfade::Game>(Options);
+	// Laying out every block of a song takes the headset several frames, so don't hold up the picture for it.
+	LevelFor = LevelKey();
+	LevelPending = Async(EAsyncExecution::Thread, [Options = LevelSetup(), Song = Track]() mutable
+	{
+		Options.Choruses = FCrossfadeWords::Choruses(Song->Id, Song->Duration);
+		auto Made = MakeUnique<crossfade::Game>(Options);
+		UE_LOG(LogCrossfade, Display, TEXT("Bleeps from %d known swears"), int32(Options.Swears.size()));
+		return Made;
+	});
+}
+
+/** The level is ready, so play it. */
+void ACrossfadePawn::Begin(TUniquePtr<crossfade::Game> Made)
+{
+	const double Began = FPlatformTime::Seconds();
+	Game = MoveTemp(Made);
 	{
 		int32 Bleeps = 0;
 		for (const crossfade::Note& N : Game->Notes) Bleeps = FMath::Max(Bleeps, N.Bleep);
-		UE_LOG(LogCrossfade, Display, TEXT("Bleeps: %d, from %d known swears"), Bleeps, int32(Options.Swears.size()));
+		UE_LOG(LogCrossfade, Display, TEXT("Bleeps: %d"), Bleeps);
 		FString Moments = FString::Printf(TEXT("Biggest moment at %.1f s, choruses"), Game->Peak);
 		for (const auto& C : Game->Choruses) Moments += FString::Printf(TEXT(" %.1f-%.1f"), C.first, C.second);
 		Moments += TEXT(", drops");
@@ -801,7 +822,8 @@ void ACrossfadePawn::Start()
 	bSettings = false;
 	bTuning = bTuneDirty = bTuneChanged = false;
 	Feedback = TEXT("B / Y  TO TUNE");
-	FeedbackUntil = Options.StartAt + 5;
+	const double From = StartsAt() * Slowness();
+	FeedbackUntil = From + 5;
 	SpectrumFrame = INDEX_NONE;
 	HudKey.Empty();
 	FMemory::Memzero(Spectrum);
@@ -814,7 +836,8 @@ void ACrossfadePawn::Start()
 	SavePrefs();
 	bCentered = false;
 	Mode = EMode::Playing;
-	Audio->Play(PracticeSpeed ? SlowTrack : Track, Options.StartAt, true);
+	Audio->Play(PracticeSpeed ? SlowTrack : Track, From, true);
+	UE_LOG(LogCrossfade, Display, TEXT("Song begun in %.1f ms"), (FPlatformTime::Seconds() - Began) * 1000);
 }
 
 void ACrossfadePawn::Pause()
@@ -1347,6 +1370,13 @@ void ACrossfadePawn::Tick(float Dt)
 		if (Mode == EMode::Loading && bStartWhenReady) Start();
 		MenuKey.Empty();
 	}
+	if (LevelPending.IsValid() && LevelPending.IsReady())
+	{
+		TUniquePtr<crossfade::Game> Made = LevelPending.Consume();
+		// The player may have gone back, or changed something, in the meantime.
+		if (Track && LevelFor == LevelKey()) Begin(MoveTemp(Made));
+		else UE_LOG(LogCrossfade, Display, TEXT("Left a level that is no longer wanted"));
+	}
 	if (bSearching && SearchAt > 0 && FPlatformTime::Seconds() >= SearchAt)
 	{
 		SearchPage();
@@ -1520,6 +1550,7 @@ void ACrossfadePawn::Tick(float Dt)
 
 	Frames++;
 	WorstFrame = FMath::Max(WorstFrame, double(Dt));
+	if (Mode == EMode::Playing && Dt > .025f) UE_LOG(LogCrossfade, Display, TEXT("Slow frame: %.0f ms at %.2f s"), Dt * 1000, Time);
 	if (const double Now = FPlatformTime::Seconds(); Now - StatsAt > 5)
 	{
 		if (StatsAt > 0) UE_LOG(LogCrossfade, Display, TEXT("Stats: mode %d, %.1f fps, worst frame %.1f ms, song %.3f, output latency %.1f ms, display lead %.1f ms, tracked %d %d%s"),
