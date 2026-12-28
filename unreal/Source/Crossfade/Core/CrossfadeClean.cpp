@@ -120,7 +120,8 @@ std::vector<Span> SwearWords(const std::vector<Word>& Words, const std::vector<W
 	std::vector<Span> Out;
 	for (const Word& W : Said)
 	{
-		const Span Each{ std::max({ 0.0, W.Start - 0.04, Out.empty() ? 0.0 : Out.back().End }), std::clamp(W.End, W.Start + 0.18, W.Start + 0.9) + 0.03 };
+		// A word's end is where the next one was heard, and that is often a moment after it began.
+		const Span Each{ std::max({ 0.0, W.Start - 0.04, Out.empty() ? 0.0 : Out.back().End }), std::clamp(W.End - 0.04, W.Start + 0.18, W.Start + 0.9) };
 		if (Each.End - Each.Start > 0.1) Out.push_back(Each);
 	}
 	return Out;
