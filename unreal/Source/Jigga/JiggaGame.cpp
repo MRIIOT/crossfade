@@ -634,6 +634,7 @@ void AJiggaPawn::Prepare()
 			FJiggaModels Only = Models;
 			Only.Swears = 0;
 			Only.bKaraoke = false;
+			Only.bGentle = true;
 			PrepWords = MakeUnique<FJiggaWords>(Done, Only);
 		}
 	}
@@ -734,6 +735,7 @@ void AJiggaPawn::Start()
 	Options.Slow = Slowness();
 	Options.StartAt = StartsAt() * Slowness();
 	if (Words) Options.Swears = Words->SwearTimes();
+	Options.Choruses = FJiggaWords::Choruses(Track->Id, Track->Duration);
 	Options.Sabers = Setup == 2 ? 2 : 1;
 	Options.Solo = Setup == 0 ? jigga::Left : jigga::Right;
 	Game = MakeUnique<jigga::Game>(Options);
@@ -741,7 +743,11 @@ void AJiggaPawn::Start()
 		int32 Bleeps = 0;
 		for (const jigga::Note& N : Game->Notes) Bleeps = FMath::Max(Bleeps, N.Bleep);
 		UE_LOG(LogJigga, Display, TEXT("Bleeps: %d, from %d known swears"), Bleeps, int32(Options.Swears.size()));
-		UE_LOG(LogJigga, Display, TEXT("Biggest moment at %.1f s"), Game->Peak);
+		FString Moments = FString::Printf(TEXT("Biggest moment at %.1f s, choruses"), Game->Peak);
+		for (const auto& C : Game->Choruses) Moments += FString::Printf(TEXT(" %.1f-%.1f"), C.first, C.second);
+		Moments += TEXT(", drops");
+		for (const jigga::Drop& D : Game->Drops) Moments += FString::Printf(TEXT(" %.1f"), D.Time);
+		UE_LOG(LogJigga, Display, TEXT("%s"), *Moments);
 	}
 	Feedback.Empty();
 	FeedbackUntil = 0;
@@ -1362,7 +1368,7 @@ void AJiggaPawn::Tick(float Dt)
 	for (int32 H = 0; H < 2; H++) CubeSkins[H]->SetScalarParameterValue(TEXT("Pulse"), Pulse);
 	for (int32 H = 0; H < 2; H++) ArrowSkins[H]->SetScalarParameterValue(TEXT("Clock"), FMath::Fmod(Time, 62.831853));
 	for (int32 I = 0; I < 3; I++) Arena[I]->SetScalarParameterValue(TEXT("Clock"), Mode == EMode::Playing || Mode == EMode::Paused ? Time : GetWorld()->GetTimeSeconds());
-	for (int32 I = 0; I < 3; I++) Arena[I]->SetScalarParameterValue(TEXT("Pulse"), Pulse);
+	for (int32 I = 0; I < 3; I++) Arena[I]->SetScalarParameterValue(TEXT("Pulse"), FMath::Max(Pulse, 1.5f * Throb));
 
 	// The world comes toward the player, faster during a streak. It changes speed gently, for comfort.
 	const float Wanted = Mode == EMode::Playing ? 3.4f + 1.3f * Swell + 1.5f * Heat + 2.2f * Blaze + 1.5f * BuildUp : Mode == EMode::Paused ? 0 : .8f;

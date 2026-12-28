@@ -30,6 +30,18 @@ struct LyricFit
  */
 LyricFit FitLyrics(const std::vector<LyricLine>& Lines, const std::vector<Word>& Heard, const std::vector<float>& Starts, double Duration);
 
+/**
+ * The same, partway through hearing the song: only the lines sung before To are fitted. With
+ * less to go on, a short song is only trusted if its lyrics hardly have to move. Longer is how
+ * much the published length differs from the song's.
+ */
+LyricFit FitSoFar(const std::vector<LyricLine>& Lines, const std::vector<Word>& Heard, double To, double Longer, bool& bSure);
+
+/** Where the chorus is sung each time, going by the lines that come back together. Empty if none do. */
+std::vector<Span> FindChoruses(const std::vector<LyricLine>& Lines);
+/** The lines of fitted lyrics, from the words TimeLyrics made. */
+std::vector<LyricLine> LinesOf(const std::vector<Word>& Words);
+
 /** Time each word of the fitted lines. The first word of a line begins with a line feed. */
 std::vector<Word> TimeLyrics(const std::vector<LyricLine>& Lines, const LyricFit& Fit, const std::vector<Word>& Heard, double Duration);
 }

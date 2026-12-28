@@ -4,6 +4,7 @@
 #include "JiggaAudio.h"
 #include "Core/JiggaClean.h"
 #include "Core/JiggaListener.h"
+#include "Core/JiggaLyrics.h"
 #include "HAL/Runnable.h"
 #include <mutex>
 
@@ -17,6 +18,7 @@ struct FJiggaModels
 	int32 Swears = 1;   // 0 play them, 1 take out the voice, 2 mute everything
 	bool bLyrics = false;
 	bool bKaraoke = false;
+	bool bGentle = false; // Work slowly, so that whatever is on screen stays smooth
 
 	bool HasLyrics() const { return Words && bLyrics; }
 	int32 Filter() const { return !Words ? 0 : Swears == 1 && !Voice ? 2 : Swears; }
@@ -47,6 +49,8 @@ public:
 	static FString FoundFile(const FString& Id);
 	/** Whether a song's lyrics have been fitted, even if none did. */
 	static bool IsFitted(const FString& Id);
+	/** When each chorus of a song is sung, if its lyrics have been found. */
+	static std::vector<std::pair<double, double>> Choruses(const FString& Id, double Duration);
 	/** Remove what was saved for a song. */
 	static void Forget(const FString& Id);
 
@@ -87,6 +91,10 @@ private:
 	void MakeCopy(bool bAlreadyClean);
 	/** Fit published lyrics to the song, which read better than what a model hears. */
 	void Fit();
+	/** Fit the lines of the part that has been heard, so they can be shown before the rest is. */
+	void FitSoFar();
+	/** The published versions that are about as long as the song. */
+	void ReadFound();
 	bool FindVoice(std::vector<float>& Starts);
 	bool LoadLyrics();
 	FString LyricFile() const;
@@ -110,6 +118,9 @@ private:
 	std::vector<jigga::Word> Words;
 	std::vector<jigga::Word> Lyrics; // Published ones, once they fit
 	int32 Changes = 0;
+	struct FVersion { std::vector<jigga::LyricLine> Lines; double Longer; };
+	std::vector<FVersion> Versions;
+	bool bShowing = false; // Some lyrics are being shown already
 	FString Trouble;
 
 	std::unique_ptr<jigga::Listener> Listener;

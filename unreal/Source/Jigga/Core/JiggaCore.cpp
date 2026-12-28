@@ -1094,6 +1094,7 @@ Chart MakeLevel(const Options& Setup)
 	for (const auto& P : SongPacing(Setup, Grid).Points) Out.Mood.Points.push_back({ P.first * Setup.Slow, std::clamp(0.5 + 0.8 * P.second, 0.0, 1.0) });
 	Out.Peak = FindPeak(Setup, Grid);
 	if (Out.Peak > 0) Out.Peak *= Setup.Slow;
+	for (const auto& C : SongChoruses(Setup, Grid)) Out.Choruses.push_back({ C.first * Setup.Slow, C.second * Setup.Slow });
 	for (Drop& D : Out.Drops) { D.From *= Setup.Slow; D.Time *= Setup.Slow; D.To *= Setup.Slow; }
 	if (Setup.StartAt > 0)
 	{
@@ -1208,6 +1209,7 @@ Game::Game(const Options& Setup)
 	Bars = std::move(Made.Bars);
 	Mood = std::move(Made.Mood);
 	Peak = Made.Peak;
+	Choruses = std::move(Made.Choruses);
 	for (const Note& N : Notes)
 	{
 		if (N.Bleep >= (int)BleepsLeft.size()) BleepsLeft.resize(size_t(N.Bleep) + 1);

@@ -65,7 +65,7 @@ void AJiggaPawn::ResetEffects()
 {
 	Lights.Clear();
 	for (TArray<FPose>& Each : Trace) Each.Reset();
-	EdgeFlash = Heat = Blaze = Sweep = Bang = Reward = Glory = 0;
+	EdgeFlash = Heat = Blaze = Sweep = Bang = Reward = Glory = Chorus = Throb = 0;
 	Swell = .5f;
 	PeakAt = -100;
 	Fired = -100;
@@ -234,6 +234,23 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 	Blaze = FMath::FInterpTo(Blaze, Wild, Dt, Wild > Blaze ? 1.5f : 3.f);
 	Sweep = FMath::Max(0.f, Sweep - Dt / 1.1f);
 	Bang = FMath::Max(0.f, Bang - Dt / .7f);
+	// The lights beat in time with a chorus.
+	bool bChorus = false;
+	if (bPlaying) for (const auto& C : Game->Choruses) bChorus |= Time >= C.first && Time < C.second;
+	if (Mode != EMode::Paused)
+	{
+		Chorus = FMath::FInterpConstantTo(Chorus, bChorus ? 1.f : 0.f, Dt, bChorus ? 4.f : 1.2f);
+		Throb = 0;
+		const std::vector<double>& Beats = Current().Beat.Beats;
+		if (bPlaying && Chorus > 0 && Beat + 1 < int32(Beats.size()) && Time >= Beats[Beat])
+		{
+			// Never more than about two and a half flashes a second, for comfort. A quick song gets every other beat.
+			const bool bQuick = Beats[Beat + 1] - Beats[Beat] < .4;
+			const int32 On = bQuick ? Beat - Beat % 2 : Beat;
+			const double Since = Time - Beats[On];
+			Throb = Chorus * float(FMath::Min(1., .25 + Since / .04) * FMath::Exp(-Since * 5));
+		}
+	}
 	Reward = FMath::FInterpTo(Reward, bPlaying ? FMath::Clamp((Game->Combo - 20) / 30.f, 0.f, 1.f) : 0.f, Dt, 3.f);
 	int32 Balls = 0;
 	float Touching[2] = {};
@@ -327,7 +344,7 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 		}
 
 		// ---- Beams swing across the sky on the beat, once a streak has earned them
-		if (const float Power = FMath::Max3(Reward * (.55f + .45f * Swell), .8f * Bang, Glory); Power > .02f)
+		if (const float Power = FMath::Max(FMath::Max3(Reward * (.55f + .45f * Swell), .8f * Bang, Glory), .85f * Chorus); Power > .02f)
 		{
 			const auto& Beats = Current().Beat.Beats;
 			const double Since = Beats.size() ? Time - Beats[Beat] : 0, SwungTo = Beat + 1 - FMath::Exp(-FMath::Max(0., Since) * 7);
@@ -337,7 +354,7 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 				const double Side = I % 2 ? 1 : -1, Arc = .55 * FMath::Sin(SwungTo * 1.5708 + I / 2 * .8);
 				const FVector Foot = ::ToWorld(Side * (4.6 + I / 2 * .5), .8 + I / 2 * .5, -7 - I / 2 * 5);
 				const FVector Way(.25, -Side * (.35 + Arc), 1);
-				Lights.Line(Foot, Foot + Way * 1900, 34, FMath::Lerp(Neon[I / 2 % 2], Barrier, I / 8.f) * (Power * (.22f + .30f * Hit + .25f * Bang)));
+				Lights.Line(Foot, Foot + Way * 1900, 34, FMath::Lerp(Neon[I / 2 % 2], Barrier, I / 8.f) * (Power * (.22f * (1 - .5f * Chorus) + .30f * Hit + .30f * Throb + .25f * Bang)));
 			}
 			// Embers drift up around the player.
 			if (Reward > .2f && FMath::FRand() < Dt * 34 * Reward)
@@ -693,7 +710,7 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 		// Brighter in a chorus, though never so much that blocks get lost, least of all against snow.
 		// It holds its breath just before the biggest moment.
 		const float Hush = ToPeak > 0 && ToPeak < 3 ? 1 - float(ToPeak) / 3 : 0;
-		Arena[I]->SetScalarParameterValue(TEXT("Lift"), bMood ? (Swell < .5f ? .62f : Place == 2 || Place == 4 ? .12f : .26f) * (Swell - .5f) + (Place == 2 || Place == 4 ? .02f : .07f) * Glory - .16f * Hush * (1 - Charge) - .42f * Dark : -.42f * Dark);
+		Arena[I]->SetScalarParameterValue(TEXT("Lift"), bMood ? (Swell < .5f ? .62f : Place == 2 || Place == 4 ? .12f : .26f) * (Swell - .5f) + (Place == 2 || Place == 4 ? .02f : .07f) * Glory + (Place == 2 || Place == 4 ? .05f : .15f) * Throb - .16f * Hush * (1 - Charge) - .42f * Dark : -.42f * Dark);
 		Arena[I]->SetScalarParameterValue(TEXT("Heat"), Heat);
 		Arena[I]->SetScalarParameterValue(TEXT("Sweep"), Sweep);
 		Arena[I]->SetScalarParameterValue(TEXT("Blaze"), Blaze);

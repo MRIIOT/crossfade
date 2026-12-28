@@ -233,24 +233,83 @@ bool FJiggaWords::FindVoice(std::vector<float>& Starts)
 	return true;
 }
 
-void FJiggaWords::Fit()
+namespace
 {
-	if (!Models.HasLyrics() || LoadLyrics()) return;
+/** Published lyrics as they were saved. Each version starts with a line that gives its length. */
+template <typename F> void EachVersion(const FString& File, F&& Take)
+{
 	TArray<FString> Found;
-	if (!FFileHelper::LoadFileToStringArray(Found, *FoundFile(Track->Id))) return;
-	const double Began = FPlatformTime::Seconds();
-	// Each version starts with a line that gives its length.
-	std::vector<std::vector<jigga::LyricLine>> Versions;
+	FFileHelper::LoadFileToStringArray(Found, *File);
 	std::string Text;
-	bool bNear = false;
-	auto Take = [&] { if (bNear) Versions.push_back(jigga::ReadLyrics(Text)); Text.clear(); };
+	double Length = 0;
+	auto Give = [&] { if (Text.size()) Take(Length, jigga::ReadLyrics(Text)); Text.clear(); };
 	for (const FString& Line : Found)
 	{
 		if (!Line.StartsWith(TEXT("# "))) { Text += std::string(TCHAR_TO_UTF8(*Line)) + "\n"; continue; }
-		Take();
-		bNear = FMath::Abs(FCString::Atod(*Line.Mid(2)) - Track->Duration) < 15;
+		Give();
+		Length = FCString::Atod(*Line.Mid(2));
 	}
-	Take();
+	Give();
+}
+}
+
+void FJiggaWords::ReadFound()
+{
+	if (Versions.size()) return;
+	EachVersion(FoundFile(Track->Id), [&](double Length, std::vector<jigga::LyricLine> Lines) { if (FMath::Abs(Length - Track->Duration) < 15) Versions.push_back({ MoveTemp(Lines), Length - Track->Duration }); });
+}
+
+std::vector<std::pair<double, double>> FJiggaWords::Choruses(const FString& Id, double Duration)
+{
+	std::vector<jigga::LyricLine> Lines;
+	const FString Folder = FPaths::ProjectSavedDir() / TEXT("Words");
+	TArray<FString> Files;
+	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*_lyrics_v1.txt"), GetTypeHash(Id))), true, false);
+	if (Files.Num())
+	{
+		std::vector<jigga::Word> Read;
+		ReadWords(Folder / Files[0], Read);
+		for (jigga::Word& W : Read) if (W.Text.size() && W.Text[0] == '|') W.Text[0] = '\n';
+		Lines = jigga::LinesOf(Read);
+	}
+	else
+	{
+		// Until they have been fitted, only lyrics for a recording of the same length can be trusted.
+		double Near = 1.5;
+		EachVersion(FoundFile(Id), [&](double Length, std::vector<jigga::LyricLine> Each) { if (FMath::Abs(Length - Duration) < Near && Each.size() >= 8) { Near = FMath::Abs(Length - Duration); Lines = MoveTemp(Each); } });
+	}
+	std::vector<std::pair<double, double>> Out;
+	for (const jigga::Span& Each : jigga::FindChoruses(Lines)) Out.push_back({ Each.Start, Each.End });
+	return Out;
+}
+
+void FJiggaWords::FitSoFar()
+{
+	if (!Models.HasLyrics() || HeardTo < 40 || HeardTo >= Track->Duration) return;
+	ReadFound();
+	jigga::LyricFit Best;
+	const FVersion* Chosen = nullptr;
+	for (const FVersion& Each : Versions)
+	{
+		bool bSure = false;
+		jigga::LyricFit This = jigga::FitSoFar(Each.Lines, Words, HeardTo, Each.Longer, bSure);
+		if (bSure && (!Chosen || This.Total() > Best.Total())) { Best = MoveTemp(This); Chosen = &Each; }
+	}
+	if (!Chosen) return;
+	std::vector<jigga::Word> Made = jigga::TimeLyrics(Chosen->Lines, Best, Words, HeardTo);
+	if (!bShowing) UE_LOG(LogJiggaWords, Display, TEXT("Lyrics ready up to %.1f s, playing at %.1f s"), HeardTo, Playhead.load());
+	bShowing = true;
+	std::lock_guard<std::mutex> Guard(Lock);
+	Lyrics = MoveTemp(Made);
+	Changes++;
+}
+
+void FJiggaWords::Fit()
+{
+	if (!Models.HasLyrics() || LoadLyrics()) return;
+	ReadFound();
+	if (!FPaths::FileExists(FoundFile(Track->Id))) return;
+	const double Began = FPlatformTime::Seconds();
 	jigga::LyricFit Best;
 	const std::vector<jigga::LyricLine>* Chosen = nullptr;
 	std::vector<float> Starts;
@@ -260,8 +319,9 @@ void FJiggaWords::Fit()
 		// Once the song is being changed, its own sound is no longer there to listen to.
 		if (Try && bChanges && !bLearning) return;
 		if (Try && !FindVoice(Starts)) { if (bStop) return; break; }
-		for (const std::vector<jigga::LyricLine>& Each : Versions)
+		for (const FVersion& Version : Versions)
 		{
+			const std::vector<jigga::LyricLine>& Each = Version.Lines;
 			if (bStop) return;
 			jigga::LyricFit This = jigga::FitLyrics(Each, Words, Starts, Track->Duration);
 			if (This.IsSure() && (!Chosen || This.Total() > Best.Total())) { Best = MoveTemp(This); Chosen = &Each; }
@@ -323,6 +383,7 @@ void FJiggaWords::Learn()
 		if (bStop) return;
 		if (!Listen(HeardTo)) { if (!bStop) Fail(TEXT("The word model stopped partway.")); return; }
 		SaveWords();
+		FitSoFar();
 		UE_LOG(LogJiggaWords, Display, TEXT("Learned to %.1f s of %.1f, %.1f times as fast as the song%s"), HeardTo, Track->Duration, (HeardTo - Was) / FMath::Max(FPlatformTime::Seconds() - Began, 0.001), Playhead >= 0 ? TEXT(", while playing") : TEXT(""));
 	}
 	int32 Swears = 0;
@@ -345,7 +406,7 @@ bool FJiggaWords::Listen(double At)
 {
 	const double End = FMath::Min(Track->Duration, At + jigga::PieceLength);
 	std::vector<jigga::Word> Found;
-	if (!Listener->Listen(jigga::ForListening(Track->Samples, Track->SampleRate, At, End), Playhead >= 0 ? 1 : 2, bStop, Found))
+	if (!Listener->Listen(jigga::ForListening(Track->Samples, Track->SampleRate, At, End), Playhead >= 0 || Models.bGentle ? 1 : 2, bStop, Found))
 	{
 		if (!bStop) UE_LOG(LogJiggaWords, Error, TEXT("Couldn't listen at %.1f s"), At);
 		return false;
@@ -386,7 +447,7 @@ bool FJiggaWords::OpenVoice()
 		if (File) { Files[I].resize(File->Size()); if (!File->Read(Files[I].data(), File->Size())) Files[I].clear(); }
 	}
 	std::string Error = "a model file is missing";
-	if (Files[0].size() && Files[1].size()) Voice = jigga::Separator::Open(RuntimeApi(), Files[0], Files[1], 2, Error);
+	if (Files[0].size() && Files[1].size()) Voice = jigga::Separator::Open(RuntimeApi(), Files[0], Files[1], Models.bGentle ? 1 : 2, Error);
 	if (!Voice)
 	{
 		UE_LOG(LogJiggaWords, Error, TEXT("Voice model: %s"), UTF8_TO_TCHAR(Error.c_str()));

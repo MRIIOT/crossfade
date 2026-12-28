@@ -3,6 +3,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 #include <unordered_map>
 
 namespace jigga
@@ -214,6 +215,81 @@ LyricFit FitLyrics(const std::vector<LyricLine>& Lines, const std::vector<Word>&
 		for (auto& Each : Wrong.Words) for (double& Time : Each.second) Time = std::fmod(Time + Turn, Duration);
 		if (Wrong.Starts.size()) std::rotate(Wrong.Starts.begin(), Wrong.Starts.end() - std::ptrdiff_t(std::min(Wrong.Starts.size(), size_t(Turn * VoiceRate))), Wrong.Starts.end());
 		Out.Chance = std::max(Out.Chance, Follow(Lyrics, Wrong, Duration, nullptr));
+	}
+	return Out;
+}
+
+LyricFit FitSoFar(const std::vector<LyricLine>& Lines, const std::vector<Word>& Heard, double To, double Longer, bool& bSure)
+{
+	std::vector<LyricLine> Sung;
+	for (const LyricLine& Each : Lines) if (Each.Start < To - 3) Sung.push_back(Each);
+	std::vector<Word> Known;
+	for (const Word& Each : Heard) if (Each.Start < To) Known.push_back(Each);
+	LyricFit Out = FitLyrics(Sung, Known, {}, To);
+	bool bSteady = !Out.Shift.empty();
+	for (const double Shift : Out.Shift) bSteady &= std::abs(Shift) <= 2.5 && std::abs(Shift - Out.Shift[0]) < 0.45;
+	bSure = Out.IsSure() || (bSteady && Out.Shift.size() >= 4 && Out.Score >= 0.6 && Out.Score >= 1.15 * Out.Chance && std::abs(Longer) <= 4);
+	return Out;
+}
+
+std::vector<LyricLine> LinesOf(const std::vector<Word>& Words)
+{
+	std::vector<LyricLine> Out;
+	for (const Word& W : Words)
+	{
+		if (Out.empty() || (!W.Text.empty() && W.Text[0] == '\n')) Out.push_back({ W.Start, W.End, "" });
+		Out.back().End = W.End;
+		Out.back().Text += (Out.back().Text.empty() ? "" : " ") + (W.Text.empty() ? W.Text : W.Text.substr(W.Text[0] == '\n' || W.Text[0] == ' '));
+	}
+	return Out;
+}
+
+std::vector<Span> FindChoruses(const std::vector<LyricLine>& Lines)
+{
+	const size_t Count = Lines.size();
+	std::vector<std::vector<std::string>> Said(Count);
+	for (size_t I = 0; I < Count; I++)
+	{
+		for (const std::string& W : Split(Lines[I].Text)) if (const std::string P = Plain(W); !P.empty()) Said[I].push_back(P);
+		std::sort(Said[I].begin(), Said[I].end());
+	}
+	// The same words, give or take a few.
+	std::vector<std::vector<char>> Same(Count, std::vector<char>(Count));
+	for (size_t A = 0; A < Count; A++)
+		for (size_t B = 0; B < Count; B++)
+		{
+			std::vector<std::string> Both;
+			std::set_intersection(Said[A].begin(), Said[A].end(), Said[B].begin(), Said[B].end(), std::back_inserter(Both));
+			Same[A][B] = !Both.empty() && 2.0 * double(Both.size()) >= 0.7 * double(Said[A].size() + Said[B].size());
+		}
+	auto Until = [&](size_t From, size_t Size) { const LyricLine& L = Lines[From + Size - 1]; return L.Start + Sung(L, Said[From + Size - 1].size()); };
+	std::vector<Span> Best;
+	double Most = 0;
+	for (size_t From = 0; From < Count; From++)
+		for (size_t Size = 2; Size <= 16 && From + Size <= Count; Size++)
+		{
+			const double Long = Until(From, Size) - Lines[From].Start;
+			if (Long < 8) continue;
+			if (Long > 45) break;
+			std::vector<Span> Times;
+			for (size_t At = 0; At + Size <= Count;)
+			{
+				size_t Alike = 0;
+				for (size_t I = 0; I < Size; I++) Alike += size_t(Same[From + I][At + I]);
+				const double Took = Until(At, Size) - Lines[At].Start;
+				if (Same[From][At] && 4 * Alike >= 3 * Size && Took < 1.5 * Long && Long < 1.5 * Took) { Times.push_back({ Lines[At].Start, Lines[At].Start + Took }); At += Size; }
+				else At++;
+			}
+			// Coming back often says more than being long.
+			const double Value = (double(Times.size()) - 0.7) * std::min(Long, 26.0) * (1 - 0.1 * double(Long < 12));
+			if (Times.size() >= 2 && Value > Most) { Most = Value; Best = std::move(Times); }
+		}
+	// A chorus sung twice in a row is one.
+	std::vector<Span> Out;
+	for (const Span& Each : Best)
+	{
+		if (!Out.empty() && Each.Start < Out.back().End + 5) Out.back().End = Each.End;
+		else Out.push_back(Each);
 	}
 	return Out;
 }

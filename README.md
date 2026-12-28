@@ -90,7 +90,7 @@ The modifiers screen can change any of these for the chosen difficulty:
 | Bombs | Touching one costs energy and your streak | No bombs |
 | Energy | Misses, bombs and walls drain the meter under the combo dial. Each further miss in a row costs less, and hits refill it. The song ends when it is empty | Every song plays to its end |
 | Trails | Long sounds join two blocks with a ribbon. Touch it with any part of the blade for extra points. A bead shows where the saber belongs, and its ring closes as you get near | Blocks only |
-| The drop | Fewer blocks as the music builds, the lights go out, then both sabers and fireworks as it lands | Blocks follow the music as usual |
+| The drop | Fewer blocks as the music builds, the lights go out, then both sabers and fireworks as it lands. If the lyrics are known, it lands where a chorus begins | Blocks follow the music as usual |
 | Memory | Some phrases come back with only a glimpse of their blocks. Play them again from memory | Every block stays in sight |
 | Bleeps | A `#!` block lands as each hidden swear word is cut. Slash it with both sabers for a bonus. Needs **Swear words** on and a learned song | Swear words are hidden without a block |
 
@@ -133,7 +133,9 @@ Open **Settings**, then **Voice & words**. Each model unlocks the options beside
 - **Swear words** can **Cut voice**, which keeps the music going, or **Mute** everything for a moment. Some get through: in tests on three songs, 9 of 29 could still be made out after cutting the voice and 4 after muting. Don't rely on it to make a song safe for children. Once a song is learned, its preview has the voice cut from those words too.
 - **Karaoke** takes the singer out of the whole song.
 
-**Learning a song.** The first time you play a song with **Lyrics** or **Swear words** on, the game learns its words in the background and shows **LEARNING** beside the track. That play is not filtered and has no karaoke, and its lyrics fade in once they are ready, often about a minute in. Leave early and it carries on from there next time. Once it shows **LEARNED**, everything you turned on works from the next play, without a wait. With **Lyrics** on, the game also learns songs while the menu is open, starting with the selected one, so that most have lyrics from the first play. Each word model learns for itself. **Fast**, **Spleeter** and **Cut voice** are on by default. Blocks always follow the original song.
+**Choruses.** Lines that come back together mark the chorus. The lights pulse with the beat while it lasts, at most two and a half times a second.
+
+**Learning a song.** The first time you play a song with **Lyrics** or **Swear words** on, the game learns its words in the background and shows **LEARNING** beside the track. That play is not filtered and has no karaoke, and its lyrics fade in as soon as the first part of the song has been matched, usually well under a minute in. Songs that need the voice model, such as Spanish ones, can take longer. Leave early and it carries on from there next time. Once it shows **LEARNED**, everything you turned on works from the next play, without a wait. With **Lyrics** on, the game also learns songs while the menu is open, starting with the selected one, so that most have lyrics from the first play. Each word model learns for itself. **Fast**, **Spleeter** and **Cut voice** are on by default. Blocks always follow the original song.
 
 **Relearning a song.** Select a song and choose **Relearn**, then confirm. This clears its words, its voice-cut preview and its beat, including a beat you tapped. The game finds the beat again right away and learns the words on the next play. Best scores stay.
 

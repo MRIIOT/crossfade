@@ -84,6 +84,7 @@ struct Options
 	double Slow = 1;    // How many times longer everything takes
 	double StartAt = 0; // In slowed time. Leave out what comes before
 	std::vector<double> Swears; // When words that will be hidden begin
+	std::vector<std::pair<double, double>> Choruses; // When each is sung, if the lyrics are known
 	Modifiers Mods() const { return Chosen ? *Chosen : UsualFor(Level); }
 };
 
@@ -138,7 +139,8 @@ inline Vec Entry(const Note& N, double Eta)
 }
 struct Chart { Way Middle; std::vector<Note> Notes; std::vector<Wall> Walls; std::vector<Bomb> Bombs; std::vector<Drop> Drops; std::vector<double> Bars;
 	// How loud and busy the song is over time, from 0 at its calmest to 1, and when its biggest moment begins. Below zero, it has none.
-	Way Mood; double Peak = -1; };
+	Way Mood; double Peak = -1;
+	std::vector<std::pair<double, double>> Choruses; };
 
 Chart MakeLevel(const Options& Setup);
 std::vector<Note> MakeChart(const Options& Setup);
@@ -185,6 +187,7 @@ public:
 	std::vector<double> Bars;  // When each one begins
 	Way Mood;                  // How big the world should feel, from 0 to 1
 	double Peak = -1;
+	std::vector<std::pair<double, double>> Choruses;
 	double Late = 0;           // Seconds after the beat, summed over all hits
 	double Energy = 0.6;
 	int BleepsHit = 0, BleepsLost = 0;

@@ -330,6 +330,16 @@ void Elements()
 		for (double T = 0.5 * 60; T < 0.65 * 60; T += 0.5) Calm = std::min(Calm, Made.Mood.At(T));
 		Check(Calm + 0.25 < Made.Mood.At(0.65 * 60 + 8), Name + "the breakdown doesn't feel calmer: " + std::to_string(Calm) + " and " + std::to_string(Made.Mood.At(0.65 * 60 + 8)));
 		Check(std::abs(Made.Peak - 0.65 * 60) < 2.5, Name + "the biggest moment is at " + std::to_string(Made.Peak));
+		{
+			// With the lyrics known, a drop belongs to a chorus, and the music can arrive before the singer.
+			Options Sung = O;
+			Sung.Choruses = { { 0.65 * 60 + 1.5, 0.65 * 60 + 14 } };
+			const Chart Known = MakeLevel(Sung);
+			Check(Known.Choruses.size() == 1 && std::abs(Known.Choruses[0].first - Made.Drops[0].Time) < 0.01, Name + "the chorus doesn't start with its music");
+			Check(Known.Drops.size() == 1 && Known.Drops[0].Time == Made.Drops[0].Time && Known.Peak == Known.Drops[0].Time, Name + "the drop isn't where the chorus arrives");
+			Sung.Choruses = { { 8, 20 } };
+			for (const Drop& D : MakeLevel(Sung).Drops) Check(D.Time < 21, Name + "a drop landed outside every chorus");
+		}
 		if (Made.Drops.size())
 		{
 			int Together = 0;
@@ -671,12 +681,36 @@ void PublishedLyrics()
 	std::vector<LyricLine> Other = Lines;
 	for (size_t N = 0; N < Other.size(); N++) Other[N].Text = "nothing like any of it";
 	Check(!FitLyrics(Other, Heard, {}, 200).IsSure() && !FitLyrics(Lines, {}, {}, 200).IsSure() && !FitLyrics({}, Heard, {}, 200).IsSure(), "lyrics of another song fitted");
+	// Partway through hearing a song, the part that has been heard fits already, and the wrong words still don't.
+	bool bSure = false;
+	const LyricFit Part = FitSoFar(Lines, Heard, 110, 0, bSure);
+	Check(bSure && Part.Shift.size() >= 15 && std::abs(Part.Shift[3] - 6.4) < 0.35, "the first lyrics didn't fit");
+	FitSoFar(Other, Heard, 110, 0, bSure);
+	Check(!bSure, "the first lyrics of another song fitted");
 	const std::vector<Word> Timed = TimeLyrics(Lines, Fit, Heard, 200);
+	Check(LinesOf(Timed).size() == Lines.size() && LinesOf(Timed)[4].Text == Lines[4].Text, "lines were lost from the lyrics");
 	int Near = 0;
 	bool bOrder = true;
 	for (size_t I = 0; I < Timed.size() && I < Truth.size(); I++) { Near += std::abs(Timed[I].Start - Truth[I].Start) < 0.35; bOrder &= !I || Timed[I].Start > Timed[I - 1].Start; }
 	Check(Timed.size() == Truth.size() && Near > int(Truth.size()) * 95 / 100 && bOrder, "lyric words are at the wrong times: " + std::to_string(Near));
 	Check(LyricLines(Timed).size() >= 40 && Shown(Timed[0].Text, true)[0] != '\n', "lyric lines don't begin where they should");
+}
+
+void TestChoruses()
+{
+	// Three choruses of four lines, each a little different, between verses that never repeat.
+	std::vector<LyricLine> Lines;
+	const char* Chorus[4] = { "we all go up tonight", "over the river and far", "nobody knows my name", "so sing it again now" };
+	for (int Part = 0, Line = 0; Part < 6; Part++)
+		for (int I = 0; I < 4; I++, Line++)
+		{
+			const std::string N = std::to_string(Line);
+			Lines.push_back({ Line * 4.0, Line * 4.0 + 4, Part % 2 ? std::string(Chorus[I]) + (Part == 3 ? " oh" : "") : "verse" + N + " word" + N + " thing" + N });
+		}
+	const std::vector<Span> Found = FindChoruses(Lines);
+	Check(Found.size() == 3 && Found[0].Start == 16 && Found[1].Start == 48 && Found[2].Start == 80, "the choruses weren't found: " + std::to_string(Found.size()));
+	Lines.erase(std::remove_if(Lines.begin(), Lines.end(), [](const LyricLine& L) { return L.Text[0] != 'v'; }), Lines.end());
+	Check(FindChoruses(Lines).empty() && FindChoruses({}).empty(), "a song without a chorus has one");
 }
 
 void TestSpectrum()
@@ -707,6 +741,7 @@ void TestSpectrum()
 
 void Test()
 {
+	TestChoruses();
 	TestSpectrum();
 	Words();
 	PublishedLyrics();
