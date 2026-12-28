@@ -609,6 +609,20 @@ void Words()
 	std::vector<int16_t> Tone(48000 * 2, 10000);
 	Mute(Tone, 48000, { 0.25, 0.5 });
 	Check(Tone[24000 - 200] == 10000 && Tone[36000] == 0 && Tone[48200] == 10000, "muted span");
+	// Backwards means each side in the opposite order, with the song untouched around it and no jumps.
+	std::vector<int16_t> Ramp(48000 * 2);
+	for (size_t I = 0; I < 48000; I++) { Ramp[I * 2] = int16_t(I / 2); Ramp[I * 2 + 1] = int16_t(-int(I / 3)); }
+	std::vector<int16_t> Turned = Ramp;
+	Reverse(Turned, 48000, { 0.25, 0.75 });
+	bool bRight = true;
+	for (size_t I = 12000 + 960; I < 36000 - 960; I++) for (size_t C = 0; C < 2; C++) bRight &= Turned[I * 2 + C] == Ramp[(47999 - I) * 2 + C];
+	for (size_t I = 0; I < 12000; I++) bRight &= Turned[I * 2] == Ramp[I * 2] && Turned[(47999 - I) * 2] == Ramp[(47999 - I) * 2];
+	for (size_t I = 1; I < 48000; I++) bRight &= std::abs(Turned[I * 2] - Turned[I * 2 - 2]) < 60;
+	Check(bRight, "reversed span");
+	std::vector<int16_t> Bare(1000, 500), Sung = Bare;
+	for (size_t I = 0; I < 500; I++) Sung[I * 2] = int16_t(500 + I);
+	ReverseVoice(Sung, Bare);
+	Check(Bare[0] == 999 && Bare[998] == 500 && Bare[1] == 500, "only the voice reversed");
 	// A 1 kHz tone keeps its level at the model's lower rate.
 	for (size_t I = 0; I < Tone.size(); I++) Tone[I] = int16_t(16384 * std::sin(6.283185307 * 1000 * double(I / 2) / 48000));
 	const std::vector<float> Low = ForListening(Tone, 48000, 0.2, 0.7);

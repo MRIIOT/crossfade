@@ -110,6 +110,33 @@ void Mute(std::vector<int16_t>& Stereo, int Rate, const Span& Where)
 			Stereo[size_t(I * 2 + C)] = int16_t(Stereo[size_t(I * 2 + C)] * (1 - std::clamp(double(std::min(I - From, To - I)) / Fade, 0.0, 1.0)));
 }
 
+void Reverse(std::vector<int16_t>& Stereo, int Rate, const Span& Where)
+{
+	const int64_t Count = int64_t(Stereo.size() / 2);
+	const int64_t From = std::clamp<int64_t>(int64_t(Where.Start * Rate), 0, Count), To = std::clamp<int64_t>(int64_t(Where.End * Rate), From, Count);
+	const std::vector<int16_t> Was(Stereo.begin() + std::ptrdiff_t(From * 2), Stereo.begin() + std::ptrdiff_t(To * 2));
+	const double Fade = Rate / 50.0;
+	for (int64_t I = From; I < To; I++)
+	{
+		// Ease from the song into the backwards part, and out again.
+		const double Part = std::clamp(double(std::min(I - From, To - 1 - I)) / Fade, 0.0, 1.0);
+		for (int64_t C = 0; C < 2; C++)
+			Stereo[size_t(I * 2 + C)] = int16_t(Was[size_t((I - From) * 2 + C)] * (1 - Part) + Was[size_t((To - 1 - I) * 2 + C)] * Part);
+	}
+}
+
+void ReverseVoice(const std::vector<int16_t>& Whole, std::vector<int16_t>& Music)
+{
+	const size_t Count = std::min(Whole.size(), Music.size()) / 2;
+	const std::vector<int16_t> Bare = Music;
+	for (size_t I = 0; I < Count; I++)
+		for (size_t C = 0; C < 2; C++)
+		{
+			const size_t Back = (Count - 1 - I) * 2 + C;
+			Music[I * 2 + C] = int16_t(std::clamp(int(Bare[I * 2 + C]) + int(Whole[Back]) - int(Bare[Back]), -32768, 32767));
+		}
+}
+
 double Loudness(const std::vector<int16_t>& Stereo, int Rate)
 {
 	constexpr double HalfTurn = 3.14159265358979;
