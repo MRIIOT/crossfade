@@ -20,6 +20,12 @@ struct FCrossfadeTrack
 	std::atomic<bool> bWhole{ false };
 	void SetWhole() { Ready = int64(Samples.size() / 2); bWhole = true; }
 	double Duration = 0;
+	float Gain = 1; // Makes every song about as loud
+	/** Where the music begins and ends. A level leaves out any talking or silence around it. */
+	crossfade::Extent Music{ 0, 0 };
+	/** Seconds heard before the music, while it fades in. */
+	static constexpr double FadeIn = 1.2;
+	double StartsAt() const { return FMath::Max(0., Music.From - FadeIn); }
 	crossfade::Tempo Beat, Found; // The beat to use, and the one found without any taps
 	crossfade::Harmony Harmony; // The notes it plays, in its own time even when slowed
 	/** Correct the beat with taps, and remember them. No taps goes back to what was found. */
@@ -52,17 +58,19 @@ public:
 	static std::shared_ptr<FCrossfadeTrack> Load(const FString& Path, std::atomic<EStage>& Stage, std::shared_ptr<std::atomic<bool>> Stop = {});
 	/** Whether a song's beat has been saved. */
 	static bool IsKnown(const FString& Id);
+	/** What a song needs to be as loud as the others, or 1 until it has been heard. */
+	static float GainOf(const FString& Id);
 	static void Forget(const FString& Id);
 	static std::shared_ptr<FCrossfadeTrack> Training();
 	static constexpr const TCHAR* TrainingId = TEXT("training");
 
 	/** Stream a local file via Android. An empty path releases the preview. */
-	void Preview(const FString& Path = FString(), bool bVolumeOnly = false);
+	void Preview(const FString& Path = FString(), bool bVolumeOnly = false, float Gain = 1);
 	/** Logarithmic frequency bands at the audible preview position. Silent or stopped returns zeros. */
 	bool PreviewSpectrum(float (&Bands)[16]);
 	/** Go quiet at these times in the preview. Call every frame while one plays. */
 	void HushPreview(const std::vector<crossfade::Span>& Times);
-	void Play(std::shared_ptr<FCrossfadeTrack> Track, double Position);
+	void Play(std::shared_ptr<FCrossfadeTrack> Track, double Position, bool bFades = false);
 	/** Save sound as a small file, or a WAV on a PC. Gives up if told to stop. */
 	static bool Save(const FString& Path, const std::vector<int16>& Stereo, const std::atomic<bool>& bStop);
 	void Stop();
@@ -95,6 +103,8 @@ public:
 private:
 	double PreviewTime();
 	bool bHushed = false;
+	float PreviewGain = 1;
+	crossfade::Limiter Limit;
 	struct FPreview;
 	std::shared_ptr<FPreview> PreviewState;
 	void Open();
@@ -107,6 +117,7 @@ private:
 	std::atomic<int64> SongOrigin{ 0 }; // Stream frame of song time zero
 	std::atomic<bool> bAnchored{ false };
 	double Resting = 0;
+	bool bFade = false;              // In at the start of the music, and out at its end
 	struct FVoice { const std::vector<int16>* Sound = nullptr; double At = 0; float Gain[2] = { 1, 1 }; float Pitch = 1; int64 Wait = 0; bool bTune = false; };
 	TMap<FString, TUniquePtr<std::vector<int16>>> Sounds;
 	FVoice Voices[32];

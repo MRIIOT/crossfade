@@ -565,9 +565,11 @@ constexpr double MinSwingSpeed = 0.45;
 constexpr double SameWay = 0.34; // Within 70 degrees of the arrow
 constexpr double Settled = 0.05; // Seconds of movement that show which way a swing goes
 constexpr double RealSwing = 1.5, RealTurn = 20, Slash = 3; // Metres a second, degrees, and a speed that needs no turn. Less is drifting, not cutting
+constexpr double StillNear = 0.08; // Seconds after the beat that any block is still in front of the player
 constexpr double CatchUp = 0.12; // Seconds from the beat for a cut that puts a player back in step
 // What each further miss in a row costs, against the first. A bad moment shouldn't end a good song.
 constexpr double Easing[] = { 1, 0.8, 0.6, 0.45, 0.35 };
+constexpr double Brush = 4; // Metres a second. A slower touch against the arrow is no mistake
 constexpr double FullSwing = 60, Remembered = 0.4; // Degrees and seconds before a cut
 
 double Length(const Blade& B) { return std::hypot(B.Tip.X - B.Base.X, B.Tip.Y - B.Base.Y, B.Tip.Z - B.Base.Z); }
@@ -587,7 +589,10 @@ struct Contact
 Contact FindCut(const Note& N, const Blade& Before, const Blade& Now, const Blade& Earlier, double Start, double Dt)
 {
 	const double Target = (N.Time - Start) / Dt;
-	const double Earliest = std::max(0.0, Target - Window / Dt), Latest = std::min(1.0, Target + Window / Dt);
+	const double Earliest = std::max(0.0, Target - Window / Dt), Latest = std::min(1.0, Target + N.Until / Dt);
+	// A block that waits for its cut is out of reach by then, so it is judged where it was last within reach.
+	const double Near = HitZ + N.Speed * (N.Until > Window ? std::min(Start - N.Time, StillNear) : Start - N.Time);
+	const double Coming = N.Until > Window && Start - N.Time >= StillNear ? 0 : N.Speed * Dt;
 	const int Steps = std::max(1, (int)std::ceil(std::max(Length(Before), Length(Now)) / 0.06));
 	const double Close = Reach + Generous + Now.Loose;
 	Contact Right, Wrong;
@@ -612,8 +617,8 @@ Contact FindCut(const Note& N, const Blade& Before, const Blade& Now, const Blad
 			Travel = C0[A] + (C1[A] - C0[A]) * U - From;
 			if (A == 2)
 			{
-				From -= HitZ + N.Speed * (Start - N.Time);
-				Travel -= N.Speed * Dt;
+				From -= Near;
+				Travel -= Coming;
 			}
 			if (std::abs(Travel) < 1e-8) bMiss = std::abs(From) > Close;
 			else
@@ -678,6 +683,39 @@ Tempo AnalyzeTempo(const std::vector<const float*>& Channels, size_t Count, doub
 	}
 	Out.Offset = Out.Beats.empty() ? 0 : Out.Beats[0];
 	return Out;
+}
+
+Extent FindMusic(const Tempo& Found, double Duration)
+{
+	const Extent Whole{ 0, Duration };
+	const Doubles& Beats = Found.Beats;
+	const int Count = (int)Beats.size();
+	if (Found.Heard.Flux.empty() || Count < 64) return Whole;
+	// How suddenly it gets louder on each beat, or halfway to the next.
+	auto Near = [&](double Time)
+	{
+		double Most = 0;
+		for (long long I = Round(Time * SoundRate) - 6, Last = I + 12; I <= Last; I++) Most = std::max(Most, (double)At(Found.Heard.Flux, I));
+		return Most;
+	};
+	Doubles Hit(Count);
+	for (int I = 0; I < Count; I++) Hit[I] = std::max(Near(Beats[I]), I + 1 < Count ? Near((Beats[I] + Beats[I + 1]) / 2) : 0);
+	Doubles Sorted(Hit.begin() + Count / 4, Hit.end() - Count / 4);
+	std::nth_element(Sorted.begin(), Sorted.begin() + Sorted.size() / 2, Sorted.end());
+	const double Usual = Sorted[Sorted.size() / 2];
+	if (Usual <= 0) return Whole;
+	// Music keeps a pulse, so most of the beats around its first and last ones are heard. A word or a slammed door isn't enough.
+	auto Pulse = [&](int First, double Least) { int N = 0; for (int I = First; I < First + 8; I++) N += Hit[I] >= Least; return N >= 5; };
+	const double Soft = 0.10 * Usual, Firm = 0.15 * Usual;
+	int First = 0, Last = Count - 1;
+	while (First + 8 < Count && !(Hit[First] >= Soft && Pulse(First, Soft))) First++;
+	while (Last >= 8 && !(Hit[Last] >= Firm && Pulse(Last - 7, Firm))) Last--;
+	const double Beat = 60 / Found.Bpm;
+	Extent Out{ Beats[First] - 0.05, Beats[Last] + std::max(2 * Beat, 1.5) };
+	// Not worth a cut, or too much to be sure about.
+	if (Out.From < 4 || Out.From > LongestTalk) Out.From = 0;
+	if (Duration - Out.To < 4 || Duration - Out.To > LongestTalk) Out.To = Duration;
+	return Out.To - Out.From < 30 ? Whole : Out;
 }
 
 Tapped TapBeats(const Tempo& Found, const std::vector<double>& Taps, double Duration)
@@ -1050,6 +1088,7 @@ Chart MakeLevel(const Options& Asked)
 	for (const auto& P : SongPacing(Setup, Grid).Points) Out.Mood.Points.push_back({ P.first * Setup.Slow, std::clamp(0.5 + 0.8 * P.second, 0.0, 1.0) });
 	Out.Peak = FindPeak(Setup, Grid);
 	if (Out.Peak > 0) Out.Peak *= Setup.Slow;
+	for (const auto& C : SongChoruses(Setup, Grid)) Out.Choruses.push_back({ C.first * Setup.Slow, C.second * Setup.Slow });
 	for (Drop& D : Out.Drops) { D.From *= Setup.Slow; D.Time *= Setup.Slow; D.To *= Setup.Slow; }
 	if (Setup.StartAt > 0)
 	{
@@ -1152,6 +1191,7 @@ Game::Game(const Options& Setup)
 	Bars = std::move(Made.Bars);
 	Mood = std::move(Made.Mood);
 	Peak = Made.Peak;
+	Choruses = std::move(Made.Choruses);
 	for (const Note& N : Notes)
 	{
 		if (N.Bleep >= (int)BleepsLeft.size()) BleepsLeft.resize(size_t(N.Bleep) + 1);
@@ -1276,7 +1316,7 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 		const Blade* Cutter = nullptr;
 		Contact Cut;
 		// Skip interpolation across pauses and gaps in tracking.
-		if (Dt > 0 && Dt <= 0.125 && Time >= N.Time - Window && Last <= N.Time + Window)
+		if (Dt > 0 && Dt <= 0.125 && Time >= N.Time - Window && Last <= N.Time + N.Until)
 			for (const Blade& B : Blades)
 			{
 				// Each saber cuts only its own color. Solo charts use one color.
@@ -1287,7 +1327,14 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 				if (!std::isfinite(Found.Delta)) continue;
 				N.Touched = std::max(N.Touched, Found.Speed);
 				const bool bReal = Found.Speed >= Slash || (Found.Speed >= RealSwing && SwingBefore(B) >= RealTurn);
-				if (Found.bWrongWay && bReal) { N.bWrongWay = true; N.Turned = Found.Turned; }
+				// A slow touch is a hand on its way back, not a swing.
+				if (Found.bWrongWay && bReal && Found.Speed >= Brush)
+				{
+					if (!N.bWrongWay) N.WrongAt = Found.Delta;
+					N.bWrongWay = true;
+					N.Turned = Found.Turned;
+				}
+				if (Found.bWrongWay && Mods.bStrict && Found.Delta < 0) N.Until = Window + Second;
 				// A strict block lets a wrong swing pass, so that brushing it on the way back doesn't
 				// spoil the real cut. But someone who swings the wrong way twice running is a stroke behind, and would
 				// swing against every arrow from then on. Any real swing puts them back in step.
@@ -1318,7 +1365,7 @@ std::vector<Event> Game::Update(double Time, const std::vector<Blade>& Blades, c
 			Events.push_back({ Event::Block, true, N, Cutter->Side, Points, Value, Cut.bWrongWay ? "wrong way" : bPerfect ? "perfect" : bGreat ? "great" : "good", Cut.Delta });
 			Bleep(N, true, Cutter->Side);
 		}
-		else if (Time > N.Time + Window)
+		else if (Time > N.Time + N.Until)
 		{
 			if (bForgiving) continue;
 			Misses++;

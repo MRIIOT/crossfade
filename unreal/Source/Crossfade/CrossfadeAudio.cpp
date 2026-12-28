@@ -403,14 +403,14 @@ static crossfade::Tempo AnalyzeStereo(const std::vector<int16>& PCM, int32 Sampl
 namespace
 {
 // Change this whenever beat or note detection does, so that songs are heard again.
-constexpr uint32 BeatVersion = 0x4a420003;
+constexpr uint32 BeatVersion = 0x4a420004;
 
 struct FBeatHead
 {
 	uint32 Version = BeatVersion;
 	int32 SampleRate = 0;
 	int64 FileSize = 0, Frames = 0;
-	double Bpm = 0, Offset = 0, Swing = 0;
+	double Bpm = 0, Offset = 0, Swing = 0, Loudness = -70;
 	float Cents = 0;
 	int16 Root = 0, bMinor = 0;
 };
@@ -448,7 +448,7 @@ template<typename T> bool Take(const TArray<uint8>& In, int64& At, std::vector<T
 	return true;
 }
 
-void SaveBeat(const FCrossfadeTrack& Track, int32 SampleRate)
+void SaveBeat(const FCrossfadeTrack& Track, int32 SampleRate, double Loudness)
 {
 	FBeatHead Head;
 	Head.SampleRate = SampleRate;
@@ -460,6 +460,7 @@ void SaveBeat(const FCrossfadeTrack& Track, int32 SampleRate)
 	Head.Cents = Track.Harmony.Cents;
 	Head.Root = Track.Harmony.Root;
 	Head.bMinor = Track.Harmony.bMinor;
+	Head.Loudness = Loudness;
 	TArray<uint8> Out;
 	Out.Append(reinterpret_cast<const uint8*>(&Head), sizeof Head);
 	Put(Out, Track.Found.Beats);
@@ -487,6 +488,7 @@ bool LoadBeat(FCrossfadeTrack& Track, FBeatHead& Head)
 	Track.Harmony.Cents = Head.Cents;
 	Track.Harmony.Root = Head.Root;
 	Track.Harmony.bMinor = Head.bMinor != 0;
+	Track.Gain = float(crossfade::LevelGain(Head.Loudness));
 	int64 At = sizeof Head;
 	return Take(In, At, Beat.Beats) && Take(In, At, Beat.Heard.Flux) && Take(In, At, Beat.Heard.Kick) && Take(In, At, Beat.Heard.Snare) && Take(In, At, Beat.Heard.Level) && Take(In, At, Beat.Heard.Voice) && Take(In, At, Track.Harmony.Chords);
 }
@@ -502,11 +504,18 @@ void UseTaps(FCrossfadeTrack& Track)
 	if (Taps.size()) Track.Beat = crossfade::TapBeats(Track.Found, Taps, Track.Duration).Beat;
 }
 
+void FindMusic(FCrossfadeTrack& Track)
+{
+	Track.Music = crossfade::FindMusic(Track.Found, Track.Duration);
+	if (Track.Music.From > 0 || Track.Music.To < Track.Duration)
+		UE_LOG(LogCrossfadeAudio, Display, TEXT("The music in '%s' runs from %.1f to %.1f of %.1f s"), *Track.Title, Track.Music.From, Track.Music.To, Track.Duration);
+}
+
 /** Decode a song whose length is known, letting it play as soon as its start is ready. */
 void DecodeBehind(std::shared_ptr<FCrossfadeTrack> Track, int32 UsualRate)
 {
 #if PLATFORM_ANDROID
-	setpriority(PRIO_PROCESS, 0, 2);
+	setpriority(PRIO_PROCESS, 0, 8);
 #endif
 	const double Start = FPlatformTime::Seconds();
 	const int64 Frames = Track->Samples.size() / 2;
@@ -549,6 +558,13 @@ bool FCrossfadeAudio::IsKnown(const FString& Id)
 	return File && File->Read(reinterpret_cast<uint8*>(&Head), sizeof Head) && Head.Version == BeatVersion && Head.FileSize == SizeOf(MusicFolder() / Id);
 }
 
+float FCrossfadeAudio::GainOf(const FString& Id)
+{
+	FBeatHead Head;
+	TUniquePtr<IFileHandle> File(FPlatformFileManager::Get().GetPlatformFile().OpenRead(*BeatFile(Id)));
+	return File && File->Read(reinterpret_cast<uint8*>(&Head), sizeof Head) && Head.Version == BeatVersion ? float(crossfade::LevelGain(Head.Loudness)) : 1;
+}
+
 void FCrossfadeAudio::Forget(const FString& Id)
 {
 	IFileManager::Get().Delete(*BeatFile(Id), false, false, true);
@@ -570,6 +586,7 @@ std::shared_ptr<FCrossfadeTrack> FCrossfadeAudio::Load(const FString& Path, std:
 		Track->Duration = double(Head.Frames) / Rate;
 		Track->Samples.resize(Head.Frames * 2);
 		UseTaps(*Track);
+		FindMusic(*Track);
 		Async(EAsyncExecution::Thread, [Track, Usual = Head.SampleRate] { DecodeBehind(Track, Usual); });
 		while (!Track->bWhole && Track->Ready < Rate) FPlatformProcess::Sleep(0.005f);
 		if (Track->Ready > 0)
@@ -611,9 +628,12 @@ std::shared_ptr<FCrossfadeTrack> FCrossfadeAudio::Load(const FString& Path, std:
 	Converted.Wait();
 	Track->SetWhole();
 	UseTaps(*Track);
-	SaveBeat(*Track, SampleRate);
-	UE_LOG(LogCrossfadeAudio, Display, TEXT("Loaded '%s': %.1f s, %d Hz, %.2f BPM, swing %.2f, %d beats (decode %.1f s, beats %.1f s)"),
-		*Track->Title, Track->Duration, SampleRate, Track->Beat.Bpm, Track->Beat.Swing, int32(Track->Beat.Beats.size()), Decoded - Start, FPlatformTime::Seconds() - Decoded);
+	FindMusic(*Track);
+	const double Loudness = crossfade::Loudness(Source, SampleRate);
+	Track->Gain = float(crossfade::LevelGain(Loudness));
+	SaveBeat(*Track, SampleRate, Loudness);
+	UE_LOG(LogCrossfadeAudio, Display, TEXT("Loaded '%s': %.1f s, %.1f LUFS, %d Hz, %.2f BPM, swing %.2f, %d beats (decode %.1f s, beats %.1f s)"),
+		*Track->Title, Track->Duration, Loudness, SampleRate, Track->Beat.Bpm, Track->Beat.Swing, int32(Track->Beat.Beats.size()), Decoded - Start, FPlatformTime::Seconds() - Decoded);
 	return Track;
 }
 
@@ -644,6 +664,7 @@ std::shared_ptr<FCrossfadeTrack> FCrossfadeAudio::Training()
 	Track->Id = TrainingId;
 	Track->Title = TEXT("Pulse training");
 	Track->Duration = 60;
+	Track->Music = { 0, 60 };
 	Track->Samples.resize(Rate * 60 * 2);
 	FRandomStream Random(3);
 	for (int32 Beat = 0; Beat < 120; Beat++)
@@ -755,9 +776,9 @@ bool FCrossfadeAudio::PreviewSpectrum(float (&Bands)[16])
 	return State.Spectrum.Read(Time, Bands);
 }
 
-void FCrossfadeAudio::Preview(const FString& Path, bool bVolumeOnly)
+void FCrossfadeAudio::Preview(const FString& Path, bool bVolumeOnly, float Gain)
 {
-	if (!bVolumeOnly) bHushed = false;
+	if (!bVolumeOnly) { bHushed = false; PreviewGain = Gain; }
 	if (!bVolumeOnly)
 		PreviewState = Path.IsEmpty() ? nullptr : std::make_shared<FPreview>(Path);
 #if PLATFORM_ANDROID
@@ -765,17 +786,19 @@ void FCrossfadeAudio::Preview(const FString& Path, bool bVolumeOnly)
 	jobject Activity = AndroidJavaEnv::GetGameActivityThis();
 	if (!Env || !Activity) return;
 	FScopedJavaObject<jclass> Class(Env->GetObjectClass(Activity));
-	jmethodID Method = Env->GetMethodID(*Class, "AndroidThunkJava_CrossfadePreview", "(Ljava/lang/String;F)V");
+	jmethodID Method = Env->GetMethodID(*Class, "AndroidThunkJava_CrossfadePreview", "(Ljava/lang/String;FF)V");
 	if (!Method) { Env->ExceptionClear(); return; }
 	auto Name = FJavaHelper::ToJavaString(Env, Path);
-	Env->CallVoidMethod(Activity, Method, bVolumeOnly ? nullptr : *Name, bHushed ? 0. : double(Volume.load()));
+	Env->CallVoidMethod(Activity, Method, bVolumeOnly ? nullptr : *Name, bHushed ? 0. : double(Volume.load() * FMath::Min(1.f, PreviewGain)), double(FMath::Max(0.f, 20 * FMath::LogX(10.f, FMath::Max(PreviewGain, .01f)))));
 #endif
 }
 
-void FCrossfadeAudio::Play(std::shared_ptr<FCrossfadeTrack> Track, double Position)
+void FCrossfadeAudio::Play(std::shared_ptr<FCrossfadeTrack> Track, double Position, bool bFades)
 {
 	std::lock_guard<std::mutex> Guard(Lock);
 	Song = Track;
+	bFade = bFades;
+	Limit = {};
 	// Lead in with a little silence so that the first sound is never clipped.
 	NextFrame = int64((Position - 0.085) * Rate);
 	Resting = Position - 0.085;
@@ -818,6 +841,14 @@ void FCrossfadeAudio::Render(int16* Out, int32 Frames, int64 FirstFrame)
 			Skips++;
 		}
 		const int64 Count = Song->Ready;
+		// Only what has been left out needs a fade. A song's own beginning and end stay as they are.
+		const double Starts = bFade && Song->Music.From > 0 ? Song->Music.From : -1e9, Ends = bFade && Song->Music.To < Song->Duration - .01 ? Song->Music.To : 1e9;
+		auto Level = [&](int64 Frame)
+		{
+			const double Time = double(Frame) / Rate;
+			return float(FMath::Square(FMath::Clamp(1 - (Starts - Time) / FCrossfadeTrack::FadeIn, 0., 1.)) * FMath::Clamp((Ends - Time) / 1.2, 0., 1.));
+		};
+		const float Before = Level(NextFrame), Step = (Level(NextFrame + Frames) - Before) / FMath::Max(1, Frames);
 		if (Clicks.size())
 		{
 			constexpr int64 Length = Rate / 25;
@@ -839,8 +870,15 @@ void FCrossfadeAudio::Render(int16* Out, int32 Frames, int64 FirstFrame)
 			if (DuckWait > 0 && --DuckWait == 0) Ducked = FMath::Max(Ducked, DuckNext);
 			DuckNow += (Ducked - DuckNow) * (Ducked > DuckNow ? .007f : .0006f);
 			Ducked *= .9995f;
+			float Even = Song->Gain;
+			if (Even > 1)
+			{
+				const int64 Soon = NextFrame + crossfade::Limiter::Ahead;
+				const int32 Peak = Soon >= 0 && Soon < Count ? FMath::Max(FMath::Abs(int32(Song->Samples[Soon * 2])), FMath::Abs(int32(Song->Samples[Soon * 2 + 1]))) : 0;
+				Even *= Limit.Next(Peak * Even / 32768);
+			}
 			if (NextFrame >= 0 && NextFrame < Count)
-				for (int32 C = 0; C < 2; C++) Mix[I * 2 + C] += Song->Samples[NextFrame * 2 + C] * SongGain * (1 - DuckNow);
+				for (int32 C = 0; C < 2; C++) Mix[I * 2 + C] += Song->Samples[NextFrame * 2 + C] * SongGain * Even * (1 - DuckNow) * (Before + Step * I);
 		}
 	}
 	const float TuneStart = TuneNow, TuneStep = bTune ? 0 : 1 / (.4f * Rate);
@@ -928,6 +966,8 @@ std::shared_ptr<FCrossfadeTrack> FCrossfadeTrack::Slowed(double Factor) const
 	Out->Path = Path;
 	Out->SampleRate = SampleRate;
 	Out->Duration = Duration * Factor;
+	Out->Gain = Gain;
+	Out->Music = { Music.From * Factor, Music.To * Factor };
 	Out->Beat.Bpm = Beat.Bpm / Factor;
 	Out->Harmony = Harmony;
 	for (const double Time : Beat.Beats) Out->Beat.Beats.push_back(Time * Factor);

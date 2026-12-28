@@ -65,14 +65,14 @@ void ACrossfadePawn::ResetEffects()
 {
 	Lights.Clear();
 	for (TArray<FPose>& Each : Trace) Each.Reset();
-	EdgeFlash = Heat = Blaze = Sweep = Bang = Reward = Glory = 0;
+	EdgeFlash = Heat = Blaze = Sweep = Bang = Reward = Glory = Chorus = Throb = 0;
 	Swell = .5f;
 	PeakAt = -100;
 	Fired = -100;
 	LastCutTime = -100;
 	LastNote = SameNote = 0;
 	for (FBuzz& Each : Buzz) Each = {};
-	DropAt = GlitchAt = -100;
+	DropAt = ShowAt = GlitchAt = -100;
 	LastBleep = 0;
 	BuiltFor = -1;
 	LastMultiplier = 1;
@@ -224,7 +224,7 @@ void ACrossfadePawn::DrawEffects(double Time, float Dt)
 	const FVector Eye = Camera->GetComponentLocation();
 	Lights.Begin(Eye);
 	const bool bPlaying = Mode == EMode::Playing && Game;
-	float Charge = 0, Drop = 0;
+	float Charge = 0, Drop = 0, Dark = 0;
 	// The world is quiet in a calm verse and wide open in a chorus, whoever is playing.
 	const bool bMood = bPlaying && Game->Mood.Points.size();
 	if (Mode != EMode::Paused) Swell = FMath::FInterpTo(Swell, bMood ? float(Game->Mood.At(Time + .4)) : .5f, Dt, 1.6f);
@@ -235,6 +235,9 @@ void ACrossfadePawn::DrawEffects(double Time, float Dt)
 		PeakAt = Game->Peak;
 		Surge(1);
 		Bang = 1;
+		if (Time - DropAt > 4) DropAt = Game->Peak;
+		ShowAt = Time;
+		Shells = 0;
 		for (int32 I = 0; I < 3; I++) Lights.Ring(::ToWorld(0, 1, -14), FVector::RightVector, FVector::UpVector, 900 + I * 420, 1.3f, 46, I == 1 ? Barrier : Neon[I / 2]);
 	}
 	if (Mode != EMode::Paused) Glory = FMath::Clamp(1 - float(Time - PeakAt - 6) / 5, 0.f, 1.f) * (bPlaying && Time >= PeakAt);
@@ -246,6 +249,23 @@ void ACrossfadePawn::DrawEffects(double Time, float Dt)
 	Blaze = FMath::FInterpTo(Blaze, Wild, Dt, Wild > Blaze ? 1.5f : 3.f);
 	Sweep = FMath::Max(0.f, Sweep - Dt / 1.1f);
 	Bang = FMath::Max(0.f, Bang - Dt / .7f);
+	// The lights beat in time with a chorus.
+	bool bChorus = false;
+	if (bPlaying) for (const auto& C : Game->Choruses) bChorus |= Time >= C.first && Time < C.second;
+	if (Mode != EMode::Paused)
+	{
+		Chorus = FMath::FInterpConstantTo(Chorus, bChorus ? 1.f : 0.f, Dt, bChorus ? 4.f : 1.2f);
+		Throb = 0;
+		const std::vector<double>& Beats = Current().Beat.Beats;
+		if (bPlaying && Chorus > 0 && Beat + 1 < int32(Beats.size()) && Time >= Beats[Beat])
+		{
+			// Never more than about two and a half flashes a second, for comfort. A quick song gets every other beat.
+			const bool bQuick = Beats[Beat + 1] - Beats[Beat] < .4;
+			const int32 On = bQuick ? Beat - Beat % 2 : Beat;
+			const double Since = Time - Beats[On];
+			Throb = Chorus * float(FMath::Min(1., .25 + Since / .04) * FMath::Exp(-Since * 5));
+		}
+	}
 	Reward = FMath::FInterpTo(Reward, bPlaying ? FMath::Clamp((Game->Combo - 20) / 30.f, 0.f, 1.f) : 0.f, Dt, 3.f);
 	int32 Balls = 0;
 	float Touching[2] = {};
@@ -261,10 +281,13 @@ void ACrossfadePawn::DrawEffects(double Time, float Dt)
 				BuiltFor = I;
 				Audio->Cue(TEXT("Build"), .4f, 3 - Left);
 			}
+			// The lights go out just before it lands.
+			if (Left > 0 && Left < .5) Dark = FMath::Min(1., (.5 - Left) / .3);
 			if (Left > 0 && Time > D.From) Charge = FMath::Square((Time - D.From) / (D.Time - D.From));
 			if (Left <= 0 && Left > -.25 && DropAt < D.Time)
 			{
-				DropAt = D.Time;
+				DropAt = ShowAt = D.Time;
+				Shells = 0;
 				Audio->Cue(TEXT("Drop"), .7f);
 				EdgeFlash = .45f;
 				Sweep = 1;
@@ -287,6 +310,26 @@ void ACrossfadePawn::DrawEffects(double Time, float Dt)
 				const FVector Foot = ::ToWorld((I % 2 ? 1 : -1) * 2.0, -1.5, -1.8 - I / 2 * 2.1);
 				Lights.Line(Foot, Foot + FVector(0, 0, 700), 26 + 40 * Drop, (I % 4 < 2 ? Neon[1] : Barrier) * Drop);
 			}
+		// Fireworks go up ahead on the beats after it, higher and wider each time. Under water they are clouds of glowing plankton.
+		if (Time >= ShowAt && Time - ShowAt < 6 && Shells < 8)
+		{
+			const std::vector<double>& Beats = Current().Beat.Beats;
+			const int32 Beat_ = int32(std::upper_bound(Beats.begin(), Beats.end(), Time) - std::lower_bound(Beats.begin(), Beats.end(), ShowAt - .05));
+			if (Beat_ > Shells)
+			{
+				const double S = Shells % 2 ? 1 : -1, Far = 19 + 3.5 * (Shells % 3);
+				const FVector Middle = ::ToWorld(S * (5.5 + 1.3 * (Shells % 4)), 5.2 + 1.1 * (Shells % 3), -Far);
+				const FLinearColor Colors[] = { Neon[0], Neon[1], Barrier, FLinearColor(1, .75f, .25f) };
+				const FLinearColor Color = Colors[Shells % 4];
+				for (int32 J = 0; J < 34; J++)
+				{
+					// Spread evenly over a ball
+					const double Up = 1 - 2 * (J + .5) / 34, Round = J * 2.39996, Wide = FMath::Sqrt(1 - Up * Up);
+					Lights.Spark(Middle, FVector(FMath::Cos(Round) * Wide, FMath::Sin(Round) * Wide, Up) * FMath::FRandRange(330.f, 400.f), J % 4 ? Color : White, FMath::FRandRange(.9f, 1.4f), 9, Place == 3 ? -60 : 190);
+				}
+				Shells++;
+			}
+		}
 		for (int32 H = 0; H < 2; H++) if (Charge > .05f && bTracked[H]) { Humming[H] = .6f * Charge; HummingHz[H] = 0; }
 
 		// ---- Gates of light come down the track and pass on the first beat of each bar
@@ -316,7 +359,7 @@ void ACrossfadePawn::DrawEffects(double Time, float Dt)
 		}
 
 		// ---- Beams swing across the sky on the beat, once a streak has earned them
-		if (const float Power = FMath::Max3(Reward * (.55f + .45f * Swell), .8f * Bang, Glory); Power > .02f)
+		if (const float Power = FMath::Max(FMath::Max3(Reward * (.55f + .45f * Swell), .8f * Bang, Glory), .85f * Chorus); Power > .02f)
 		{
 			const auto& Beats = Current().Beat.Beats;
 			const double Since = Beats.size() ? Time - Beats[Beat] : 0, SwungTo = Beat + 1 - FMath::Exp(-FMath::Max(0., Since) * 7);
@@ -326,7 +369,7 @@ void ACrossfadePawn::DrawEffects(double Time, float Dt)
 				const double Side = I % 2 ? 1 : -1, Arc = .55 * FMath::Sin(SwungTo * 1.5708 + I / 2 * .8);
 				const FVector Foot = ::ToWorld(Side * (4.6 + I / 2 * .5), .8 + I / 2 * .5, -7 - I / 2 * 5);
 				const FVector Way(.25, -Side * (.35 + Arc), 1);
-				Lights.Line(Foot, Foot + Way * 1900, 34, FMath::Lerp(Neon[I / 2 % 2], Barrier, I / 8.f) * (Power * (.22f + .30f * Hit + .25f * Bang)));
+				Lights.Line(Foot, Foot + Way * 1900, 34, FMath::Lerp(Neon[I / 2 % 2], Barrier, I / 8.f) * (Power * (.22f * (1 - .5f * Chorus) + .30f * Hit + .30f * Throb + .25f * Bang)));
 			}
 			// Embers drift up around the player.
 			if (Reward > .2f && FMath::FRand() < Dt * 34 * Reward)
@@ -682,7 +725,7 @@ void ACrossfadePawn::DrawEffects(double Time, float Dt)
 		// Brighter in a chorus, though never so much that blocks get lost, least of all against snow.
 		// It holds its breath just before the biggest moment.
 		const float Hush = ToPeak > 0 && ToPeak < 3 ? 1 - float(ToPeak) / 3 : 0;
-		Arena[I]->SetScalarParameterValue(TEXT("Lift"), bMood ? (Swell < .5f ? .62f : Place == 2 || Place == 4 ? .12f : .26f) * (Swell - .5f) + (Place == 2 || Place == 4 ? .02f : .07f) * Glory - .16f * Hush * (1 - Charge) : 0);
+		Arena[I]->SetScalarParameterValue(TEXT("Lift"), bMood ? (Swell < .5f ? .62f : Place == 2 || Place == 4 ? .12f : .26f) * (Swell - .5f) + (Place == 2 || Place == 4 ? .02f : .07f) * Glory + (Place == 2 || Place == 4 ? .05f : .15f) * Throb - .16f * Hush * (1 - Charge) - .42f * Dark : -.42f * Dark);
 		Arena[I]->SetScalarParameterValue(TEXT("Heat"), Heat);
 		Arena[I]->SetScalarParameterValue(TEXT("Sweep"), Sweep);
 		Arena[I]->SetScalarParameterValue(TEXT("Blaze"), Blaze);

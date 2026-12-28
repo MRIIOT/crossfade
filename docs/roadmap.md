@@ -14,8 +14,10 @@ each change. "Tested" means checked on a PC, unless it says headset.
 | Special effects | Tested | Sparks, rings, saber trails, build-up, drop, bombs and walls. One mesh, rebuilt each frame |
 | Sound effects | Tested | 34 sounds from ElevenLabs for menus and play. Levels still need checking by ear |
 | Melodic hits | Tested | Each cut plays a note from the song at that moment, tuned to it. Pairs harmonize, and the direction of the cut leads the tune up or down |
-| Lyrics | Tested | Whisper finds the words. Fast or accurate model, chosen in settings |
-| Learning | Tested | The first play learns the words in the background, so no play waits for a model |
+| Lyrics | Tested | Published lyrics from LRCLIB, matched to the recording. Otherwise Whisper finds the words, with a fast or accurate model |
+| Drop show | Tested on PC | Lights out before a drop, then fireworks. Drops land on choruses when the lyrics are known |
+| Even loudness | Tested on PC | Songs play about as loud as each other, and talk or silence around the music is left out |
+| Learning | Tested | The first play learns the words in the background, so no play waits for a model. Swear words are muted as they are found |
 | Fast loading | Tested | Saves each song's beat and decodes the rest while playing |
 | Swear filter | Tested | Cuts the voice or mutes. Misses some words |
 | Karaoke | Tested | Spleeter takes the singer out |

@@ -4,6 +4,7 @@
 #include "CrossfadeAudio.h"
 #include "Core/CrossfadeClean.h"
 #include "Core/CrossfadeListener.h"
+#include "Core/CrossfadeLyrics.h"
 #include "HAL/Runnable.h"
 #include <mutex>
 
@@ -17,6 +18,7 @@ struct FCrossfadeModels
 	int32 Swears = 1;   // 0 play them, 1 take out the voice, 2 mute everything
 	bool bLyrics = false;
 	bool bKaraoke = false;
+	bool bGentle = false; // Work slowly, so that whatever is on screen stays smooth
 
 	bool HasLyrics() const { return Words && bLyrics; }
 	int32 Filter() const { return !Words ? 0 : Swears == 1 && !Voice ? 2 : Swears; }
@@ -43,24 +45,35 @@ public:
 
 	/** A copy of a learned song with the voice cut from its swear words, or nothing if there isn't one yet. */
 	static FString CleanCopy(const FString& Id, int32 Model);
+	/** Where published lyrics are kept once they have been found, to be fitted to the song. Empty if there were none. */
+	static FString FoundFile(const FString& Id);
+	/** Whether a song's lyrics have been fitted, even if none did. */
+	static bool IsFitted(const FString& Id);
+	/** When each chorus of a song is sung, if its lyrics have been found. */
+	static std::vector<std::pair<double, double>> Choruses(const FString& Id, double Duration);
 	/** Remove what was saved for a song. */
 	static void Forget(const FString& Id);
 
 	FCrossfadeWords(std::shared_ptr<FCrossfadeTrack> Track, const FCrossfadeModels& Models);
 	virtual ~FCrossfadeWords();
 
-	/** This play is for learning, so lyrics, karaoke and the filter are off. */
+	/** This play is for learning, so karaoke is off, and swear words are muted as they are found. */
 	bool IsLearning() const { return bLearning; }
 	/** All the work is done, learning or not. */
 	bool IsDone() const { return bDone; }
 	/** Whether the song's sound is still going to change. */
 	bool IsChanging() const { return !bLearning && bChanges && !bDone && !bFailed; }
 	/** How far the song can be played without hearing something unfiltered, in seconds. */
-	double SafeTo() const { return double(bChanges && !bLearning ? Safe.load() : Track->Ready.load()) / Track->SampleRate; }
+	double SafeTo() const
+	{
+		const double Whole = double(Track->Ready.load()) / Track->SampleRate;
+		// The first play never waits for a model. Swear words are muted from wherever it has listened to.
+		return bChanges && !bLearning ? double(Safe.load()) / Track->SampleRate : Whole;
+	}
 	float Progress() const { return FMath::Clamp(Part.load(), 0.f, 1.f); }
 	/** Where the song is playing, in seconds, or below zero if it isn't. */
 	void SetPlayhead(double Time) { Playhead = Time; }
-	/** Copies the words if they are known and there are more than last time. */
+	/** Copies the words once they are known, which can be partway through a play that is for learning. */
 	bool GetWords(std::vector<crossfade::Word>& Out, int32& Version);
 	const FCrossfadeModels Models;
 	/** Why it stopped, if it did. */
@@ -76,11 +89,27 @@ private:
 	/** Take in what has been decoded, and mute swear words before they can be played. */
 	void TakeIn();
 	bool WaitForAll();
+	/** While a song plays, leave its first seconds to the game and the decoder. */
+	void LetDecode();
+	/** The words to take swearing from: published ones, if they fit. */
+	std::vector<crossfade::Word> PublishedWords();
+	/** While learning, mute the swear words found so far, except where the player is. */
+	void Hide();
+	void KeepOriginal();
 	bool OpenVoice();
 	/** Make part of the song again without its voice. */
 	bool Cut(int64 From, int64 To, int64 Fade, std::vector<int16>& Made);
 	/** Save the clean copy that previews play. */
 	void MakeCopy(bool bAlreadyClean);
+	/** Fit published lyrics to the song, which read better than what a model hears. */
+	void Fit();
+	/** Fit the lines of the part that has been heard, so they can be shown before the rest is. */
+	void FitSoFar();
+	/** The published versions that are about as long as the song. */
+	void ReadFound();
+	bool FindVoice(std::vector<float>& Starts);
+	bool LoadLyrics();
+	FString LyricFile() const;
 	bool LoadWords();
 	void SaveWords() const;
 	void Fail(const TCHAR* Why);
@@ -92,6 +121,8 @@ private:
 	std::atomic<bool> bStop{ false }, bDone{ false }, bLearning{ false }, bFailed{ false };
 	std::vector<crossfade::Span> Spans;
 	size_t Muted = 0;
+	struct FHidden { crossfade::Span When; int64 From; std::vector<int16> Was; };
+	std::vector<FHidden> Quiet; // What was muted while learning, to put back afterwards
 	int64 Taken = 0;
 	std::atomic<int64> Safe{ 0 };
 	std::atomic<double> Playhead{ -1 };
@@ -99,7 +130,13 @@ private:
 
 	std::mutex Lock;
 	std::vector<crossfade::Word> Words;
+	std::vector<crossfade::Word> Lyrics; // Published ones, once they fit
 	int32 Changes = 0;
+	struct FVersion { std::vector<crossfade::LyricLine> Lines; double Longer; };
+	std::vector<FVersion> Versions;
+	std::atomic<bool> bPublished{ false }; // There are real lyrics, so what a model hears would only be worse
+	bool bTried = false; // Published lyrics have been fitted, even if none did
+	bool bShowing = false; // Some lyrics are being shown already
 	FString Trouble;
 
 	std::unique_ptr<crossfade::Listener> Listener;

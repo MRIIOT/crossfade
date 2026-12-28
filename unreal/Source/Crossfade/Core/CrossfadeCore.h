@@ -15,6 +15,8 @@ constexpr double HitZ = -0.85;
 constexpr double SpeedRange = 0.14; // How far the music moves the blocks' speed
 constexpr double Lead = 2;
 constexpr double Window = 0.16;
+// A block brushed against its arrow before the beat, by a hand winding up, waits this much longer for the real cut.
+constexpr double Second = 0.08;
 constexpr double BleepClear = 0.55; // Seconds without anything else around a censored word
 constexpr double BleepEvery = 4;
 
@@ -42,6 +44,12 @@ Tempo AnalyzeTempo(const std::vector<const float*>& Channels, size_t Count, doub
 struct Tapped { enum EResult { Unclear, Same, Moved, Retimed } Result = Unclear; Tempo Beat; };
 constexpr int TapsWanted = 16;
 Tapped TapBeats(const Tempo& Found, const std::vector<double>& Taps, double Duration);
+
+// Where the music begins and ends. Talking or silence around it, as in many videos, is left out.
+// Quiet introductions and endings that fade away are music. Without a clear answer it is the whole song.
+struct Extent { double From, To; };
+constexpr double LongestTalk = 60; // Never leave out more than this at either end
+Extent FindMusic(const Tempo& Found, double Duration);
 
 enum class Difficulty { Easy, Normal, Hard };
 enum Hand { Left = 0, Right = 1 };
@@ -87,6 +95,7 @@ struct Options
 	double StartAt = 0; // In slowed time. Leave out what comes before
 	Tuning Tune;
 	std::vector<double> Swears; // When words that will be hidden begin
+	std::vector<std::pair<double, double>> Choruses; // When each is sung, if the lyrics are known
 	Modifiers Mods() const { return Chosen ? *Chosen : UsualFor(Level); }
 };
 
@@ -100,6 +109,8 @@ struct Note { int Id; double Time; Hand Side; Vec Position; int Cut = AnyWay; do
 	int EndFlow = AnyWay;        // Which way that block is cut
 	double SwayX = 0, SwayY = 0; // How far its path swings to the side and up, and back
 	int Bleep = 0;               // Blocks sharing a number are one censored word
+	double Until = Window;       // Seconds after the beat that it can still be cut
+	double WrongAt = 0;          // When a wrong swing touched it, from the beat
 	double Touched = 0, Turned = 0; // The fastest a blade touched it, and how far from the arrow a wrong swing was
 };
 Vec Direction(int Cut);
@@ -138,7 +149,8 @@ inline Vec Entry(const Note& N, double Eta)
 }
 struct Chart { Way Middle; std::vector<Note> Notes; std::vector<Wall> Walls; std::vector<Bomb> Bombs; std::vector<Drop> Drops; std::vector<double> Bars;
 	// How loud and busy the song is over time, from 0 at its calmest to 1, and when its biggest moment begins. Below zero, it has none.
-	Way Mood; double Peak = -1; };
+	Way Mood; double Peak = -1;
+	std::vector<std::pair<double, double>> Choruses; };
 
 Chart MakeLevel(const Options& Setup);
 // How far the music at each time stands out from what is around it. A usual moment is 1.
@@ -194,6 +206,7 @@ public:
 	std::vector<double> Bars;  // When each one begins
 	Way Mood;                  // How big the world should feel, from 0 to 1
 	double Peak = -1;
+	std::vector<std::pair<double, double>> Choruses;
 	double Late = 0;           // Seconds after the beat, summed over all hits
 	double Energy = 0.6;
 	int BleepsHit = 0, BleepsLost = 0;

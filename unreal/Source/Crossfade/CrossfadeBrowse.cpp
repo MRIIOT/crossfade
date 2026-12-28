@@ -1,5 +1,6 @@
 // Every song in one place: sorted, and grouped by artist or genre.
 #include "CrossfadeGame.h"
+#include "CrossfadeWords.h"
 #include "Dom/JsonObject.h"
 #include "GenericPlatform/GenericPlatformHttp.h"
 #include "HAL/FileManager.h"
@@ -200,6 +201,71 @@ void ACrossfadePawn::LearnGenres()
 		if (SortBy == 4) SortSongs();
 	});
 	GenreRequest->ProcessRequest();
+}
+
+/**
+ * Ask LRCLIB, a free and open collection, for a song's timed lyrics. Asked once for each
+ * song, starting with the chosen one. The song's own recording decides which version fits.
+ */
+void ACrossfadePawn::FindLyrics()
+{
+	const double Now = FPlatformTime::Seconds();
+	if (!Models.HasLyrics() || (Mode != EMode::Menu && Mode != EMode::Loading) || LyricRequest.IsValid() || Now < NextLyrics) return;
+	NextLyrics = Now + 2;
+	auto Wants = [this](const FString& File)
+	{
+		if (File.IsEmpty() || LyricsAsked.Contains(File)) return false;
+		if (!FPaths::FileExists(FCrossfadeWords::FoundFile(File))) return true;
+		LyricsAsked.Add(File);
+		return false;
+	};
+	const FString* Next = Songs.Contains(Selected) && Wants(Selected) ? &Selected : Songs.FindByPredicate(Wants);
+	if (!Next) { NextLyrics = Now + 5; return; }
+	const FString File = *Next;
+	const FCrossfadeSong& Song = About(File);
+	const FString Title = Cut(Song.Title, TEXT("\\s+(feat\\.?|ft\\.?)\\s+.*$")).Left(90);
+	// The first question names the song exactly. The second is looser, for names with something added.
+	const FString* First = LyricsSoFar.Find(File);
+	const bool bLoose = First || Song.Artist.IsEmpty();
+	TArray<FString> Parts;
+	Title.ParseIntoArrayWS(Parts);
+	if (Parts.Num() > 4) Parts.SetNum(4);
+	auto Safe = [](const FString& Text) { return FGenericPlatformHttp::UrlEncode(Text); };
+	LyricRequest = FHttpModule::Get().CreateRequest();
+	LyricRequest->SetURL(TEXT("https://lrclib.net/api/search?") + (bLoose ? TEXT("q=") + Safe((Song.Artist + TEXT(" ") + FString::Join(Parts, TEXT(" "))).TrimStart()) : TEXT("track_name=") + Safe(Title) + TEXT("&artist_name=") + Safe(Song.Artist)));
+	LyricRequest->SetVerb(TEXT("GET"));
+	LyricRequest->SetHeader(TEXT("User-Agent"), TEXT("CROSSFADE"));
+	LyricRequest->SetTimeout(20);
+	LyricRequest->OnProcessRequestComplete().BindWeakLambda(this, [this, File, Title, bLoose](FHttpRequestPtr, FHttpResponsePtr Response, bool bOK)
+	{
+		LyricRequest.Reset();
+		TArray<TSharedPtr<FJsonValue>> Reply;
+		if (!bOK || !Response || Response->GetResponseCode() != 200 || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Response->GetContentAsString()), Reply))
+		{
+			// Offline, or asked too often. Try again later.
+			NextLyrics = FPlatformTime::Seconds() + 60;
+			return;
+		}
+		if (!Songs.Contains(File)) return;
+		FString& Kept = LyricsSoFar.FindOrAdd(File);
+		const FString Ours = Bare(Title);
+		for (const TSharedPtr<FJsonValue>& Each : Reply)
+		{
+			const TSharedPtr<FJsonObject>* Match = nullptr;
+			FString Name, Text;
+			double Length = 0;
+			if (!Each->TryGetObject(Match) || !(*Match)->TryGetStringField(TEXT("trackName"), Name) || !(*Match)->TryGetStringField(TEXT("syncedLyrics"), Text) || !(*Match)->TryGetNumberField(TEXT("duration"), Length)) continue;
+			const FString Theirs = Bare(Cut(Name, TEXT("\\s*[\\[(].*$")));
+			if (Theirs.Len() < 2 || !(Ours.Contains(Theirs) || Theirs.Contains(Ours)) || Text.Len() > 40000 || Kept.Contains(Text)) continue;
+			Kept += FString::Printf(TEXT("# %.1f\n%s\n"), Length, *Text.Replace(TEXT("\r"), TEXT("")));
+		}
+		if (!bLoose) return;
+		UE_LOG(LogCrossfadeBrowse, Display, TEXT("Lyrics for '%s': %d letters"), *Title, Kept.Len());
+		FFileHelper::SaveStringToFile(Kept, *FCrossfadeWords::FoundFile(File), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		LyricsSoFar.Remove(File);
+		LyricsAsked.Add(File);
+	});
+	LyricRequest->ProcessRequest();
 }
 
 /** Put the songs in the chosen order. */

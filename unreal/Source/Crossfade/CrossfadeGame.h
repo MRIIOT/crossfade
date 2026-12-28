@@ -100,6 +100,7 @@ private:
 	void ForgetSong(const FString& File);
 	void NameArtist(const FString& File, const FString& Channel);
 	void LearnGenres();
+	void FindLyrics();
 	void SortSongs();
 	void OpenBrowser(bool bOpen);
 	TArray<FString> Browsed();
@@ -120,7 +121,7 @@ private:
 	void PaintSabers();
 	void DyeSaber(int32 H);
 	const TCHAR* DyeName(int32 H) const;
-	const TCHAR* WorldName() const;
+	static const TCHAR* WorldName(int32 Which);
 	/** A round control. Returns whether it is being pointed at. */
 	bool Dial(double X, double Y, const TCHAR* Name, const TCHAR* Label, const TCHAR* Icon, double IconSize, bool bOn, const TCHAR* Value, bool bUsable, TFunction<void()> Run);
 	void DrawTapping();
@@ -163,7 +164,7 @@ private:
 	void Tap();
 	/** What the loading song is waiting for, or empty once it can start. */
 	FString Waiting() const;
-	double StartsAt() const { return Track ? Track->Duration * PracticeStart / 4 : 0; }
+	double StartsAt() const { return Track ? FMath::Max(Track->StartsAt(), FMath::Min(Track->Duration * PracticeStart / 4, Track->Music.To - 20)) : 0; }
 	void Load();
 	crossfade::Modifiers Mods() const;
 	void DrawPause();
@@ -217,6 +218,7 @@ private:
 	TArray<FPose> Trace[2]; // Where each blade was, newest first
 	float EdgeFlash = 0, BuildUp = 0;
 	int32 LastHit = 0, LastNote = 0, SameNote = 0; // Which slice, and which note, the last cut played
+	float Chorus = 0, Throb = 0; // How far into a chorus the lights are, and how bright they are on its beat
 	float Swell = .5f, Glory = 0; // How big the song is now, and what is left of its biggest moment
 	double PeakAt = -100;
 	float Bang = 0, Reward = 0; // The last big moment, and what a long streak has earned
@@ -228,7 +230,8 @@ private:
 	double LastCutTime = -100; // Of the last block cut, to notice both of a pair
 	FVector LastCutAt;
 	FLinearColor EdgeColor;
-	double DropAt = -100;
+	double DropAt = -100, ShowAt = -100; // The last drop, and when its fireworks began
+	int32 Shells = 0;
 	int32 BuiltFor = -1, LastMultiplier = 1, MostLights = 0, LastOver = -1;
 	bool bLowEnergy = false;
 	int32 Page = 0, PracticeSpeed = 0, PracticeStart = 0, SlowIndex = 0, SlowJob = 0;
@@ -249,6 +252,7 @@ private:
 	int32 LyricVersion = 0;
 	FString LyricKey;
 	double LearnedAt = 0;
+	double LyricsAt = 0; // When they arrived, to fade them in
 	TSharedPtr<SCrossfadePanel> LyricPanel;
 	UPROPERTY() TObjectPtr<UWidgetComponent> LyricCard;
 	std::vector<double> Taps;
@@ -267,6 +271,10 @@ private:
 	TMap<FString, FCrossfadeSong> Shelves;
 	TSharedPtr<class IHttpRequest, ESPMode::ThreadSafe> GenreRequest;
 	double NextGenre = 0;
+	TSharedPtr<class IHttpRequest, ESPMode::ThreadSafe> LyricRequest;
+	double NextLyrics = 0;
+	TSet<FString> LyricsAsked;
+	TMap<FString, FString> LyricsSoFar;
 	FString Shelved; // The artist or genre being browsed
 	int32 SortBy = 0, BrowsePage = 0, GroupPage = 0; // SortBy: recent, added, title, artist, genre
 	bool bBrowsing = false;
@@ -293,6 +301,13 @@ private:
 	double GlitchAt = -100;
 	int32 LastBleep = 0;
 	void Prepare();
+	void PrepareLyrics();
+	void DropPrepared();
+	TUniquePtr<FCrossfadeWords> PrepWords; // Learning a song's lyrics before it is played
+	TFuture<void> PrepRetired;
+	bool bPrepLyrics = false;
+	FString PrepChosen;
+	double PrepChosenAt = 0;
 	TFuture<void> Retired;
 	TFuture<std::shared_ptr<FCrossfadeTrack>> PrepPending;
 	std::shared_ptr<std::atomic<bool>> PrepStop;
