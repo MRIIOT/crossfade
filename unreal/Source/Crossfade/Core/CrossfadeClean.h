@@ -22,6 +22,10 @@ std::vector<Span> SwearSpans(const std::vector<Word>& Words, const std::vector<W
 std::vector<double> SwearStarts(const std::vector<Word>& Words, const std::vector<Word>& Published);
 /** Silence interleaved stereo between two times, without a click. */
 void Mute(std::vector<int16_t>& Stereo, int Rate, const Span& Where);
+/** Play everything between two times backwards, without a click. */
+void Reverse(std::vector<int16_t>& Stereo, int Rate, const Span& Where);
+/** Given a stretch of a song and the same stretch without its voice, put the voice back in backwards. */
+void ReverseVoice(const std::vector<int16_t>& Whole, std::vector<int16_t>& Music);
 /** How loud interleaved stereo sounds, in LUFS as in ITU-R BS.1770: most new music is near -8, and an old video can be -23. */
 double Loudness(const std::vector<int16_t>& Stereo, int Rate);
 /** What to multiply a song by so that it's as loud as the others. */

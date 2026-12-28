@@ -1,7 +1,7 @@
 """Build the sounds of a cut from the recordings in tools/cuts.
 
-There are three sets, and the player picks one in Settings. Slice is a soft edge over a low
-thump with no note of its own. Filter is a quiet edge, as the game sweeps a filter across
+There are three sets, and the player picks one in Settings. Slice is a swish of air over a low
+thump, with no note of its own. Filter is a quiet edge, as the game sweeps a filter across
 the song itself. Original has a drum under it. The recordings were made with ElevenLabs.
 
 Run from the repository with: python tools/make-cuts.py
@@ -79,10 +79,25 @@ def main():
         # Low noise has weight but no note, so it can't clash with a song.
         # Noise swells where it likes, so take a stretch that is loudest right on the beat.
         for take in range(1000):
-            noise = band(np.random.default_rng(seed + 100 * take).standard_normal(RATE), 95, 230)
+            noise = band(np.random.default_rng(seed + 100 * take).standard_normal(RATE), 90, 165)
             hit = noise * np.clip(t / .005, 0, 1) * np.exp(-t / fall)
             if np.argmax(np.convolve(hit ** 2, np.ones(480), 'same')) < .016 * RATE: break
         return level(hit)[:RATE // 2]
+
+    def swish(seed, high, low, fall):
+        # Air parting around a blade: noise that falls from bright to dull, with no knock at its
+        # start. The other sets begin with a snap, so this is what sets Slice apart.
+        noise = np.random.default_rng(50 + seed).standard_normal(RATE)
+        z, out = [0., 0.], np.zeros(RATE // 2)
+        for n in range(len(out)):
+            g = np.tan(np.pi * low * (high / low) ** np.exp(-n / RATE / .045) / RATE)
+            a = 1 / (1 + g * (g + .7))
+            v = noise[n] - z[1]
+            mid = a * z[0] + g * a * v
+            z = [2 * mid - z[0], 2 * (z[1] + g * a * z[0] + g * g * a * v) - z[1]]
+            out[n] = mid
+        at = t[:len(out)]
+        return level(out * np.clip(at / .016, 0, 1) ** 1.5 * np.exp(-np.maximum(0, at - .03) / fall))
 
     body, drum = band(knock, 300, 1100), band(knock, 130, 1100)
     edges = [(crisp, .86), (fruit, .88), (quick, .84), (silk, .9)]
@@ -91,11 +106,10 @@ def main():
         other = shape(band(edges[(i + 1) % 4][0], 400, 3400), .007, .03, .03, pitch=.8)
         breath = shape(band(air, 700, 5600), .014, .03, .055, pitch=.78 + .04 * i)
         knocked = shape(body, .004, .02, .04, pitch=.92 + .05 * i)
-        # Slice: soft edges over a low thump.
-        soft = shape(band(edge, 280, 3600), .008, .03, .04, pitch=pitch * .94)
-        hush = shape(band(air, 500, 4200), .014, .04, .06, pitch=.74 + .04 * i)
-        save(f'SliceHit{i + 1}', ((soft, .55), (other, .2), (hush, .28), (thump(i, .05), .95)), .27, .26)
-        save(f'SliceClean{i + 1}', ((soft, .6), (other, .28), (hush, .34), (thump(i, .075), 1.05)), .31, .34)
+        # Slice: a swish of air over a low, dull thump.
+        tone = 6800 * (1, .86, 1.12, .94)[i]
+        save(f'SliceHit{i + 1}', ((swish(i, tone, 1700, .045), .8), (thump(i, .038), .62)), .25, .24)
+        save(f'SliceClean{i + 1}', ((swish(i + 4, tone * 1.1, 1900, .075), .85), (thump(i, .055), .7)), .28, .34)
         # Original: a slice with a drum under it.
         beaten, low = shape(drum, .004, .02, .04, pitch=.92 + .05 * i), 182 * 2 ** ((0, 2, -1, 3)[i] / 12)
         save(f'DrumHit{i + 1}', ((cut, .8), (other, .28), (breath, .24), (beaten, .5), (weight(low, .055), .85)), .32, .26)
@@ -105,7 +119,7 @@ def main():
         save(f'Clean{i + 1}', ((cut, .85), (other, .36), (shape(band(air, 700, 5000), .012, .05, .08, pitch=.8 + .04 * i), .26), (knocked, .2)), .17, .26)
         if i < 2:
             wide = shape(band(pair, 280, 5600), .004, .06, .06, pitch=.85 + .05 * i)
-            save(f'SliceDouble{i + 1}', ((shape(band(pair, 280, 3600), .008, .06, .06, pitch=.8 + .05 * i), .5), (soft, .45), (hush, .26), (thump(8 + i, .11), 1.1)), .36, .44)
+            save(f'SliceDouble{i + 1}', ((swish(i + 8, 7600, 1300, .11), .85), (thump(8 + i, .09), .85)), .34, .46)
             save(f'DrumDouble{i + 1}', ((wide, .62), (cut, .6), (breath, .2), (beaten, .5), (weight(150 + 14 * i, .12), 1.1)), .40, .46)
             save(f'Double{i + 1}', ((wide, .62), (cut, .6), (breath, .2), (knocked, .2)), .2, .3)
 

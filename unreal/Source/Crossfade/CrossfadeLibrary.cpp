@@ -112,7 +112,7 @@ void ACrossfadePawn::RelearnSong()
 	PrepSkip.Remove(Selected);
 	PrepNext = 0;
 	UE_LOG(LogCrossfadeLibrary, Display, TEXT("Relearning '%s': words known %d, clean copy %d, beat known %d"), *FCrossfadeAudio::TitleOf(Selected),
-		int32(FCrossfadeWords::KnownSwears(Selected, Models.Words).size()), !FCrossfadeWords::CleanCopy(Selected, Models.Words).IsEmpty(), FCrossfadeAudio::IsKnown(Selected));
+		int32(FCrossfadeWords::KnownSwears(Selected, Models.Words).size()), !FCrossfadeWords::CleanCopy(Selected, Models).IsEmpty(), FCrossfadeAudio::IsKnown(Selected));
 	PreviewSelected();
 	Message = Models.Words ? TEXT("Cleared. Learning its words again.") : TEXT("Cleared. Finding the beat again.");
 }
@@ -778,7 +778,7 @@ void ACrossfadePawn::DrawModels()
 	C.Text(TEXT("VOICE & WORDS"), 640, 173, 42, Snow);
 	const bool bWords = FCrossfadeWords::HasWordModel(1) && FCrossfadeWords::HasWordModel(2), bVoice = FCrossfadeWords::HasVoiceModel();
 	const TCHAR* WordNames[] = { TEXT("Off"), TEXT("Fast"), TEXT("Accurate") };
-	const TCHAR* SwearNames[] = { TEXT("Play"), TEXT("Cut voice"), TEXT("Mute") };
+	const TCHAR* SwearNames[] = { TEXT("Play"), TEXT("Cut voice"), TEXT("Mute"), TEXT("Reverse") };
 	const TCHAR* Detail = TEXT("Each model unlocks the dials beside it");
 	auto Changed = [this]
 	{
@@ -793,8 +793,9 @@ void ACrossfadePawn::DrawModels()
 	if (Dial(640, 315, TEXT("Lyrics"), TEXT("LYRICS"), TEXT("Lyrics"), 62, Models.HasLyrics(), nullptr, Models.Words > 0, [this, Changed] { Models.bLyrics = !Models.bLyrics; Changed(); }))
 		Detail = Models.Words ? TEXT("Shows published lyrics, or what the model hears") : TEXT("Needs a word model");
 	if (Dial(950, 315, TEXT("Swear words"), TEXT("SWEAR WORDS"), TEXT("Swears"), 84, Models.Filter() > 0, SwearNames[Models.Filter()], Models.Words > 0,
-		[this, Changed] { Models.Swears = Models.Filter() == 0 ? (Models.Voice ? 1 : 2) : Models.Filter() == 1 ? 2 : 0; Changed(); }))
-		Detail = !Models.Words ? TEXT("Needs a word model") : Models.Filter() == 1 ? TEXT("Keeps the music. Mutes on the first play") : Models.Filter() ? TEXT("Silences everything for a moment")
+		[this, Changed] { Models.Swears = Models.Filter() == 0 ? (Models.Voice ? 1 : 2) : Models.Filter() == 1 ? 2 : Models.Filter() == 2 ? 3 : 0; Changed(); }))
+		Detail = !Models.Words ? TEXT("Needs a word model") : Models.Filter() == 1 ? TEXT("Keeps the music. Mutes on the first play") : Models.Filter() == 3 ? (Models.Voice ? TEXT("Plays the voice backwards over the music") : TEXT("Plays that moment backwards"))
+			: Models.Filter() ? TEXT("Silences everything for a moment")
 			: Models.Voice ? TEXT("Choose how to hide swear words") : TEXT("Mute swearing. A voice model keeps the music");
 	if (Dial(330, 520, TEXT("Voice model"), TEXT("VOICE MODEL"), TEXT("Voice"), 70, Models.Voice > 0, !bVoice ? TEXT("Missing") : Models.Voice ? TEXT("Spleeter") : TEXT("Off"), bVoice,
 		[this, Changed] { Models.Voice = !Models.Voice; Changed(); }))

@@ -468,7 +468,7 @@ void ACrossfadePawn::LoadPrefs()
 	Int(TEXT("Swears"), Models.Swears);
 	Models.Words = FMath::Clamp(Models.Words, 0, 2);
 	Models.Voice = FMath::Clamp(Models.Voice, 0, 1);
-	Models.Swears = FMath::Clamp(Models.Swears, 0, 2);
+	Models.Swears = FMath::Clamp(Models.Swears, 0, 3);
 	GConfig->GetBool(Prefs, TEXT("Lyrics"), Models.bLyrics, GGameUserSettingsIni);
 	GConfig->GetBool(Prefs, TEXT("Karaoke"), Models.bKaraoke, GGameUserSettingsIni);
 	// A build made without the models can't use them.
@@ -524,7 +524,7 @@ void ACrossfadePawn::Select(const FString& File)
 void ACrossfadePawn::PreviewSelected()
 {
 	// Cut the voice once the song is known. Until its clean copy is ready, go quiet instead.
-	const FString Clean = Models.Filter() == 1 && !Selected.IsEmpty() ? FCrossfadeWords::CleanCopy(Selected, Models.Words) : FString();
+	const FString Clean = !Selected.IsEmpty() ? FCrossfadeWords::CleanCopy(Selected, Models) : FString();
 	PreviewSwears = Models.Filter() && Clean.IsEmpty() ? FCrossfadeWords::KnownSwears(Selected, Models.Words) : std::vector<crossfade::Span>();
 	UE_LOG(LogCrossfade, Display, TEXT("Preview: %s, %d quiet spots"), Clean.IsEmpty() ? TEXT("original") : TEXT("clean copy"), int32(PreviewSwears.size()));
 	Audio->Preview(!Clean.IsEmpty() ? Clean : Selected.IsEmpty() ? FString() : FCrossfadeAudio::MusicFolder() / Selected, false, Selected.IsEmpty() ? 1 : FCrossfadeAudio::GainOf(Selected));
@@ -1121,7 +1121,7 @@ void ACrossfadePawn::PressButtons(float Dt)
 		{ EMode::Menu, RightTrigger, TEXT("Settings"), 3 }, { EMode::Menu, RightTrigger, TEXT("Hit sound") }, { EMode::Menu, LeftTrigger, TEXT("Hit sound") }, { EMode::Menu, RightTrigger, TEXT("Hit sound") }, { EMode::Menu, RightTrigger, TEXT("Look") }, { EMode::Menu, RightTrigger, TEXT("World 3") }, { EMode::Menu, RightTrigger, TEXT("World 0") }, { EMode::Menu, LeftTrigger, TEXT("Left saber") },
 		{ EMode::Menu, RightTrigger, TEXT("Right saber") }, { EMode::Menu, RightTrigger, TEXT("Sound") },
 		{ EMode::Menu, RightTrigger, TEXT("Models") }, { EMode::Menu, RightTrigger, TEXT("Lyrics") },
-		{ EMode::Menu, LeftTrigger, TEXT("Swear words") }, { EMode::Menu, RightTrigger, TEXT("Karaoke") }, { EMode::Menu, RightTrigger, TEXT("Word model") },
+		{ EMode::Menu, LeftTrigger, TEXT("Swear words") }, { EMode::Menu, RightTrigger, TEXT("Swear words") }, { EMode::Menu, RightTrigger, TEXT("Karaoke") }, { EMode::Menu, RightTrigger, TEXT("Word model") },
 		{ EMode::Menu, RightTrigger, TEXT("Sound") }, { EMode::Menu, RightTrigger, TEXT("Models") }, { EMode::Menu, RightTrigger, TEXT("Done") },
 		{ EMode::Menu, RightTrigger, TEXT("DIFFICULTY") }, { EMode::Menu, LeftTrigger, TEXT("DIFFICULTY") }, { EMode::Menu, RightTrigger, TEXT("DIFFICULTY") },
 		{ EMode::Menu, LeftTrigger, TEXT("SABERS") }, { EMode::Menu, RightTrigger, TEXT("SABERS") }, { EMode::Menu, LeftTrigger, TEXT("SABERS") },

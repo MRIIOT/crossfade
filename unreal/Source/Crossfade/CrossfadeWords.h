@@ -15,13 +15,15 @@ struct FCrossfadeModels
 {
 	int32 Words = 1;    // 0 off, 1 fast, 2 accurate
 	int32 Voice = 1;    // 0 off, 1 Spleeter
-	int32 Swears = 1;   // 0 play them, 1 take out the voice, 2 mute everything
+	int32 Swears = 1;   // 0 play them, 1 take out the voice, 2 mute everything, 3 play them backwards
 	bool bLyrics = false;
 	bool bKaraoke = false;
 	bool bGentle = false; // Work slowly, so that whatever is on screen stays smooth
 
 	bool HasLyrics() const { return Words && bLyrics; }
 	int32 Filter() const { return !Words ? 0 : Swears == 1 && !Voice ? 2 : Swears; }
+	/** Whether hiding swear words needs the voice on its own. */
+	bool SplitsSwears() const { return Filter() == 1 || (Filter() == 3 && Voice); }
 	bool HasKaraoke() const { return Voice && bKaraoke; }
 	bool IsWorking() const { return HasLyrics() || Filter() || HasKaraoke(); }
 };
@@ -43,8 +45,8 @@ public:
 	/** When each known swear word begins. Empty while the song is being learned, or unfiltered. */
 	std::vector<double> SwearTimes();
 
-	/** A copy of a learned song with the voice cut from its swear words, or nothing if there isn't one yet. */
-	static FString CleanCopy(const FString& Id, int32 Model);
+	/** A copy of a learned song with its swear words cut or reversed, or nothing if there isn't one. */
+	static FString CleanCopy(const FString& Id, const FCrossfadeModels& Models);
 	/** Where published lyrics are kept once they have been found, to be fitted to the song. Empty if there were none. */
 	static FString FoundFile(const FString& Id);
 	/** Whether a song's lyrics have been fitted, even if none did. */
@@ -57,7 +59,7 @@ public:
 	FCrossfadeWords(std::shared_ptr<FCrossfadeTrack> Track, const FCrossfadeModels& Models);
 	virtual ~FCrossfadeWords();
 
-	/** This play is for learning, so karaoke is off, and swear words are muted as they are found. */
+	/** This play is for learning, so karaoke is off, and swear words are muted or reversed as they are found. */
 	bool IsLearning() const { return bLearning; }
 	/** All the work is done, learning or not. */
 	bool IsDone() const { return bDone; }
@@ -86,14 +88,16 @@ private:
 	void Change();
 	bool Listen(double At);
 	bool Separate(int64 Block);
-	/** Take in what has been decoded, and mute swear words before they can be played. */
+	/** Hide a stretch of the song at once, without the voice model. */
+	void HideNow(const crossfade::Span& Where);
+	/** Take in what has been decoded, and hide swear words before they can be played. */
 	void TakeIn();
 	bool WaitForAll();
 	/** While a song plays, leave its first seconds to the game and the decoder. */
 	void LetDecode();
 	/** The words to take swearing from: published ones, if they fit. */
 	std::vector<crossfade::Word> PublishedWords();
-	/** While learning, mute the swear words found so far, except where the player is. */
+	/** While learning, hide the swear words found so far, except where the player is. */
 	void Hide();
 	void KeepOriginal();
 	bool OpenVoice();
@@ -122,7 +126,7 @@ private:
 	std::vector<crossfade::Span> Spans;
 	size_t Muted = 0;
 	struct FHidden { crossfade::Span When; int64 From; std::vector<int16> Was; };
-	std::vector<FHidden> Quiet; // What was muted while learning, to put back afterwards
+	std::vector<FHidden> Quiet; // What was hidden while learning, to put back afterwards
 	int64 Taken = 0;
 	std::atomic<int64> Safe{ 0 };
 	std::atomic<double> Playhead{ -1 };
