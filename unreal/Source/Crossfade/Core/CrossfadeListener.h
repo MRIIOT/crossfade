@@ -7,6 +7,12 @@
 
 namespace crossfade
 {
+/**
+ * How long after a word begins each model notices it, in seconds. Measured with spoken words whose times are known,
+ * with and without music, and by comparing the two models on real songs, where the fast one is a little later still.
+ */
+constexpr double WordDelay(bool bAccurate) { return bAccurate ? 0.1 : 0.27; }
+
 class Listener
 {
 public:
@@ -19,6 +25,7 @@ public:
 private:
 	Listener() = default;
 	void* Context = nullptr;
+	bool bAccurate = false;
 };
 
 /** Listen in overlapping pieces, so that no word is cut in half. */

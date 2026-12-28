@@ -19,7 +19,7 @@ each change. "Tested" means checked on a PC, unless it says headset.
 | Even loudness | Tested on PC | Songs play about as loud as each other, and talk or silence around the music is left out |
 | Learning | Tested | The first play learns the words in the background, so no play waits for a model. Swear words are muted as they are found |
 | Fast loading | Tested | Saves each song's beat and decodes the rest while playing |
-| Swear filter | Tested | Cuts the voice, mutes or plays backwards. Misses some words. Reverse is only tested on PC |
+| Swear filter | Tested | Cuts the voice, mutes or plays backwards. Misses some words |
 | Karaoke | Tested | Spleeter takes the singer out |
 | Tuning desk | Tested on PC | B opens six knobs over a running song. Each song keeps its own |
 | Worlds | Tested on PC | Nightfall, Neon City, Aurora, Deep Reef and Sky Temple. A new one for each song, or one the player picks |

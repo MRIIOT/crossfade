@@ -95,7 +95,7 @@ void FCrossfadeWords::Fail(const TCHAR* Why)
 FString FCrossfadeWords::CacheFile() const
 {
 	// The length tells apart two songs filed under one name.
-	return FPaths::ProjectSavedDir() / TEXT("Words") / FString::Printf(TEXT("%08x_%lld_%d_v2.txt"), GetTypeHash(Track->Id), int64(Track->Samples.size() / 2), Models.Words);
+	return FPaths::ProjectSavedDir() / TEXT("Words") / FString::Printf(TEXT("%08x_%lld_%d_v3.txt"), GetTypeHash(Track->Id), int64(Track->Samples.size() / 2), Models.Words);
 }
 
 namespace
@@ -172,11 +172,11 @@ std::vector<crossfade::Span> FCrossfadeWords::KnownSwears(const FString& Id, int
 {
 	const FString Folder = FPaths::ProjectSavedDir() / TEXT("Words");
 	TArray<FString> Files;
-	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*_%d_v2.txt"), GetTypeHash(Id), Model)), true, false);
+	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*_%d_v3.txt"), GetTypeHash(Id), Model)), true, false);
 	std::vector<crossfade::Word> Words;
 	if (Files.Num()) ReadWords(Folder / Files[0], Words);
 	std::vector<crossfade::Word> Published;
-	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*_lyrics_v2.txt"), GetTypeHash(Id))), true, false);
+	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*_lyrics_v3.txt"), GetTypeHash(Id))), true, false);
 	if (Files.Num()) ReadWords(Folder / Files[0], Published);
 	return crossfade::SwearSpans(Words, Published);
 }
@@ -185,7 +185,7 @@ namespace
 {
 FString CopyFile(const FString& Id, const FString& Model)
 {
-	return FPaths::GetPath(FCrossfadeAudio::MusicFolder()) / TEXT("Clean") / FString::Printf(TEXT("%08x_%s_v3.%s"), GetTypeHash(Id), *Model, PLATFORM_ANDROID ? TEXT("m4a") : TEXT("wav"));
+	return FPaths::GetPath(FCrossfadeAudio::MusicFolder()) / TEXT("Clean") / FString::Printf(TEXT("%08x_%s_v4.%s"), GetTypeHash(Id), *Model, PLATFORM_ANDROID ? TEXT("m4a") : TEXT("wav"));
 }
 
 /** Each way of hiding swear words has its own copy: cut, voice reversed, or all of it reversed. */
@@ -204,6 +204,45 @@ FString FCrossfadeWords::CleanCopy(const FString& Id, const FCrossfadeModels& Mo
 #else
 	return FPaths::FileExists(Path) ? Path : FString();
 #endif
+}
+
+void FCrossfadeWords::Retime()
+{
+	const FString Folder = FPaths::ProjectSavedDir() / TEXT("Words"), Copies = FPaths::GetPath(FCrossfadeAudio::MusicFolder()) / TEXT("Clean");
+	TArray<FString> Files;
+	IFileManager::Get().FindFiles(Files, *(Folder / TEXT("*_v2.txt")), true, false);
+	// Lyrics took their times from the words, so they go first, while it is still clear which model heard those.
+	Files.Sort([](const FString& A, const FString& B) { return A.Contains(TEXT("_lyrics_")) > B.Contains(TEXT("_lyrics_")); });
+	for (const FString& File : Files)
+	{
+		const FString Song = File.Left(8), Path = Folder / File;
+		TArray<FString> Fast;
+		IFileManager::Get().FindFiles(Fast, *(Folder / (Song + TEXT("_*_1_v2.txt"))), true, false);
+		const bool bAccurate = File.Contains(TEXT("_lyrics_")) ? Fast.IsEmpty() : File.EndsWith(TEXT("_2_v2.txt"));
+		const double Early = crossfade::WordDelay(bAccurate) - 0.08;
+		TArray<FString> Lines;
+		if (!FFileHelper::LoadFileToStringArray(Lines, *Path)) continue;
+		for (FString& Line : Lines)
+		{
+			FString Start, Rest, End, Text;
+			if (Line.Split(TEXT("\t"), &Start, &Rest) && Rest.Split(TEXT("\t"), &End, &Text))
+				Line = FString::Printf(TEXT("%.2f\t%.2f\t%s"), FMath::Max(0., FCString::Atod(*Start) - Early), FMath::Max(0., FCString::Atod(*End) - Early), *Text);
+		}
+		if (!FFileHelper::SaveStringToFile(FString::Join(Lines, TEXT("\n")) + TEXT("\n"), *(Folder / File.Replace(TEXT("_v2.txt"), TEXT("_v3.txt"))), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) continue;
+		IFileManager::Get().Delete(*Path);
+		// Previews made from the old times are replaced after the next play.
+		for (const TCHAR* Kind : { TEXT("1"), TEXT("2"), TEXT("1r2"), TEXT("2r2"), TEXT("1w2"), TEXT("2w2"), TEXT("1r"), TEXT("2r"), TEXT("1w"), TEXT("2w") })
+			for (int32 Version = 2; Version < 4; Version++)
+			{
+				const FString Copy = Copies / FString::Printf(TEXT("%s_%s_v%d.%s"), *Song, Kind, Version, PLATFORM_ANDROID ? TEXT("m4a") : TEXT("wav"));
+#if PLATFORM_ANDROID
+				unlink(TCHAR_TO_UTF8(*Copy));
+#else
+				IFileManager::Get().Delete(*Copy, false, false, true);
+#endif
+			}
+		UE_LOG(LogCrossfadeWords, Display, TEXT("Moved the words in %s %.2f s earlier"), *File, Early);
+	}
 }
 
 void FCrossfadeWords::Forget(const FString& Id)
@@ -254,13 +293,13 @@ FString FCrossfadeWords::FoundFile(const FString& Id)
 bool FCrossfadeWords::IsFitted(const FString& Id)
 {
 	TArray<FString> Files;
-	IFileManager::Get().FindFiles(Files, *(FPaths::ProjectSavedDir() / TEXT("Words") / FString::Printf(TEXT("%08x_*_lyrics_v2.txt"), GetTypeHash(Id))), true, false);
+	IFileManager::Get().FindFiles(Files, *(FPaths::ProjectSavedDir() / TEXT("Words") / FString::Printf(TEXT("%08x_*_lyrics_v3.txt"), GetTypeHash(Id))), true, false);
 	return Files.Num() > 0;
 }
 
 FString FCrossfadeWords::LyricFile() const
 {
-	return FPaths::ProjectSavedDir() / TEXT("Words") / FString::Printf(TEXT("%08x_%lld_lyrics_v2.txt"), GetTypeHash(Track->Id), int64(Track->Samples.size() / 2));
+	return FPaths::ProjectSavedDir() / TEXT("Words") / FString::Printf(TEXT("%08x_%lld_lyrics_v3.txt"), GetTypeHash(Track->Id), int64(Track->Samples.size() / 2));
 }
 
 /** Returns whether the song's lyrics have been fitted, even if none did. */
@@ -335,7 +374,7 @@ std::vector<std::pair<double, double>> FCrossfadeWords::Choruses(const FString& 
 	std::vector<crossfade::LyricLine> Lines;
 	const FString Folder = FPaths::ProjectSavedDir() / TEXT("Words");
 	TArray<FString> Files;
-	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*_lyrics_v2.txt"), GetTypeHash(Id))), true, false);
+	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*_lyrics_v3.txt"), GetTypeHash(Id))), true, false);
 	if (Files.Num())
 	{
 		std::vector<crossfade::Word> Read;
