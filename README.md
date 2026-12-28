@@ -1,44 +1,37 @@
-# Jigga
+# CROSSFADE
 
-[![Watch the Jigga trailer on Quest 3](docs/jigga-trailer.jpg)](docs/JIGGA-Trailer.mp4)
+[![Watch the CROSSFADE trailer](docs/crossfade-trailer.jpg)](docs/CROSSFADE-Trailer.mp4)
 
-**[▶ Watch the 30-second trailer](docs/JIGGA-Trailer.mp4)** · [Download the MP4](https://github.com/MRIIOT/jigga/releases/download/1.0.0/JIGGA-Trailer.mp4) · [Get Jigga 1.2.0 for Quest](https://github.com/MRIIOT/jigga/releases/tag/1.2.0)
+**[▶ Watch the trailer](docs/CROSSFADE-Trailer.mp4)** · [Browse the menus](docs/menu/orbit/library.jpg) · [Build for Quest](docs/quest.md)
 
-Recorded on Quest 3 using the automated Hard demo. The music and game effects were mixed in after capture.
-
-Jigga is a VR rhythm game for Meta Quest, made with Unreal Engine 5.9. It plays your own music. Swing through the colored blocks as they reach the four corner guides. Each song's blocks follow its own drums and accents.
+CROSSFADE is a VR rhythm game for Meta Quest, made with Unreal Engine 5.9. It plays your own music. Swing through the colored blocks as they reach the four corner guides. Each song's blocks follow its own drums and accents.
 
 ## Install on Quest
 
 1. [Enable Developer Mode and connect your Quest over USB](docs/quest.md#set-up-the-headset). Allow USB debugging in the headset.
-2. [Download Jigga-1.2.0-Quest.apk](https://github.com/MRIIOT/jigga/releases/download/1.2.0/Jigga-1.2.0-Quest.apk). From the download folder, run `adb install -r Jigga-1.2.0-Quest.apk`.
-3. Open **Jigga** under **Unknown Sources**. The APK contains no songs. Select **+ Add Music** to start your library.
+2. [Build and install from source](#build-from-source). If you already have a local APK, run `adb install -r Crossfade-arm64.apk` from its folder, using your APK's actual filename.
+3. Open **CROSSFADE** under **Unknown Sources**. The APK contains no songs. Select **+ Add Music** to start your library.
 
-If you installed a development build, back up your saved songs and settings before uninstalling it. Android requires a matching signing key for an in-place update.
+**Upgrading from the previous name?** Android installs `com.crossfade.game` as a separate app. Your earlier install keeps its music and settings. [Copy your saved tracks](docs/quest.md#bring-your-library-across) before uninstalling it.
 
 ## Build from source
 
-With Unreal Engine 5.9, its Android support, the Android SDK and NDK 27 installed, and a Quest in Developer Mode connected over USB:
+Install Unreal Engine 5.9 with Android support, the Android SDK and NDK 27. For lyrics, the swear filter and karaoke, run `pwsh tools/get-models.ps1` once before building. It downloads about 170 MB. Without it, those options show **Missing**.
+
+With your headset connected, run this command from the repository root.
 
 ```powershell
 pwsh tools/build-native.ps1 -Install
 ```
 
-For lyrics, the swear filter and karaoke, run `pwsh tools/get-models.ps1` once before building. It downloads about 170 MB. Without it, those options show **Missing** and everything else works.
+Omit `-Install` to build the APK in `unreal/Build/Quest` without connecting a headset. The script prints the full path.
 
-[Build, install and add songs](docs/quest.md) covers headset setup and copying music.
-
-If **Can I Get A** is missing after a fresh install, copy the starter track from this checkout. Skip this step if the song already appears in the library.
-
-```powershell
-adb shell mkdir -p /sdcard/Android/data/com.jigga.game/files/Music
-adb push og_sounds/Can-I-Get-A.m4a /sdcard/Android/data/com.jigga.game/files/Music/
-```
+[Build, install and add songs](docs/quest.md) covers headset setup and restoring saved downloads.
 
 ## Play
 
-1. Open **Jigga** from the app library under **Unknown Sources**. Keep your boundary clear and wear the controller straps.
-2. Point at a record and pull the trigger to preview it. The neon portrait moves to the beat. Cycle difficulty on the left and sabers on the right. Select **PLAY** to load the song and choose modifiers, then **PLAY** again to start.
+1. Open **CROSSFADE** from the app library under **Unknown Sources**. Keep your boundary clear and wear the controller straps.
+2. Point at a record and pull the trigger to preview it. The equalizer around the CROSSFADE logo responds to the music playing. Cycle difficulty on the left and sabers on the right. Select **PLAY** to load the song and choose modifiers, then **PLAY** again to start.
 3. Swing through each block on the beat, the way its arrow points. A block with a dot can be cut in any direction. The left blade is orange and the right is cyan, and each cuts only blocks of its own color. A stationary blade earns no points.
 
 | Control | Action |
@@ -52,7 +45,7 @@ Select **Quit** from the song list, pause or results screen to close the game.
 
 ### Reading the HUD
 
-![Jigga gameplay with the score, combo dial and time remaining above the lanes](docs/menu/orbit/hud.jpg)
+![CROSSFADE gameplay with the score, combo dial and time remaining above the lanes](docs/menu/orbit/hud.jpg)
 
 Your score is on the left and the time remaining is on the right. The vinyl dial in the middle shows your combo. Its ring fills toward the maximum 4× multiplier at 24 consecutive hits. The segmented meter beneath it shows energy when enabled.
 
@@ -103,15 +96,15 @@ With swing scoring, each cut earns up to 100 points: 40 for timing, 40 for the s
 
 ## Songs
 
-**Can I Get A** stays pinned first. Choose **+ Add Music**, type a song or artist on the controller keyboard, then select a cover to check its title, artist and duration. Choose **Save to Quest** for music you have permission to download. **Back to results** keeps your search. New downloads and recently played tracks move to the front after the pinned song.
+A fresh library shows **+ Add Music**. Select it, type a song or artist on the controller keyboard, then select a cover to check its title, artist and duration. Choose **Save to Quest** for music you have permission to download. **Back to results** keeps your search. To remove any song, select its record and confirm **Delete**.
 
-**All songs** opens the whole library, sorted by last played, date added, title, artist or genre. **Artist** and **Genre** also list each group on the left; select one to see only its songs. The thumbstick turns pages. Your choice also orders the records on the main menu. Artists come from the song's name. For genres, the game sends each song's artist and title to Apple's public song search once, while the menu is open.
+In **All songs**, choose **Recent** to put each new download or played song at the front. Previewing a song leaves the order unchanged. Other sort options are **Added**, **Title**, **Artist** and **Genre**. Select an artist or genre on the left to see its songs. The thumbstick turns pages. Your choice also orders the records on the main menu. Artists come from the song's name. For genres, the game sends each song's artist and title to Apple's public song search once, while the menu is open.
 
 | Search | Save to Quest |
 |---|---|
 | ![Search results and keyboard](docs/menu/orbit/search.jpg) | ![Selected song with cover and save button](docs/menu/orbit/ready-to-download.jpg) |
 
-Songs must be at least five seconds long. The headset can load MP3, M4A, MP4, AAC, WAV, FLAC, OGG, Opus and WebM files, depending on its codecs. **Pulse training** is a one-minute practice track that needs no music.
+Songs must be at least five seconds long. The Quest library lists saved downloads. The headset can decode MP3, M4A, MP4, AAC, WAV, FLAC, OGG, Opus and WebM files, depending on its codecs.
 
 The game finds the beat of new songs while the menu is open, or when you first load one, and saves it. After that a song only needs its first few seconds decoded before it can start. It targets 80–160 beats per minute, may use half or double time, and follows swing and small tempo changes. Quiet or rhythmically ambiguous music can give imperfect results. The game corrects for the headset's own audio delay. With Bluetooth headphones, raise **Beat delay** if blocks arrive before the sound.
 
@@ -155,7 +148,7 @@ The hits (`Hit`, `Clean` and `Double`) are mixed by `python tools/make-cuts.py` 
 
 ## Textures
 
-`python tools/make-textures.py` paints `unreal/Art/Surface.png`: metal panels in red, rock in green and engraved lines in blue. `python tools/make-worlds.py` paints the walls, rooms, shops, signs and street of Neon City and the ice and snow of Aurora, the coral, sand and sunlight of Deep Reef, and the marble and carvings of Sky Temple (on a Mac, because it draws the letters with AppKit). Run `unreal/Scripts/make_content.py` in the editor afterwards. The models of those four worlds are in `JiggaWorlds.cpp`.
+`python tools/make-textures.py` paints `unreal/Art/Surface.png`: metal panels in red, rock in green and engraved lines in blue. `python tools/make-worlds.py` paints the walls, rooms, shops, signs and street of Neon City and the ice and snow of Aurora, the coral, sand and sunlight of Deep Reef, and the marble and carvings of Sky Temple (on a Mac, because it draws the letters with AppKit). Run `unreal/Scripts/make_content.py` in the editor afterwards. The models of those four worlds are in `CrossfadeWorlds.cpp`.
 
 [The running list](docs/roadmap.md) shows what is built and what might come next.
 
@@ -167,6 +160,6 @@ pwsh tools/test-rhythm.ps1
 
 This checks the beat and block code on a PC, without Unreal or a headset. [How blocks follow the song](docs/rhythm-analysis.md) explains the patterns and how to compare songs.
 
-For an offline tour of the four screens, run the Windows development build with `-JiggaDemo -JiggaShots -JiggaScreens`. It uses sample search results and the training track. [Preview instructions](docs/quest.md#preview-the-orbit-screens) explain where to find the captures.
+For an offline tour of the four screens, run the Windows development build with `-CrossfadeDemo -CrossfadeShots -CrossfadeScreens`. It uses sample search results and the training track. [Preview instructions](docs/quest.md#preview-the-orbit-screens) explain where to find the captures.
 
 The speech and voice models are used under the MIT License. See [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

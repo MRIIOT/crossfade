@@ -10,7 +10,7 @@ $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.e
 if (!(Test-Path $vswhere)) { throw 'Install Visual Studio Build Tools with C++.' }
 $studio = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if (!$studio) { throw 'Install the C++ tools for Visual Studio.' }
-$core = "$root\unreal\Source\Jigga\Core"
+$core = "$root\unreal\Source\Crossfade\Core"
 Set-Content "$out\build.bat" @"
 @call "$studio\VC\Auxiliary\Build\vcvars64.bat" >nul 2>nul
 @cd /d "$out"

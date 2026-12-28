@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root xmlns:android="http://schemas.android.com/apk/res/android">
+    <gameActivityClassAdditions>
+        <insert><![CDATA[
+    // Only the UI thread owns the preview player. A late prepare callback must
+    // never restart a song after the player switches tiles or enters a level.
+    private android.media.MediaPlayer crossfadePreview;
+    private String crossfadePath = "";
+    private boolean crossfadePaused;
+    private float crossfadeVolume;
+    private volatile long crossfadeStartMs = -1;
+    private final android.os.Handler crossfadeClock = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable crossfadeSample = new Runnable() {
+        public void run() {
+            if (crossfadePreview == null) return;
+            try {
+                crossfadeStartMs = crossfadePreview.isPlaying()
+                    ? android.os.SystemClock.elapsedRealtime() - crossfadePreview.getCurrentPosition() : -1;
+                crossfadeClock.postDelayed(this, 150);
+            } catch (IllegalStateException e) { crossfadeStartMs = -1; }
+        }
+    };
+
+    public long AndroidThunkJava_CrossfadePreviewMs() {
+        long start = crossfadeStartMs;
+        return start < 0 ? -1 : android.os.SystemClock.elapsedRealtime() - start;
+    }
+
+    private void crossfadeRelease() {
+        crossfadeClock.removeCallbacks(crossfadeSample);
+        crossfadeStartMs = -1;
+        if (crossfadePreview != null) {
+            crossfadePreview.release();
+            crossfadePreview = null;
+        }
+    }
+
+    private void crossfadeOpen() {
+        crossfadeRelease();
+        if (crossfadePaused || crossfadePath.isEmpty()) return;
+        android.media.MediaPlayer player = new android.media.MediaPlayer();
+        crossfadePreview = player;
+        try {
+            player.setOnPreparedListener(p -> {
+                if (p != crossfadePreview) return;
+                p.setVolume(crossfadeVolume, crossfadeVolume);
+                p.start();
+                crossfadeSample.run();
+                android.util.Log.i("CrossfadePreview", "Preview started");
+            });
+            player.setOnErrorListener((p, what, extra) -> {
+                if (p == crossfadePreview) crossfadeRelease();
+                android.util.Log.w("CrossfadePreview", "Playback error " + what + "/" + extra);
+                return true;
+            });
+            player.setOnCompletionListener(p -> { if (p == crossfadePreview) crossfadeRelease(); });
+            player.setDataSource(crossfadePath);
+            player.prepareAsync();
+        } catch (java.io.IOException | RuntimeException e) {
+            crossfadeRelease();
+            android.util.Log.w("CrossfadePreview", "Cannot preview this file", e);
+        }
+    }
+
+    public void AndroidThunkJava_CrossfadePreview(String path, float volume) {
+        runOnUiThread(() -> {
+            crossfadeVolume = volume;
+            if (path == null) {
+                if (crossfadePreview != null) crossfadePreview.setVolume(volume, volume);
+                return;
+            }
+            crossfadePath = path;
+            crossfadeOpen();
+        });
+    }
+        ]]></insert>
+    </gameActivityClassAdditions>
+    <gameActivityOnPauseAdditions>
+        <insert>crossfadePaused = true; crossfadeRelease();</insert>
+    </gameActivityOnPauseAdditions>
+    <gameActivityOnResumeAdditions>
+        <insert>if (crossfadePaused) { crossfadePaused = false; crossfadeOpen(); }</insert>
+    </gameActivityOnResumeAdditions>
+    <proguardAdditions>
+        <insert>-keepclassmembers class com.epicgames.unreal.GameActivity { public void AndroidThunkJava_CrossfadePreview(java.lang.String,float); public long AndroidThunkJava_CrossfadePreviewMs(); }</insert>
+    </proguardAdditions>
+</root>

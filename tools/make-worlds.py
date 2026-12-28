@@ -1,7 +1,7 @@
 """Paint the textures of every world but Nightfall.
 
 python tools/make-worlds.py, then run unreal/Scripts/make_content.py. Needs numpy, ffmpeg
-and swift, which draws the letters on the signs.
+and either Swift on macOS or the drawtext filter in ffmpeg on Windows for the signs.
 
 Facade.png  Four walls, each two rooms wide and high. Alpha is glass.
 Rooms.png   Sixteen rooms to see through that glass.
@@ -12,6 +12,7 @@ Ice.png     Cloudy ice in red, cracks in green and snow in blue.
 Reef.png    Coral in red, sunlight through waves in green and sand in blue.
 Temple.png  Marble in red, carved bands in green and rock in blue.
 """
+import os
 import subprocess
 import sys
 import tempfile
@@ -78,6 +79,24 @@ for line in try! String(contentsOfFile: CommandLine.arguments[1], encoding: .utf
 
 def letters(jobs):
     """White words on black, each (text, font, size, width, height, vertical)."""
+    if sys.platform == 'win32':
+        # Use the fonts directory as the working directory so ffmpeg's filter
+        # syntax doesn't have to escape drive letters or backslashes.
+        fonts = Path(os.environ['WINDIR']) / 'Fonts'
+        out = []
+        for text, family, size, w, h, vertical in jobs:
+            face = 'YuGothB.ttc' if family == KANJI else 'impact.ttf'
+            rows = list(text) if vertical else [text]
+            filters = [f'color=black:s={w}x{h}', 'format=gray']
+            for i, row in enumerate(rows):
+                mid = h * (i + .5) / len(rows)
+                filters.append(f"drawtext=fontfile={face}:text='{row}':fontsize={size}:"
+                               f"fontcolor=white:x=(w-tw)/2:y={mid}-th/2")
+            raw = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', ','.join(filters),
+                                  '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'],
+                                 cwd=fonts, stdout=subprocess.PIPE, check=True).stdout
+            out.append(np.frombuffer(raw, np.uint8).reshape(h, w) / 255)
+        return out
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
         (folder / 'draw.swift').write_text(LETTERS)
@@ -383,7 +402,7 @@ def shops():
 
 def signs():
     tall = [('HOTEL', HEAVY, PINK, 82), ('音楽', KANJI, BLUE, 150), ('BEATS', HEAVY, GOLD, 82), ('夜市', KANJI, MINT, 150)]
-    wide = [('JIGGA', HEAVY, BLUE, 150), ('FEEL THE BEAT', HEAVY, PINK, 62), ('NIGHTFALL FM', HEAVY, VIOLET, 66), ('ON AIR', HEAVY, RED, 120)]
+    wide = [('CROSSFADE', HEAVY, BLUE, 92), ('FEEL THE BEAT', HEAVY, PINK, 62), ('NIGHTFALL FM', HEAVY, VIOLET, 66), ('ON AIR', HEAVY, RED, 120)]
     words = letters([(t, f, s, 200, 420, 1) for t, f, _, s in tall] + [(t, f, s, 480, 170, 0) for t, f, _, s in wide])
     out = np.zeros((1024, 1024, 3))
     for i, (_, _, color, _) in enumerate(tall):

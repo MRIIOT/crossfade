@@ -1,4 +1,4 @@
-"""Paint the texture that everything solid in Jigga shares.
+"""Paint the texture that everything solid in Crossfade shares.
 
 python tools/make-textures.py, then run unreal/Scripts/make_content.py.
 Red is worn metal panels, green is rock and blue is thin engraved lines. It repeats in

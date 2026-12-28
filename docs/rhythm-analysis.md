@@ -5,7 +5,7 @@ Every song used to get the same blocks. The native Quest game now builds them fr
 Test the native code on a PC, and compare the songs in a folder (needs Visual Studio's C++ tools and ffmpeg):
 
 ```powershell
-pwsh tools/test-rhythm.ps1 -Songs og_sounds -Level Normal
+pwsh tools/test-rhythm.ps1 -Songs "$HOME/Music" -Level Normal
 ```
 
 ## What was wrong
@@ -14,7 +14,7 @@ A fixed list of two-bar patterns and positions repeated in the same order in eve
 
 ## How it works now
 
-`unreal/Source/Jigga/Core/JiggaPattern.cpp`:
+`unreal/Source/Crossfade/Core/CrossfadePattern.cpp`:
 
 1. Measures the overall attack, kick and snare at every eighth note on Easy, and every sixteenth on Normal and Hard.
 2. Estimates the first beat of the bar from the kicks and snares, and splits the song into two-bar rows from there.
@@ -42,7 +42,7 @@ Songs with little percussion, such as "can't breathe" (42%), still have blocks o
 
 These were taken before that change.
 
-Six songs from `og_sounds`, two sabers:
+These measurements used six local songs and two sabers.
 
 | | Easy | Normal | Hard |
 |---|---|---|---|
@@ -69,6 +69,6 @@ These older levels were easier: their Hard is now Easy. Before is the fixed patt
 The targets for Normal were at least 70% on strong sounds, under 65% agreement and a clear link to energy.
 
 - Agreement on Easy stays high because most steps are rests in every song.
-- Results vary by song. On Normal, Monochromatic has 52% of its blocks on the strongest sounds and Can I Get A has 89%.
+- Results vary by song. On Normal, two of the test songs had 52% and 89% of their blocks on the strongest sounds.
 - "Strongest" means the loudest attacks across all frequencies. Block choice also weighs kicks and snares, so it differs from this measure on purpose.
 - The first beat of the bar is an estimate. Syncopated songs can start on another beat.

@@ -2,13 +2,13 @@
 // tools/test-rhythm.ps1.
 //   rhythm test                       check invented songs with known beats
 //   rhythm report <level> <file>...   compare songs (44.1 kHz stereo float32)
-#include "JiggaCore.h"
-#include "JiggaArm.h"
-#include "JiggaPattern.h"
+#include "CrossfadeCore.h"
+#include "CrossfadeArm.h"
+#include "CrossfadePattern.h"
 #include "PreviewPulse.h"
 #include "OrbitSpectrum.h"
-#include "JiggaStage.h"
-#include "JiggaClean.h"
+#include "CrossfadeStage.h"
+#include "CrossfadeClean.h"
 
 #include <algorithm>
 #include <cmath>
@@ -21,7 +21,7 @@
 #include <set>
 #include <string>
 
-using namespace jigga;
+using namespace crossfade;
 using Doubles = std::vector<double>;
 
 double Mean(const Doubles& V) { double S = 0; for (double X : V) S += X; return V.empty() ? 0 : S / V.size(); }
@@ -564,26 +564,34 @@ void Words()
 
 void TestSpectrum()
 {
-	for (int Rate : {44100, 48000})
+	for (int SampleRate : {44100, 48000})
 	{
-		std::vector<int16_t> Stereo(2 * Rate);
+		std::vector<int16_t> Stereo(2 * SampleRate);
 		float Bars[16]{};
 		for (int Band : {0, 6, 14})
 		{
 			const double Hz = 55 * std::exp2(Band * .5);
-			for (int I = 0; I < Rate; ++I)
+			for (int I = 0; I < SampleRate; ++I)
 			{
-				Stereo[2*I] = int16_t(3000 * std::sin(6.283185307 * Hz * I / Rate));
+				Stereo[2*I] = int16_t(3000 * std::sin(6.283185307 * Hz * I / SampleRate));
 				Stereo[2*I+1] = -Stereo[2*I];
 			}
-			OrbitSpectrum(Stereo.data(), Rate, Rate, 1., Bars, 0);
+			OrbitSpectrum(Stereo.data(), SampleRate, SampleRate, 1., Bars, 0);
 			Check(Bars[Band] > .25f && std::max_element(Bars, Bars+16) == Bars+Band, "spectrum frequency and stereo phase");
 		}
-		OrbitSpectrum(Stereo.data(), Rate / 2, Rate, .75, Bars, 1);
+		PreviewPulse Pulse;
+		std::fill(Stereo.begin() + SampleRate, Stereo.end(), int16_t(0));
+		Pulse.Analyze(Stereo, SampleRate, 12.5, [] { return false; });
+		Check(Pulse.Frames.size() == 30 && Pulse.Read(12.8, Bars) && Bars[14] > .25f, "preview follows the local playhead");
+		Check(!Pulse.Read(13.3, Bars) && *std::max_element(Bars, Bars+16) == 0, "silent preview clears the ring");
+		Check(!Pulse.Read(12.4, Bars) && !Pulse.Read(13.5, Bars), "no preview outside the decoded window");
+		Pulse.Analyze(Stereo, SampleRate, 0, [] { return true; });
+		Check(!Pulse.Read(.3, Bars), "cancelled preview discards the old song");
+		OrbitSpectrum(Stereo.data(), SampleRate / 2, SampleRate, .75, Bars, 1);
 		Check(*std::max_element(Bars, Bars+16) == 0, "spectrum stops at the decode boundary");
-		OrbitSpectrum(nullptr, 0, Rate, -.1, Bars, 0);
-		std::fill(Stereo.begin(), Stereo.end(), 0);
-		OrbitSpectrum(Stereo.data(), Rate, Rate, .01, Bars, 0);
+		OrbitSpectrum(nullptr, 0, SampleRate, -.1, Bars, 0);
+		std::fill(Stereo.begin(), Stereo.end(), int16_t(0));
+		OrbitSpectrum(Stereo.data(), SampleRate, SampleRate, .01, Bars, 0);
 		Check(*std::max_element(Bars, Bars+16) == 0, "silent intro");
 	}
 }
@@ -692,14 +700,6 @@ void Test()
 	TestSpectrum();
 	Words();
 	Tapping();
-	Doubles Preview{0, .6, 1.2, 1.6, 2, 2.4, 2.8};
-	Check(PreviewFrame({}, 0) == 0 && PreviewFrame(Preview, 3) == 0, "idle portrait");
-	Check(PreviewFrame(Preview, 0) == 6 && PreviewFrame(Preview, 1.2) == 19 && PreviewFrame(Preview, 2) == 34, "three distinct reaches");
-	Check(PreviewFrame(Preview, .6) == 14 && PreviewFrame(Preview, 1.6) == 27, "portrait retracts on alternate beats");
-	Check(PortraitPose(34).X > PortraitPose(6).X && PortraitPose(6).X > PortraitPose(14).X, "reference travel");
-	const float Before = PreviewFrame(Preview, 1.75);
-	JoinPreview(Preview, {1.21, 1.61, 2.01, 2.41, 2.81, 3.21}, 1.75);
-	Check(PreviewFrame(Preview, 1.75) == Before && PreviewFrame(Preview, 2.81) == 6, "continuous portrait across analysis windows");
 	std::map<std::string, std::string> Rhythms;
 	for (const Song& S : Invented)
 	{

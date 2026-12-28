@@ -1,4 +1,4 @@
-"""Create Jigga's sound effects and short tunes with ElevenLabs, as 48 kHz mono WAV files.
+"""Create Crossfade's sound effects and short tunes with ElevenLabs, as 48 kHz mono WAV files.
 
 python tools/make-sfx.py path/to/key.txt [name ...]
 Without names, makes only the sounds that are missing. Needs numpy, and ffmpeg for tunes.
