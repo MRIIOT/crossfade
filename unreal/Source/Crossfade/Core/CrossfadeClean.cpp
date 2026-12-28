@@ -89,13 +89,13 @@ std::vector<Span> SwearSpans(const std::vector<Word>& Words, const std::vector<W
 		if (IsSwear(W.Text)) Out.push_back({ std::max(0.0, W.Start - Early), std::min(std::max(W.End, W.Start + 0.22) + Late, W.Start + 1.6) });
 	};
 	// Times from the model are only good to about a tenth of a second.
-	for (const Word& W : Words) Add(W, 0.16, 0.12);
+	for (const Word& W : Words) Add(W, 0.1, 0.1);
 	// Some published words were never heard, so when they are said is more of a guess.
-	for (const Word& W : Published) Add(W, 0.24, 0.2);
+	for (const Word& W : Published) Add(W, 0.14, 0.12);
 	std::sort(Out.begin(), Out.end(), [](const Span& A, const Span& B) { return A.Start < B.Start; });
 	std::vector<Span> Joined;
 	for (const Span& Each : Out)
-		if (!Joined.empty() && Each.Start < Joined.back().End + 0.08) Joined.back().End = std::max(Joined.back().End, Each.End);
+		if (!Joined.empty() && Each.Start < Joined.back().End + 0.03) Joined.back().End = std::max(Joined.back().End, Each.End);
 		else Joined.push_back(Each);
 	return Joined;
 }
@@ -120,7 +120,8 @@ std::vector<Span> SwearWords(const std::vector<Word>& Words, const std::vector<W
 	std::vector<Span> Out;
 	for (const Word& W : Said)
 	{
-		const Span Each{ std::max({ 0.0, W.Start - 0.04, Out.empty() ? 0.0 : Out.back().End }), std::clamp(W.End, W.Start + 0.18, W.Start + 0.9) + 0.03 };
+		// A word's end is where the next one was heard, and that is often a moment after it began.
+		const Span Each{ std::max({ 0.0, W.Start - 0.04, Out.empty() ? 0.0 : Out.back().End }), std::clamp(W.End - 0.04, W.Start + 0.18, W.Start + 0.9) };
 		if (Each.End - Each.Start > 0.1) Out.push_back(Each);
 	}
 	return Out;

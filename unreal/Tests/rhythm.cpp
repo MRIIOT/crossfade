@@ -599,17 +599,17 @@ void Words()
 	Check(Shown(" Fuck,", true) == "F***," && Shown(" Fuck,", false) == "Fuck," && Shown(" niggas", false) == "n*****", "starred words");
 	const std::vector<Word> W{ { 1, 1.2, " what" }, { 1.3, 1.5, " the" }, { 1.5, 1.8, " fuck" }, { 1.8, 2, " shit" }, { 5, 5.3, " ass" }, { 5.4, 6, " class" } };
 	const std::vector<Span> S = SwearSpans(W);
-	Check(S.size() == 2 && S[0].Start < 1.45 && S[0].End > 2 && S[1].Start < 4.9 && S[1].End > 5.3 && S[1].End < 6, "spans to hide");
+	Check(S.size() == 2 && S[0].Start < 1.45 && S[0].End > 2 && S[1].Start < 4.95 && S[1].End > 5.3 && S[1].End < 6, "spans to hide");
 	// Published words add what wasn't heard, and don't count a word twice.
 	const std::vector<Word> Printed{ { 1.55, 1.8, "****" }, { 5.1, 5.3, "ass" }, { 9, 9.3, "\nshit" }, { 10, 10.2, "class" } };
-	Check(SwearSpans(W, Printed).size() == 3 && SwearSpans(W, Printed)[2].Start < 8.8 && SwearSpans(W, Printed)[2].End > 9.45, "spans from published lyrics");
+	Check(SwearSpans(W, Printed).size() == 3 && SwearSpans(W, Printed)[2].Start < 8.9 && SwearSpans(W, Printed)[2].End > 9.4, "spans from published lyrics");
 	Check(SwearStarts(W, Printed).size() == 4 && SwearStarts(W, {}).size() == 3, "swear words counted twice");
 	const auto Lines = LyricLines(W);
 	Check(Lines.size() == 2 && Lines[0].second == 4 && Lines[1].first == 4 && Lines[1].second == 6, "lyric lines");
-	// What is reversed can be heard, so it stays off the words on either side, and a word that was both heard and published counts once.
+	// Cutting or reversing the voice stays off the words on either side, and a word that was both heard and published counts once.
 	const std::vector<Word> Close{ { 1, 1.3, "you" }, { 1.3, 1.6, "fucking" }, { 1.6, 1.9, "shit" }, { 1.9, 2.4, "know" }, { 5, 5.02, "damn" } };
 	const auto Alone = SwearWords(Close, { { 1.35, 1.6, "fucking" }, { 1.7, 1.9, "shit" }, { 8, 8.4, "ass" } });
-	Check(Alone.size() == 4 && Alone[0].Start > 1.25 && Alone[0].End <= Alone[1].Start && Alone[1].End < 1.95 && Alone[2].End > 5.19 && Alone[3].Start > 7.9, "only swear words reversed");
+	Check(Alone.size() == 4 && Alone[0].Start > 1.25 && Alone[0].End <= Alone[1].Start && Alone[1].End < 1.9 && Alone[2].End > 5.17 && Alone[3].Start > 7.9, "only swear words cut or reversed");
 	std::vector<int16_t> Tone(48000 * 2, 10000);
 	Mute(Tone, 48000, { 0.25, 0.5 });
 	Check(Tone[24000 - 200] == 10000 && Tone[36000] == 0 && Tone[48200] == 10000, "muted span");

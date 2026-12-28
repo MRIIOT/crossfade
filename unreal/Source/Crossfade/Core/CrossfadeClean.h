@@ -18,7 +18,7 @@ std::string Shown(const std::string& Text, bool bClean);
 std::vector<std::pair<size_t, size_t>> LyricLines(const std::vector<Word>& Words);
 /** Where to hide words, padded for late or early timings, in order and never overlapping. */
 std::vector<Span> SwearSpans(const std::vector<Word>& Words, const std::vector<Word>& Published = {});
-/** Each swear word on its own, without padding. What is played backwards can still be heard, so the words around it have to stay as they are. */
+/** Each swear word on its own, almost without padding, for cutting or reversing the voice. The words around it stay as they are. */
 std::vector<Span> SwearWords(const std::vector<Word>& Words, const std::vector<Word>& Published = {});
 /** When each swear word is said, once each. A model misses many in fast songs, so published lyrics are used as well. */
 std::vector<double> SwearStarts(const std::vector<Word>& Words, const std::vector<Word>& Published);

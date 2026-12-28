@@ -144,7 +144,7 @@ void FCrossfadeWords::Hide()
 		if (Each.End > HeardTo && HeardTo < Track->Duration) continue;
 		const int64 From = int64(Each.Start * Rate), To = FMath::Min(Ready, int64(Each.End * Rate) + 1);
 		if (int64(Each.End * Rate) > Ready || From >= To) continue;
-		if (std::any_of(Quiet.begin(), Quiet.end(), [&](const FHidden& H) { return Models.Filter() == 3 ? H.When.Start < (Each.Start + Each.End) / 2 && H.When.End > (Each.Start + Each.End) / 2 : H.When.Start <= Each.Start && H.When.End >= Each.End; })) continue;
+		if (std::any_of(Quiet.begin(), Quiet.end(), [&](const FHidden& H) { return Models.Filter() != 2 ? H.When.Start < (Each.Start + Each.End) / 2 && H.When.End > (Each.Start + Each.End) / 2 : H.When.Start <= Each.Start && H.When.End >= Each.End; })) continue;
 		// Never under the player's ears. It gets another chance after the next piece.
 		const double Now = Playhead;
 		if (Now >= 0 && Now > Each.Start - 0.25 && Now < Each.End + 0.1) continue;
@@ -191,7 +191,7 @@ FString CopyFile(const FString& Id, const FString& Model)
 /** Each way of hiding swear words has its own copy: cut, voice reversed, or all of it reversed. */
 FString CopyKind(const FCrossfadeModels& Models)
 {
-	return FString::FromInt(Models.Words) + (Models.Filter() != 3 ? TEXT("") : Models.Voice ? TEXT("r2") : TEXT("w2"));
+	return FString::FromInt(Models.Words) + (Models.Filter() != 3 ? TEXT("c2") : Models.Voice ? TEXT("r2") : TEXT("w2"));
 }
 }
 
@@ -231,7 +231,7 @@ void FCrossfadeWords::Retime()
 		if (!FFileHelper::SaveStringToFile(FString::Join(Lines, TEXT("\n")) + TEXT("\n"), *(Folder / File.Replace(TEXT("_v2.txt"), TEXT("_v3.txt"))), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) continue;
 		IFileManager::Get().Delete(*Path);
 		// Previews made from the old times are replaced after the next play.
-		for (const TCHAR* Kind : { TEXT("1"), TEXT("2"), TEXT("1r2"), TEXT("2r2"), TEXT("1w2"), TEXT("2w2"), TEXT("1r"), TEXT("2r"), TEXT("1w"), TEXT("2w") })
+		for (const TCHAR* Kind : { TEXT("1c2"), TEXT("2c2"), TEXT("1"), TEXT("2"), TEXT("1r2"), TEXT("2r2"), TEXT("1w2"), TEXT("2w2"), TEXT("1r"), TEXT("2r"), TEXT("1w"), TEXT("2w") })
 			for (int32 Version = 2; Version < 4; Version++)
 			{
 				const FString Copy = Copies / FString::Printf(TEXT("%s_%s_v%d.%s"), *Song, Kind, Version, PLATFORM_ANDROID ? TEXT("m4a") : TEXT("wav"));
@@ -251,7 +251,7 @@ void FCrossfadeWords::Forget(const FString& Id)
 	TArray<FString> Files;
 	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*"), GetTypeHash(Id))), true, false);
 	for (const FString& File : Files) IFileManager::Get().Delete(*(Folder / File));
-	for (const TCHAR* Kind : { TEXT("1"), TEXT("2"), TEXT("1r2"), TEXT("2r2"), TEXT("1w2"), TEXT("2w2"), TEXT("1r"), TEXT("2r"), TEXT("1w"), TEXT("2w") })
+	for (const TCHAR* Kind : { TEXT("1c2"), TEXT("2c2"), TEXT("1"), TEXT("2"), TEXT("1r2"), TEXT("2r2"), TEXT("1w2"), TEXT("2w2"), TEXT("1r"), TEXT("2r"), TEXT("1w"), TEXT("2w") })
 	{
 		const FString Path = CopyFile(Id, Kind);
 #if PLATFORM_ANDROID
