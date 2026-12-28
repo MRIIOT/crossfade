@@ -663,11 +663,12 @@ void ACrossfadePawn::Prepare()
 		const auto Done = PrepPending.Get();
 		PrepPending.Reset();
 		if (!Done->Error.IsEmpty()) { if (!*PrepStop) PrepSkip.Add(PrepFile); }
-		else if (bPrepLyrics && !*PrepStop && Mode == EMode::Menu)
+		else if (bPrepWords && !*PrepStop && Mode == EMode::Menu)
 		{
 			// Only the words matter here. What to do about them is up to the play.
 			FCrossfadeModels Only = Models;
 			Only.Swears = 0;
+			Only.bAhead = Models.Filter() > 0;
 			Only.bKaraoke = false;
 			Only.bGentle = true;
 			PrepWords = MakeUnique<FCrossfadeWords>(Done, Only);
@@ -687,9 +688,9 @@ void ACrossfadePawn::Prepare()
 	for (const FString& File : Order)
 	{
 		if (File.IsEmpty() || !Songs.Contains(File) || PrepSkip.Contains(File) || FCrossfadeAudio::IsKnown(File)) continue;
-		// A new song's beat matters more than another song's lyrics.
+		// A new song's beat matters more than another song's words.
 		DropPrepared();
-		bPrepLyrics = false;
+		bPrepWords = false;
 		PrepFile = File;
 		PrepStop = std::make_shared<std::atomic<bool>>(false);
 		LoadStage.store(FCrossfadeAudio::EStage::Decode);
@@ -697,7 +698,7 @@ void ACrossfadePawn::Prepare()
 		return;
 	}
 	PrepNext = Now + 3;
-	PrepareLyrics();
+	PrepareWords();
 }
 
 /** Stop learning ahead. Whatever was heard so far is saved. */
@@ -708,27 +709,40 @@ void ACrossfadePawn::DropPrepared()
 	PrepRetired = Async(EAsyncExecution::Thread, [Old = MoveTemp(PrepWords)]() mutable { Old.Reset(); });
 }
 
-/** Once every beat is known, get lyrics ready too, so that the first play has them from the start. */
-void ACrossfadePawn::PrepareLyrics()
+/** Once every beat is known, learn words and fit lyrics too, so that the first play has them from the start. */
+void ACrossfadePawn::PrepareWords()
 {
 	const double Now = FPlatformTime::Seconds();
 	if (PrepChosen != Selected) { PrepChosen = Selected; PrepChosenAt = Now; }
-	// It needs whatever lyrics were found, so a song waits for those.
-	auto Wants = [this](const FString& File) { return !File.IsEmpty() && Songs.Contains(File) && !PrepSkip.Contains(File) && FPaths::FileExists(FCrossfadeWords::FoundFile(File)) && !FCrossfadeWords::IsFitted(File); };
+	// Hiding swear words takes only the words. Lyrics need whatever was found, so a song waits for those.
+	int32 Reads = 0; // A few at a time, so that a big library doesn't hold up the picture
+	auto Unheard = [&](const FString& File)
+	{
+		const FString Key = FString::Printf(TEXT("%d %s"), Models.Words, *File);
+		if (PrepLearned.Contains(Key) || ++Reads > 5) return false;
+		if (!FCrossfadeWords::IsLearned(File, Models.Words)) return true;
+		PrepLearned.Add(Key);
+		return false;
+	};
+	auto Wants = [&](const FString& File)
+	{
+		if (File.IsEmpty() || !Songs.Contains(File) || PrepSkip.Contains(File)) return false;
+		return (Models.Filter() && Unheard(File)) || (Models.HasLyrics() && FPaths::FileExists(FCrossfadeWords::FoundFile(File)) && !FCrossfadeWords::IsFitted(File));
+	};
 	if (PrepWords)
 	{
 		const bool bFailed = !PrepWords->Problem().IsEmpty();
-		if (bFailed || (PrepWords->IsDone() && !FCrossfadeWords::IsFitted(PrepFile))) PrepSkip.Add(PrepFile);
+		if (bFailed || (PrepWords->IsDone() && Wants(PrepFile))) PrepSkip.Add(PrepFile);
 		// The chosen song goes first, unless the player is still looking around.
 		const bool bOther = PrepFile != Selected && Now - PrepChosenAt > 3 && Wants(Selected);
-		if (!bFailed && !bOther && !PrepWords->IsDone() && Models.HasLyrics() && PrepWords->Models.Words == Models.Words) return;
+		if (!bFailed && !bOther && !PrepWords->IsDone() && (Models.HasLyrics() || Models.Filter()) && PrepWords->Models.Words == Models.Words) return;
 		DropPrepared();
 	}
-	if (!Models.HasLyrics() || (PrepRetired.IsValid() && !PrepRetired.IsReady())) return;
+	if ((!Models.HasLyrics() && !Models.Filter()) || (PrepRetired.IsValid() && !PrepRetired.IsReady())) return;
 	const FString* Next = Wants(Selected) ? &Selected : Songs.FindByPredicate(Wants);
 	if (!Next) return;
 	PrepFile = *Next;
-	bPrepLyrics = true;
+	bPrepWords = true;
 	PrepStop = std::make_shared<std::atomic<bool>>(false);
 	LoadStage.store(FCrossfadeAudio::EStage::Decode);
 	PrepPending = Async(EAsyncExecution::Thread, [Path = FCrossfadeAudio::MusicFolder() / PrepFile, Stage = &LoadStage, Stop = PrepStop] { return FCrossfadeAudio::Load(Path, *Stage, Stop); });

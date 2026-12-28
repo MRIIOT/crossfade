@@ -604,6 +604,16 @@ void Words()
 	const std::vector<Word> Printed{ { 1.55, 1.8, "****" }, { 5.1, 5.3, "ass" }, { 9, 9.3, "\nshit" }, { 10, 10.2, "class" } };
 	Check(SwearSpans(W, Printed).size() == 3 && SwearSpans(W, Printed)[2].Start < 8.9 && SwearSpans(W, Printed)[2].End > 9.4, "spans from published lyrics");
 	Check(SwearStarts(W, Printed).size() == 4 && SwearStarts(W, {}).size() == 3, "swear words counted twice");
+	// A title that was heard as swearing is put back, but real swearing beside a title's words stays.
+	const char* RockFile = "Someone - Rock Your Body (Official Video) [TSVHoHyErBQ].m4a";
+	std::vector<Word> Rock{ { 1, 1.2, " wanna" }, { 1.2, 1.5, " Fuck" }, { 1.5, 1.7, " your" }, { 1.7, 2, " body," }, { 3, 3.2, " me" }, { 3.2, 3.5, " fuck" }, { 3.5, 3.7, " you" }, { 4, 4.2, " shit" }, { 4.2, 4.4, " my" }, { 5, 5.2, " fuck" }, { 5.2, 5.4, " that" } };
+	Check(FixTitle(Rock, RockFile) && Rock[1].Text == " rock" && Rock[5].Text == " rock" && Rock[7].Text == " shit" && Rock[9].Text == " fuck", "a title heard as swearing");
+	Check(!FixTitle(Rock, RockFile), "a title fixed twice");
+	std::vector<Word> Short{ { 1, 2, " fuck" }, { 2, 3, " your" }, { 3, 4, " body" } };
+	Check(FixTitle(Short, "Rock Your Body.m4a") && Short[0].Text == " rock", "a title without an id");
+	auto Kept = [](const char* Title, std::vector<Word> Heard) { const auto Was = Heard; return !FixTitle(Heard, Title) && std::equal(Heard.begin(), Heard.end(), Was.begin(), [](const Word& A, const Word& B) { return A.Text == B.Text; }); };
+	Check(Kept("Can I Get A... [xSCR9wkvvJE].m4a", { { 1, 2, " can" }, { 2, 3, " I" }, { 3, 4, " get" }, { 4, 5, " a" }, { 5, 6, " fuck" }, { 6, 7, " you" } }), "swearing after a title");
+	Check(Kept(RockFile, { { 1, 2, " fuck" }, { 2, 3, " you" }, { 3, 4, " all" } }) && Kept("Fuck You Now", { { 1, 2, " fuck" }, { 2, 3, " you" }, { 3, 4, " now" } }) && Kept("", { { 1, 2, " shit" } }), "real swearing changed");
 	const auto Lines = LyricLines(W);
 	Check(Lines.size() == 2 && Lines[0].second == 4 && Lines[1].first == 4 && Lines[1].second == 6, "lyric lines");
 	// Cutting or reversing the voice stays off the words on either side, and a word that was both heard and published counts once.

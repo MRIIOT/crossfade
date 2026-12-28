@@ -32,6 +32,58 @@ bool IsSwear(const std::string& Text)
 	return false;
 }
 
+bool FixTitle(std::vector<Word>& Words, const std::string& Title)
+{
+	auto Plain = [](const std::string& Text)
+	{
+		std::string Out;
+		for (const char C : Text) if (std::isalnum(static_cast<unsigned char>(C))) Out += char(std::tolower(static_cast<unsigned char>(C)));
+		return Out;
+	};
+	// Leave out a file's id and ending. An empty word is a break, which nothing matches: brackets, and " - " after the artist.
+	std::vector<std::string> Name;
+	std::string Piece;
+	auto Take = [&] { if (Piece.size()) Name.push_back(Plain(Piece)); Piece.clear(); };
+	const size_t Id = Title.rfind('['), Dot = Title.rfind('.');
+	for (const char C : Title.substr(0, Id != std::string::npos ? Id : Dot != std::string::npos && Title.size() - Dot < 6 ? Dot : Title.size()))
+	{
+		if (C == ' ' || C == '(' || C == ')') Take();
+		else Piece += C;
+		if (C == '(' || C == ')') Name.push_back({});
+	}
+	Take();
+	std::vector<std::string> Said;
+	for (const Word& W : Words) Said.push_back(Plain(W.Text));
+	auto Same = [&](size_t N, size_t S) { return N < Name.size() && S < Said.size() && Name[N].size() && Name[N] == Said[S]; };
+	auto Put = [&](size_t S, const std::string& Right)
+	{
+		std::string& Text = Words[S].Text;
+		auto IsLetter = [](char C) { return std::isalpha(static_cast<unsigned char>(C)) || C == '*'; };
+		const size_t From = size_t(std::find_if(Text.begin(), Text.end(), IsLetter) - Text.begin());
+		const size_t To = size_t(Text.rend() - std::find_if(Text.rbegin(), Text.rend(), IsLetter));
+		Text.replace(From, To - From, Right);
+	};
+	struct Slip { std::string Heard, Right, Next; };
+	std::vector<Slip> Slips;
+	for (size_t S = 0; S < Said.size(); S++)
+	{
+		if (!IsSwear(Words[S].Text)) continue;
+		for (size_t N = 0; N < Name.size(); N++)
+		{
+			if (Name[N].empty() || IsSwear(Name[N]) || !Same(N + 1, S + 1)) continue;
+			if (!Same(N + 2, S + 2) && !(N && S && Same(N - 1, S - 1))) continue;
+			Slips.push_back({ Said[S], Name[N], Name[N + 1] });
+			Put(S, Name[N]);
+			break;
+		}
+	}
+	// Having got it wrong once, the model does so where the title is only half sung too: "rock you" for "rock your body".
+	for (size_t S = 0; S + 1 < Said.size(); S++)
+		for (const Slip& Each : Slips)
+			if (Said[S] == Each.Heard && IsSwear(Words[S].Text) && Said[S + 1].size() > 2 && Each.Next.starts_with(Said[S + 1])) Put(S, Each.Right);
+	return Slips.size() > 0;
+}
+
 std::string Shown(const std::string& Text, bool bClean)
 {
 	const size_t From = Text.find_first_not_of(" \n");

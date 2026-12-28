@@ -338,11 +338,11 @@ private:
 	double GlitchAt = -100;
 	int32 LastBleep = 0;
 	void Prepare();
-	void PrepareLyrics();
+	void PrepareWords();
 	void DropPrepared();
 	TUniquePtr<FCrossfadeWords> PrepWords; // Learning a song's lyrics before it is played
 	TFuture<void> PrepRetired;
-	bool bPrepLyrics = false;
+	bool bPrepWords = false;
 	FString PrepChosen;
 	double PrepChosenAt = 0;
 	TFuture<void> Retired;
@@ -350,6 +350,7 @@ private:
 	std::shared_ptr<std::atomic<bool>> PrepStop;
 	FString PrepFile;
 	TSet<FString> PrepSkip;
+	TSet<FString> PrepLearned; // Songs whose words are known, so that their files aren't read over and over
 	double PrepNext = 0;
 	bool bStartAgain = false;
 	bool bStartWhenReady = false;

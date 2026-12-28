@@ -18,6 +18,7 @@ struct FCrossfadeModels
 	int32 Swears = 1;   // 0 play them, 1 take out the voice, 2 mute everything, 3 play them backwards
 	bool bLyrics = false;
 	bool bKaraoke = false;
+	bool bAhead = false;  // Learn the words now, whatever they are for later
 	bool bGentle = false; // Work slowly, so that whatever is on screen stays smooth
 
 	bool operator==(const FCrossfadeModels&) const = default;
@@ -50,6 +51,8 @@ public:
 	static FString CleanCopy(const FString& Id, const FCrossfadeModels& Models);
 	/** Where published lyrics are kept once they have been found, to be fitted to the song. Empty if there were none. */
 	static FString FoundFile(const FString& Id);
+	/** Whether a model has heard all of a song. */
+	static bool IsLearned(const FString& Id, int32 Model);
 	/** Whether a song's lyrics have been fitted, even if none did. */
 	static bool IsFitted(const FString& Id);
 	/** When each chorus of a song is sung, if its lyrics have been found. */

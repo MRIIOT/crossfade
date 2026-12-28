@@ -89,6 +89,7 @@ void ACrossfadePawn::DeleteSong()
 	ForgetSong(Selected);
 	if (PrepWords && PrepFile == Selected) { DropPrepared(); PrepRetired.Wait(); }
 	FCrossfadeWords::Forget(Selected);
+	PrepLearned.Reset();
 	FCrossfadeAudio::Forget(Selected);
 	Tune = {};
 	SaveTune();
@@ -107,6 +108,7 @@ void ACrossfadePawn::RelearnSong()
 	DropPrepared();
 	if (PrepRetired.IsValid()) PrepRetired.Wait();
 	FCrossfadeWords::Forget(Selected);
+	PrepLearned.Reset();
 	LyricsAsked.Remove(Selected);
 	FCrossfadeAudio::Forget(Selected);
 	PrepSkip.Remove(Selected);

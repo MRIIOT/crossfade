@@ -53,8 +53,8 @@ FCrossfadeWords::FCrossfadeWords(std::shared_ptr<FCrossfadeTrack> InTrack, const
 	if (Models.HasLyrics()) LoadLyrics();
 	bPublished = IFileManager::Get().FileSize(*FoundFile(Track->Id)) > 0;
 	// Published lyrics that already fit don't need the words that were heard.
-	const bool bKnown = (Models.HasLyrics() || Models.Filter()) && LoadWords();
-	bLearning = !bKnown && (Models.Filter() || (Models.HasLyrics() && Lyrics.empty()));
+	const bool bKnown = (Models.HasLyrics() || Models.Filter() || Models.bAhead) && LoadWords();
+	bLearning = !bKnown && (Models.Filter() || Models.bAhead || (Models.HasLyrics() && Lyrics.empty()));
 	Thread = FRunnableThread::Create(this, TEXT("CrossfadeWords"), 0, TPri_BelowNormal);
 }
 
@@ -194,6 +194,54 @@ FString CopyKind(const FCrossfadeModels& Models)
 {
 	return FString::FromInt(Models.Words) + (Models.Filter() != 3 ? TEXT("c2") : Models.Voice ? TEXT("r2") : TEXT("w2"));
 }
+
+void DropCopies(const FString& Id)
+{
+	for (const TCHAR* Kind : { TEXT("1c2"), TEXT("2c2"), TEXT("1"), TEXT("2"), TEXT("1r2"), TEXT("2r2"), TEXT("1w2"), TEXT("2w2"), TEXT("1r"), TEXT("2r"), TEXT("1w"), TEXT("2w") })
+	{
+		const FString Path = CopyFile(Id, Kind);
+#if PLATFORM_ANDROID
+		unlink(TCHAR_TO_UTF8(*Path));
+#else
+		IFileManager::Get().Delete(*Path, false, false, true);
+#endif
+	}
+}
+
+void WriteWords(const FString& File, double HeardTo, const std::vector<crossfade::Word>& Words)
+{
+	FString Text = FString::Printf(TEXT("heard %.3f\n"), HeardTo);
+	for (const crossfade::Word& W : Words) Text += FString::Printf(TEXT("%.2f\t%.2f\t%s\n"), W.Start, W.End, UTF8_TO_TCHAR(W.Text.c_str()));
+	FFileHelper::SaveStringToFile(Text, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+}
+
+/** Reads what a model heard. A title it had taken for swearing is put right for good, along with the preview made from it. */
+double ReadHeard(const FString& Id, const FString& File, std::vector<crossfade::Word>& Out)
+{
+	const double HeardTo = ReadWords(File, Out);
+	if (crossfade::FixTitle(Out, TCHAR_TO_UTF8(*Id)))
+	{
+		WriteWords(File, HeardTo, Out);
+		DropCopies(Id);
+		UE_LOG(LogCrossfadeWords, Display, TEXT("Put the title back in the words of '%s'"), *Id);
+	}
+	return HeardTo;
+}
+}
+
+bool FCrossfadeWords::IsLearned(const FString& Id, int32 Model)
+{
+	const FString Folder = FPaths::ProjectSavedDir() / TEXT("Words");
+	TArray<FString> Files;
+	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*_%d_v3.txt"), GetTypeHash(Id), Model)), true, false);
+	for (const FString& File : Files)
+	{
+		std::vector<crossfade::Word> Words;
+		const double HeardTo = ReadHeard(Id, Folder / File, Words);
+		// The name says how many samples the song has, and no song has more than 48000 a second.
+		if (HeardTo > 0 && FCString::Atod(*File.Mid(9)) / HeardTo < 48001) return true;
+	}
+	return false;
 }
 
 FString FCrossfadeWords::CleanCopy(const FString& Id, const FCrossfadeModels& Models)
@@ -252,15 +300,7 @@ void FCrossfadeWords::Forget(const FString& Id)
 	TArray<FString> Files;
 	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*"), GetTypeHash(Id))), true, false);
 	for (const FString& File : Files) IFileManager::Get().Delete(*(Folder / File));
-	for (const TCHAR* Kind : { TEXT("1c2"), TEXT("2c2"), TEXT("1"), TEXT("2"), TEXT("1r2"), TEXT("2r2"), TEXT("1w2"), TEXT("2w2"), TEXT("1r"), TEXT("2r"), TEXT("1w"), TEXT("2w") })
-	{
-		const FString Path = CopyFile(Id, Kind);
-#if PLATFORM_ANDROID
-		unlink(TCHAR_TO_UTF8(*Path));
-#else
-		IFileManager::Get().Delete(*Path, false, false, true);
-#endif
-	}
+	DropCopies(Id);
 }
 
 std::vector<double> FCrossfadeWords::SwearTimes()
@@ -274,17 +314,12 @@ std::vector<double> FCrossfadeWords::SwearTimes()
 /** Read what is already known. Returns whether that is the whole song. */
 bool FCrossfadeWords::LoadWords()
 {
-	HeardTo = ReadWords(CacheFile(), Words);
+	HeardTo = ReadHeard(Track->Id, CacheFile(), Words);
 	Changes++;
 	return HeardTo > 0 && HeardTo >= Track->Duration - 0.01;
 }
 
-void FCrossfadeWords::SaveWords() const
-{
-	FString Text = FString::Printf(TEXT("heard %.3f\n"), HeardTo);
-	for (const crossfade::Word& W : Words) Text += FString::Printf(TEXT("%.2f\t%.2f\t%s\n"), W.Start, W.End, UTF8_TO_TCHAR(W.Text.c_str()));
-	FFileHelper::SaveStringToFile(Text, *CacheFile(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-}
+void FCrossfadeWords::SaveWords() const { WriteWords(CacheFile(), HeardTo, Words); }
 
 FString FCrossfadeWords::FoundFile(const FString& Id)
 {
@@ -552,6 +587,7 @@ bool FCrossfadeWords::Listen(double At)
 		W.End += At;
 		Words.push_back(MoveTemp(W));
 	}
+	crossfade::FixTitle(Words, TCHAR_TO_UTF8(*Track->Id));
 	HeardTo = bLast ? Track->Duration : At + crossfade::PieceStep;
 	return true;
 }
