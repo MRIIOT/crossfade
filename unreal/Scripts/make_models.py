@@ -44,8 +44,8 @@ def tube(points, sides=5):
         for k in range(sides): bm.faces.new((a[k], a[(k + 1) % sides], b[(k + 1) % sides], b[k]))
     bm.faces.new(rings[-1]); return bm
 
-def melt(parts, voxel, smooth, faces, push=None):
-    """One skin around all the parts."""
+def melt(parts, voxel, smooth, faces, push=None, pieces=1):
+    """One skin around all the parts. It must come out in as many pieces as it is meant to have."""
     ob = mesh_of(parts)
     bpy.context.view_layer.objects.active = ob; ob.select_set(True)
     m = ob.modifiers.new('r', 'REMESH'); m.mode = 'VOXEL'; m.voxel_size = voxel
@@ -56,6 +56,17 @@ def melt(parts, voxel, smooth, faces, push=None):
     n = sum(len(p.vertices) - 2 for p in ob.data.polygons)
     m = ob.modifiers.new('d', 'DECIMATE'); m.ratio = min(1, faces / n); bpy.ops.object.modifier_apply(modifier='d')
     ob.select_set(False)
+    # Nothing may float loose.
+    bm = bmesh.new(); bm.from_mesh(ob.data); left = set(bm.verts); apart = []
+    while left:
+        todo = [left.pop()]; apart.append([])
+        while todo:
+            apart[-1].append(todo.pop())
+            for e in apart[-1][-1].link_edges:
+                for v in e.verts:
+                    if v in left: left.remove(v); todo.append(v)
+    found = [(len(q), [round(sum(v.co[k] for v in q) / len(q), 2) for k in range(3)]) for q in apart]; bm.free()
+    if len(found) != pieces: raise SystemExit(f'A model came out in {len(found)} pieces: {found}')
     return ob
 
 def add(name, layers, reach=.5, dark=.75):
@@ -103,7 +114,7 @@ def both(points): return [[(x, y * s, z, r) for x, y, z, r in points] for s in (
 def deer(name, neck, head, antlers, fawn=1.):
     nx, nz = head[0][0], head[0][2]
     P = [ball((-.42, 0, .99), (.25, .165, .21)), ball((-.06, 0, .955), (.42, .165, .195)), ball((.27, 0, .95), (.22, .16, .235)), ball((.20, 0, 1.10), (.20, .075, .10)), ball((-.10, 0, .86), (.30, .14, .16))]
-    P += limb(neck) + limb(head)
+    P += limb(neck + head[:1]) + limb(head)  # The neck runs into the head, so that they melt into one.
     for s in (-1, 1):
         P += limb([(.27, .085 * s, .95, .125), (.22, .10 * s, .72, .072), (.275, .098 * s, .45, .040), (.265, .092 * s, .40, .034), (.262, .09 * s, .15, .025), (.275, .09 * s, .10, .031), (.30, .09 * s, .035, .030)], 12)
         P += limb([(-.44, .075 * s, .97, .165), (-.33, .105 * s, .74, .115), (-.50, .10 * s, .52, .052), (-.545, .098 * s, .47, .044), (-.515, .092 * s, .16, .028), (-.505, .09 * s, .10, .033), (-.475, .09 * s, .035, .031)], 12)
@@ -133,7 +144,9 @@ def deer(name, neck, head, antlers, fawn=1.):
         c = mix(c, sock, step(.50, .20, p.z) * .7) if p.z < .5 and (p - h0).length > .4 else c
         if p.z < .052 and (p - h0).length > .4: c = nose
         return c * (.88 + .24 * (.5 + .5 * fuzz(p, 14)))
-    layers = [(body, 0, paint, None, False), (ear, 0, lambda p, n: mix(back, pale, step(-.1, .5, n.dot(d))), None, False), (eyes, 1, lambda p, n: rgb(0x120c10), None, False)]
+    # The head moves, and the neck bends with it.
+    nod = (lambda p, n: step(1.08, 1.45, p.z)) if h0.z > 1 else (lambda p, n: step(.40, .74, p.x))
+    layers = [(body, 0, paint, nod, False), (ear, 0, lambda p, n: mix(back, pale, step(-.1, .5, n.dot(d))), nod, False), (eyes, 1, lambda p, n: rgb(0x120c10), nod, False)]
     if antlers:
         T = []
         for s in (-1, 1):
@@ -142,7 +155,7 @@ def deer(name, neck, head, antlers, fawn=1.):
             T.append(tube(beam, 6))
             for a, b in ((1, ((.10, .11, .24), (.19, .12, .34))), (2, ((.02, .24, .44), (.07, .25, .55))), (3, ((-.20, .33, .56), (-.24, .35, .67))), (4, ((-.08, .40, .68), (-.10, .43, .76)))):
                 T.append(tube([beam[a], f(*b[0], .012), f(*b[1], .003)], 5))
-        layers.append((mesh_of(T), 1, lambda p, n: mix(rgb(0x6b4e3c), rgb(0xe8d8bc), step(.12, .62, (p - h0).dot(up))), None, False))
+        layers.append((mesh_of(T), 1, lambda p, n: mix(rgb(0x6b4e3c), rgb(0xe8d8bc), step(.12, .62, (p - h0).dot(up))), nod, False))
     add(name, layers, .45)
 deer('Stag', [(.30, 0, 1.07, .155), (.44, 0, 1.24, .115), (.55, 0, 1.44, .088)], [(.58, 0, 1.55, .083), (.68, 0, 1.545, .066), (.79, 0, 1.505, .047), (.86, 0, 1.48, .040)], True)
 deer('Doe', [(.30, 0, 1.04, .135), (.46, 0, 1.18, .092), (.60, .04, 1.32, .070)], [(.64, .05, 1.41, .076), (.74, .06, 1.40, .060), (.84, .07, 1.365, .043), (.90, .075, 1.345, .036)], False)
@@ -228,11 +241,11 @@ def turtle():
     head = melt(limb([(.50, 0, .01, .10), (.66, 0, .04, .088), (.78, 0, .055, .098), (.86, 0, .035, .070), (.90, 0, .02, .045)]), .016, 3, 200)
     F = []
     for s in (-1, 1):
-        for i in range(12):
-            t = i / 11; F.append(ball((.40 - .06 * t - .52 * t ** 2.2, s * (.34 + .78 * t), .0 - .03 * t), (.115 * (1 - t) ** .6 + .035, .075, .030 * (1 - .6 * t)), Matrix.Rotation(-s * (.2 + 1.0 * t), 3, 'Z'), 10))
+        for i in range(18):
+            t = i / 17; F.append(ball((.40 - .06 * t - .52 * t ** 2.2, s * (.34 + .78 * t), .0 - .03 * t), (.110 * (1 - t) ** .6 + .045, .075, .032 * (1 - .3 * t)), Matrix.Rotation(-s * (.2 + 1.0 * t), 3, 'Z'), 10))
         for i in range(6):
             t = i / 5; F.append(ball((-.44 - .20 * t, s * (.24 + .20 * t), -.01), (.10 * (1 - t) + .04, .06, .024), Matrix.Rotation(s * .8, 3, 'Z'), 10))
-    fins = melt(F, .013, 2, 460)
+    fins = melt(F, .013, 2, 460, pieces=4)
     beat = lambda p, n: min(1, max(0, (abs(p.y) - .30) / .85) ** 1.5) if p.x > -.42 else .12 * max(0, abs(p.y) - .2)
     add('Turtle', [(shell, 0, plates, None, False), (head, 0, skin, None, False), (fins, 0, skin, beat, False), (mesh_of([ball((.80, .083 * s, .075), .018, seg=8) for s in (-1, 1)]), 1, lambda p, n: rgb(0x101010), None, False)], .4, .6)
 turtle()

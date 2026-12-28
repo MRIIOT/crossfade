@@ -224,6 +224,8 @@ col *= .45 + .55 * smoothstep(-2., 3., z);''')
 # The mountains and structures have their light painted on. Lamps breathe with the beat.
 SCENE = HEAD + '''
 int stuff = (int)round(Lamp * 20.);
+// What floats looks like what stands. Only MOVE0 tells them apart.
+stuff = stuff == 12 ? 10 : stuff == 14 ? 6 : stuff;
 float3 c = Color;
 float z = A.x * .01;
 float lamp = step((float)stuff, .5);
@@ -270,6 +272,7 @@ float edge = pow(1. - saturate(abs(dot(wn, view))), 3.);
   float inner = t.clouds(Noise, NoiseSampler, uv * 9. - view.xy * 1.6);
   float facet = min(frac(UV.x), 1. - frac(UV.x));
   float3 gem = lerp(Color, Color.gbr, .45 * Blaze * (.5 + .5 * sin(z * .3 + Clock)));
+  gem *= .72 + .56 * skin.g;
   solid = gem * (.16 + .55 * inner + .62 * exp(-UV.y * 2.2) * (.8 + .5 * glow)) + gem * gem * .35 * glow;
   solid += (gem + .25) * exp(-facet * 26.) * .42 + float3(.95, .55, .70) * edge * .40;
   solid += float3(1., .85, .90) * pow(saturate(dot(bounce, normalize(float3(.8, 0., .45)))), 14.) * .8;
@@ -293,7 +296,9 @@ return o;
 
 MOVE0 = '''
 int stuff = (int)round(Lamp * 20.);
-float3 o = 0.;''' + drift('1.', '26.')
+float3 o = 0.;
+// Islands rise and sink. The wave runs smoothly along the way, so no island comes apart.
+if (stuff == 12 || stuff == 14) o = float3(0., 6. * sin(Clock * .31 + P.x * .003), 20. * sin(Clock * .47 + P.x * .004 + step(0., P.y) * 2.));''' + drift('1.', '26.')
 
 
 # The other worlds. Each is lit and moves in the same ways, in colors of its own.
@@ -454,7 +459,22 @@ float3 col;
   float3 r = reflect(-view, n);
   float window = smoothstep(.10, .20, n.z) * smoothstep(.80, .62, n.z);
   float3 sky = lerp(float3(.85, .30, .62), float3(.12, .12, .36), smoothstep(-.5, .3, r.z));
+  c *= .74 + .52 * Texture2DSampleGrad(Surface, SurfaceSampler, flat_ * .8, fx * .8, fy * .8).r;
   col = lerp(c * (.40 + .35 * saturate(n.z)) + sky * .28, float3(.03, .03, .08) + sky * .5, window) + float3(.7, .8, 1.) * pow(saturate(1. - abs(r.z - .3) * 3.), 3.) * .25;
+} else if (stuff == 16) {
+  // Glossy paint, with wear, flakes of metal in it, and the lights of the street on it.
+  float3 skin = Texture2DSampleGrad(Surface, SurfaceSampler, flat_ * 1.1, fx * 1.1, fy * 1.1).rgb;
+  float flake = t.noise(Noise, NoiseSampler, flat_ * 260.);
+  float3 r = reflect(-view, n);
+  float gloss = pow(1. - saturate(dot(n, view)), 3.);
+  col = c * (.34 + .30 * saturate(n.z + .3)) * (.66 + .50 * skin.r + .22 * flake) * (.70 + .30 * smoothstep(.15, .7, high));
+  col += (spill * 1.4 + float3(.30, .14, .34)) * (.16 + .84 * gloss) + float3(1., .85, .95) * pow(saturate(1. - abs(r.z - .55) * 3.2), 4.) * .38;
+} else if (stuff == 18) {
+  // Cloth: threads close by, and soft folds.
+  float close = saturate(1.4 - length(max(fx, fy)) * 260.);
+  float thread = .5 + .25 * sin(flat_.x * 700.) + .25 * sin(flat_.y * 700.);
+  float fold = t.noise(Noise, NoiseSampler, flat_ * float2(7., 3.)) * .6 + t.noise(Noise, NoiseSampler, flat_ * 19.) * .4;
+  col = c * (.42 + .50 * fold) * lerp(1., .72 + .56 * thread, close) * (.80 + .20 * n.z) + spill * c * 1.8;
 } else if (stuff == 14) {
   col = c * (1.1 + .3 * Pulse);
 } else if (stuff == 19) {
@@ -468,7 +488,7 @@ float3 col;
   float metal = step(15., (float)stuff);
   float3 skin = Texture2DSampleGrad(Surface, SurfaceSampler, flat_ * .55, fx * .55, fy * .55).rgb;
   // Stone is dark with soot, and lit by the street below it.
-  float grime = lerp(.50 + .22 * skin.g + .16 * t.noise(Noise, NoiseSampler, flat_ * 6.), .35 + .85 * skin.r, metal);
+  float grime = lerp(.22 + .62 * skin.g + .16 * t.noise(Noise, NoiseSampler, flat_ * 6.) + .14 * t.noise(Noise, NoiseSampler, flat_ * 70.), .35 + .85 * skin.r, metal);
   col = c * grime * (.55 + .30 * smoothstep(-.6, .8, n.z)) + spill * c * lerp(1.5, 2.2, metal) * (1. - .35 * n.z);
   float3 r = reflect(-view, n);
   col += metal * float3(.45, .30, .60) * pow(saturate(1. - abs(r.z - .15)), 6.) * .30;
@@ -483,7 +503,9 @@ MOVE1 = '''
 int stuff = (int)round(Lamp * 20.);
 float3 o = 0.;
 // A car crosses one stretch and starts again, just as its double in the next stretch arrives.
-if (stuff == 13 || stuff == 14) o = float3(sign(UV.x) * frac(Clock * abs(UV.x) + UV.y) * 3000., 0., 9. * sin(Clock * 1.1 + UV.y * 30.));''' + drift('-1.', '0.')
+if (stuff == 13 || stuff == 14) o = float3(sign(UV.x) * frac(Clock * abs(UV.x) + UV.y) * 3000., 0., 9. * sin(Clock * 1.1 + UV.y * 30.));
+// The little trees stir.
+else if (stuff == 12) o = float3(sin(Clock * .9 + P.x * .008), sin(Clock * 1.2 + P.x * .011), .5 * sin(Clock * 1.6 + P.y * .03)) * UV.x * 4.;''' + drift('-1.', '0.')
 
 # Aurora: a valley of ice under curtains of green and violet light.
 SKY2 = HEAD + '''
@@ -638,7 +660,16 @@ return t.finish(col);
 
 MOVE2 = '''
 int stuff = (int)round(Lamp * 20.);
-float3 o = 0.;''' + drift('-1.', '30.')
+float3 o = 0.;
+// Pines lean a little in the wind and their boughs lift. Deer move their heads now and then.
+if (stuff == 4) {
+  float high = saturate(P.z * .0022 + .2);
+  o = float3(sin(Clock * .7 + P.x * .004), sin(Clock * .85 + P.x * .005 + P.y * .003), 0.) * high * high * 5. + float3(0., 0., 3. * UV.x * sin(Clock * 1.5 + P.x * .02 + P.y * .017));
+}
+else if (stuff == 8) {
+  float turn = sin(Clock * .53 + UV.y) * sin(Clock * .21 + UV.y * 2.);
+  o = float3(4. * sin(Clock * .37 + UV.y * 3.), 6. * turn, 3. * sin(Clock * .8 + UV.y) + 1.) * UV.x;
+}''' + drift('-1.', '30.')
 
 # Deep Reef: the bottom of a warm sea, with the sun high above the waves.
 SKY3 = HEAD + '''
@@ -730,7 +761,7 @@ float3 col;
   col = c * float3(.42, .72, .74) * (.20 + 1.05 * sand) + float3(.50, .95, .85) * net * (.80 + .3 * Pulse);
 } else if (stuff == 4) {
   // Leaves let the light through.
-  float vein = t.noise(Noise, NoiseSampler, float2(m.z * 60., UV.y * 40.));
+  float vein = .35 * t.noise(Noise, NoiseSampler, float2(m.z * 60., UV.y * 40.)) + .75 * Texture2DSampleGrad(Reef, ReefSampler, flat_ * float2(1.9, .7), fx * 1.9, fy * 1.9).b;
   col = c * (.40 + .35 * vein + .55 * saturate(-dot(n, view) * n.z + .3)) + c * float3(.8, 1.2, .5) * smoothstep(1., 9., UV.x) * .5;
   col += float3(.35, .80, .45) * net * .35 + float3(.1, .9, .6) * rim * beat * .25;
 } else if (stuff == 5) {
@@ -757,14 +788,16 @@ float3 col;
   float skin = Texture2DSampleGrad(Reef, ReefSampler, flat_ * .8, fx * .8, fy * .8).b;
   col = c * (.62 + .55 * skin) + float3(.5, .95, .85) * net * .5 + c * rim * .5;
 } else if (stuff == 14) {
-  float scale = t.noise(Noise, NoiseSampler, flat_ * 90.);
-  col = c * (.55 + .35 * scale) + float3(.8, 1., .9) * pow(saturate(1. - abs(dot(reflect(-view, n), float3(.5, 0., .86)) - .8) * 4.), 2.) * .5 + c * beat * .35;
+  // Scales, a dark back and a pale belly.
+  float scale = Texture2DSampleGrad(Reef, ReefSampler, flat_ * 4.5, fx * 4.5, fy * 4.5).r;
+  c = lerp(c, lerp(c * .45, saturate(c * 1.1 + .25), smoothstep(.6, -.7, n.z)), .7);
+  col = c * (.42 + .75 * scale) + float3(.8, 1., .9) * pow(saturate(1. - abs(dot(reflect(-view, n), float3(.5, 0., .86)) - .8) * 4.), 2.) * .5 + c * beat * .35;
 } else if (stuff == 16) {
   col = lerp(water * 1.3, float3(.70, 1., 1.), saturate(rim * 1.1 + pow(saturate(dot(n, normalize(float3(-.5, .3, .8)))), 24.)));
 } else if (stuff == 18) {
   float belly = smoothstep(.10, -.45, UV.y);
   float groove = .75 + .25 * step(.35, frac(UV.y * 9.));
-  col = lerp(c * (.55 + .30 * t.clouds(Noise, NoiseSampler, m.xy * 3.)), float3(.42, .62, .70) * groove, belly * .75) + float3(.3, .8, .8) * (net * .45 + rim * beat * .2);
+  col = lerp(c * (.35 + .30 * t.clouds(Noise, NoiseSampler, m.xy * 3.) + .45 * Texture2DSampleGrad(Reef, ReefSampler, flat_ * .35, fx * .35, fy * .35).b), float3(.42, .62, .70) * groove, belly * .75) + float3(.3, .8, .8) * (net * .45 + rim * beat * .2);
 } else col = c * (1. + .3 * beat);
 col *= stuff == 0 ? 1. + .8 * Lift : 1. - .35 * Charge + .5 * Drop + Lift;
 // Water swallows red first, and then the rest.
@@ -903,10 +936,12 @@ float3 col;
   col = lerp(c * light * (.12 + 1.15 * relief), gilt, leaf * .50) + lerp(float3(1., .60, .20), float3(.95, .35, .65), .6 * Blaze * (.5 + .5 * sin(z * .3 + Clock))) * leaf * beat * .55;
 } else if (stuff == 10) {
   // Gold mirrors the sky, the horizon and the clouds below it.
-  float band = t.noise(Noise, NoiseSampler, flat_ * 5.) * .10;
+  // Beaten by hand, and darker where it is worn.
+  float beaten = Texture2DSampleGrad(Temple, TempleSampler, flat_ * .9, fx * .9, fy * .9).b;
+  float band = t.noise(Noise, NoiseSampler, flat_ * 5.) * .10 + (beaten - .5) * .42;
   float3 sky = lerp(float3(.58, .30, .14), float3(1., .70, .34), smoothstep(-.45, .15, r.z + band));
   sky = lerp(sky, float3(.62, .50, .46), smoothstep(.25, .95, r.z + band));
-  col = c * sky * 1.25 + float3(1., .88, .60) * pow(saturate(dot(r, sun)), 26.) * 1.1 + float3(1., .65, .25) * (rim * .35 + beat * .22);
+  col = c * sky * (.72 + .95 * beaten) + float3(1., .88, .60) * pow(saturate(dot(r, sun)), 26.) * 1.1 + float3(1., .65, .25) * (rim * .35 + beat * .22);
 } else if (stuff == 4) {
   float blade = t.noise(Noise, NoiseSampler, m.xy * 46.) * .6 + t.noise(Noise, NoiseSampler, m.xy * 13.) * .4;
   col = c * light * (.35 + .95 * blade);
@@ -923,10 +958,27 @@ float3 col;
   float streak = t.noise(Noise, NoiseSampler, float2(UV.x * 22., UV.y * 7. - Clock * 5.)) * .6 + t.noise(Noise, NoiseSampler, float2(UV.x * 47., UV.y * 15. - Clock * 9.)) * .4;
   col = lerp(float3(.40, .56, .74), float3(1., .95, .90), smoothstep(.30, .72, streak + .25 * UV.y)) * .92 + float3(.3, .7, 1.) * beat * .20;
 } else if (stuff == 16) {
+  // Close by, two layers of leaves or petals. Far away, only their speckle.
+  float shape = 0., each = 0.;
+  for (int i = 0; i < 2; i++)
+  {
+    float2 q = flat_ * (i ? 17. : 23.) + i * 5.3;
+    q += (t.noise(Noise, NoiseSampler, flat_ * 9. + i * 7.) - .5) * 1.6;
+    float h = frac(sin(dot(floor(q), float2(12.99, 78.23))) * 43758.5);
+    float2 leaf = frac(q) - .5 - .28 * (float2(h, frac(h * 17.3)) - .5);
+    float s1, c1;
+    sincos(h * 6.28, s1, c1);
+    leaf = float2(leaf.x * c1 - leaf.y * s1, leaf.x * s1 + leaf.y * c1);
+    float on = smoothstep(.46, .22, length(leaf * float2(1.9, .95))) * (.55 + .45 * smoothstep(0., .06, abs(leaf.x)));
+    each = lerp(each, h, step(shape, on));
+    shape = max(shape, on);
+  }
   float tuft = t.noise(Noise, NoiseSampler, flat_ * 34.) * .55 + t.noise(Noise, NoiseSampler, flat_ * 12.) * .45;
+  tuft = lerp(tuft, .10 + .85 * shape * (.40 + .70 * each), smoothstep(13., 5., length(A.xy) * .01));
   col = c * light * (.42 + .95 * tuft) + c * rim * .30 + c * smoothstep(.62, .85, tuft) * (.25 + .6 * beat);
 } else if (stuff == 13) {
-  col = c * light * (.72 + .30 * saturate(n.z + .5)) + float3(1., .7, .5) * rim * .3;
+  float barb = t.noise(Noise, NoiseSampler, float2(flat_.x * 24., flat_.y * 120.));
+  col = c * light * (.62 + .30 * saturate(n.z + .5) + .22 * barb) + float3(1., .7, .5) * rim * .3;
 } else if (stuff == 19) {
   col = c * (.85 + .3 * beat);
 } else if (stuff == 18) {
@@ -981,23 +1033,21 @@ float2 uv = n.z > .85 ? p.xy : (abs(n.x) > abs(n.y) ? p.zy : p.xz);
 float d = t.box(uv, float2(.425, .425), .13);
 float aa = min(.024, max(.001, fwidth(d)));
 if (n.z > .85) {
-  // A frame of light around a sunken panel.
+  // A frame of light around a panel of one even colour, so that nothing competes with the arrow.
   float inner = d + .082;
   float3 frame = lerp(rich, tint, .55 + .45 * up) + .22 * up;
   frame += (hot - frame) * exp(-abs(d + .040) * 85.);
-  float3 panel = lerp(deep, rich, .16 + .34 * up);
-  panel += tint * (.46 * exp(inner * 19.) + .14 * exp(-dot(uv, uv) * 11.));
-  panel *= 1. - .45 * exp(inner * 75.) * smoothstep(-.1, .3, uv.y);
-  panel *= .74 + .52 * skin.r;
-  panel += tint * skin.b * (.30 + .45 * Pulse) * smoothstep(-.02, -.10, inner);
-  panel += float3(.13, .14, .16) * smoothstep(.0, .012, uv.y + uv.x * .4 - .17) * (.35 + .65 * up);
+  float3 panel = lerp(deep, rich, .62 + .10 * up);
+  panel += tint * .30 * exp(inner * 15.);
+  panel *= .90 + .20 * skin.r;
+  panel += tint * skin.b * (.12 + .30 * Pulse) * smoothstep(-.02, -.10, inner);
   float3 front = lerp(panel, frame, smoothstep(-aa, aa, inner));
   col = lerp(col, front, 1. - smoothstep(-aa, aa, d));
   col += hot * .55 * exp(-abs(d) * 80.);
 } else if (abs(n.x) > .96 || abs(n.y) > .96) {
   float front = .5 - p.z;
-  col = lerp(col, deep, .35 * smoothstep(-.05, -.16, d));
-  col *= .70 + .60 * skin.r;
+  col = lerp(col, deep, .12 * smoothstep(-.05, -.16, d));
+  col *= .84 + .32 * skin.r;
   col += tint * skin.b * (.28 + .4 * Pulse) * smoothstep(-.04, -.10, d);
   col += tint * .85 * exp(-abs(d + .03) * 60.);
   col += tint * .30 * exp(-front * 5.);

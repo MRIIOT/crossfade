@@ -10,9 +10,9 @@ namespace
 	enum EStuff : uint8 { Light = 0, Sign = 1, Shop = 2, Paving = 3, Offices = 4, Homes = 5, Concrete = 6, Workshops = 7, Plain = 10, Metal = 20,
 		Snow = 3, Needles = 4, Rock = 5, Wood = 6, Ice = 10,
 		// Nightfall
-		Glyphs = 4, Crystal = 6,
+		Glyphs = 4, Crystal = 6, FloatingRock = 12, FloatingCrystal = 14,
 		// Neon City: leaves, and cars with their lamps, which fly by.
-		Hedge = 12, Car = 13, Beacon = 14,
+		Hedge = 12, Car = 13, Beacon = 14, Paint = 16, Fabric = 18,
 		// In every world, specks that fall or rise: how fast in the first texture coordinate, and from where in the second.
 		Drift = 19,
 		// Aurora: the coat of a deer.
@@ -649,8 +649,8 @@ FJiggaMesh FJiggaMesh::Street()
 				const double P = FMath::Lerp(C0, C1, J / 6.), Q = FMath::Lerp(C0, C1, (J + 1) / 6.);
 				const FLinearColor Stripe = J % 2 ? Hex(0xc8c0d0) : Hex(Cloth[Which % 4]);
 				if (Which % 3 == 0) continue;
-				B.Panel(ToWorld(S * (Front - .62), Top - .30, P), ToWorld(S * (Front - .62), Top - .30, Q), ToWorld(S * Front, Top, Q), ToWorld(S * Front, Top, P), ToWorld(S * Front, 0, P), Stripe, Plain);
-				B.Panel(ToWorld(S * (Front - .62), Top - .42, P), ToWorld(S * (Front - .62), Top - .42, Q), ToWorld(S * (Front - .62), Top - .30, Q), ToWorld(S * (Front - .62), Top - .30, P), ToWorld(S * Front, 0, P), Stripe * .8f, Plain);
+				B.Panel(ToWorld(S * (Front - .62), Top - .30, P), ToWorld(S * (Front - .62), Top - .30, Q), ToWorld(S * Front, Top, Q), ToWorld(S * Front, Top, P), ToWorld(S * Front, 0, P), Stripe, Fabric);
+				B.Panel(ToWorld(S * (Front - .62), Top - .42, P), ToWorld(S * (Front - .62), Top - .42, Q), ToWorld(S * (Front - .62), Top - .30, Q), ToWorld(S * (Front - .62), Top - .30, P), ToWorld(S * Front, 0, P), Stripe * .8f, Fabric);
 			}
 			Pave(Front - .10, Front + .05, Ground, Over, Z0 - .10, Z0 + .10, Dark * 1.3f, Plain);
 		}
@@ -761,7 +761,7 @@ FJiggaMesh FJiggaMesh::Street()
 				B.Lamp(At - Half, At - Up, At + Half, At + Up, 0xffd890);
 			}
 			// Scooters lean by the kerb.
-			if (I % 2 == Way) B.Model(TEXT("Scooter"), ToWorld(S * 3.2, Base, Z - .95), FVector(I < 2 ? .9 : -.85, S * .45, 0), .92, Hex(I < 2 ? (Way ? 0x40c8b8 : 0xe8506a) : (Way ? 0xf0b848 : 0x6a8cf0)), { Plain, Metal, Light });
+			if (I % 2 == Way) B.Model(TEXT("Scooter"), ToWorld(S * 3.2, Base, Z - .95), FVector(I < 2 ? .9 : -.85, S * .45, 0), .92, Hex(I < 2 ? (Way ? 0x40c8b8 : 0xe8506a) : (Way ? 0xf0b848 : 0x6a8cf0)), { Paint, Metal, Light });
 			if (I % 2 != Way)
 			{
 				// A small table under a parasol, with two stools.
@@ -773,15 +773,15 @@ FJiggaMesh FJiggaMesh::Street()
 					auto Edge = [&](int32 E, double R, double Y) { const double A = UE_DOUBLE_TWO_PI * E / 10; return ToWorld(Ux + FMath::Cos(A) * R, Base + Y, V + FMath::Sin(A) * R); };
 					const FVector Peak = ToWorld(Ux, Base + 2.08, V), Low = ToWorld(Ux, Base + 1, V);
 					const FLinearColor Stripe = J % 2 ? Hex(0xe8dce0) : Hex(I < 2 ? 0xe0486a : 0x38a0c8);
-					B.Face(Edge(J, .62, 1.76), Edge(J + 1, .62, 1.76), Peak, Low, Stripe, Plain);
-					B.Panel(Edge(J, .62, 1.66), Edge(J + 1, .62, 1.66), Edge(J + 1, .62, 1.76), Edge(J, .62, 1.76), Low, Stripe * .85f, Plain);
+					B.Face(Edge(J, .62, 1.76), Edge(J + 1, .62, 1.76), Peak, Low, Stripe, Fabric);
+					B.Panel(Edge(J, .62, 1.66), Edge(J + 1, .62, 1.66), Edge(J + 1, .62, 1.76), Edge(J, .62, 1.76), Low, Stripe * .85f, Fabric);
 				}
 				for (const double Q : { -.48, .48 }) { B.Rod(ToWorld(Ux, Base, V + Q), ToWorld(Ux, Base + .42, V + Q), .03, .03, 4, Dark, Metal); B.Turned(ToWorld(Ux, Base + .42, V + Q), { { .15, 0 }, { .15, .05 }, { 0, .06 } }, 8, Hex(0xb8485a), Plain); }
 			}
 			if (I % 2 == Way)
 			{
 				const double V = Z - 1.6, X0 = FMath::Min(S * 3.82, S * 4.18), X1 = FMath::Max(S * 3.82, S * 4.18);
-				B.Box(X0, X1, Base, Base + 1.75, V - .42, V + .42, Hex(I % 4 < 2 ? 0x4a86e0 : 0xd8506e), Plain);
+				B.Box(X0, X1, Base, Base + 1.75, V - .42, V + .42, Hex(I % 4 < 2 ? 0x4a86e0 : 0xd8506e), Paint);
 				const double Fx = S * 3.81;
 				B.Lamp(ToWorld(Fx, Base + .75, V - .34), ToWorld(Fx, Base + .75, V + .20), ToWorld(Fx, Base + 1.62, V + .20), ToWorld(Fx, Base + 1.62, V - .34), 0xbfe4ff);
 				for (int32 J = 0; J < 3; J++) for (int32 K = 0; K < 5; K++) B.Lamp(ToWorld(Fx - S * .005, Base + .80 + .27 * J, V - .30 + .10 * K), ToWorld(Fx - S * .005, Base + .80 + .27 * J, V - .24 + .10 * K), ToWorld(Fx - S * .005, Base + .97 + .27 * J, V - .24 + .10 * K), ToWorld(Fx - S * .005, Base + .97 + .27 * J, V - .30 + .10 * K), Tubes[(J * 2 + K) % 5]);
@@ -1020,7 +1020,7 @@ FJiggaMesh FJiggaMesh::Valley()
 		struct { const TCHAR* Name; double S, X, Z, Turn, Size; } Herd[] = {
 			{ TEXT("Stag"), 1, 4.15, -3.65, 3.75, 1.1 }, { TEXT("Doe"), 1, 5.9, -5.0, 3.3, 1 }, { TEXT("Graze"), 1, 4.0, -7.4, 4.3, .96 },
 			{ TEXT("Graze"), -1, 4.0, -11.1, 1.2, 1 }, { TEXT("Doe"), -1, 4.2, -14.9, 2.4, .97 } };
-		for (const auto& Each : Herd) B.Model(Each.Name, ToWorld(Each.S * Each.X, Bank(Each.S, Each.X, Each.Z) - .02, Each.Z), B.Heading(Each.Turn), Each.Size, FLinearColor::White, { Fur });
+		for (const auto& Each : Herd) B.Model(Each.Name, ToWorld(Each.S * Each.X, Bank(Each.S, Each.X, Each.Z) - .02, Each.Z), B.Heading(Each.Turn), Each.Size, FLinearColor::White, { Fur }, FVector2D(1, Each.X * 7 + Each.Z));
 	}
 	B.Specks(320, .032, .032, .05, .11, 0xe8f8ff, 0xbfe4f4);
 	return Mesh;
@@ -1408,7 +1408,7 @@ FJiggaMesh FJiggaMesh::Relics()
 	const FLinearColor Glass = Hex(0x2b1b5c), Iron = Hex(0x3a2870), Stone = Hex(0x44286a);
 	const uint32 Gems[] = { 0x36c8f0, 0xc84ae0, 0x7a4cf0, 0xff5a9a };
 	auto Boulder = [&](const FVector& At, const FVector& Radii) { B.Boulder(At - FVector(0, 0, Radii.Z * 30), Radii.X * 1.2, Stone * B.Rand(.8, 1.2), Plain); };
-	auto Cluster = [&](const FVector& Foot, double S, int32 Count, double Tall, uint32 Color)
+	auto Cluster = [&](const FVector& Foot, double S, int32 Count, double Tall, uint32 Color, uint8 Kind = Crystal)
 	{
 		for (int32 J = 0; J < Count; J++)
 		{
@@ -1416,7 +1416,7 @@ FJiggaMesh FJiggaMesh::Relics()
 			const FVector From = Foot + FVector(FMath::Cos(A) * Out, FMath::Sin(A) * Out, -10);
 			// Lean outward only, so that nothing hangs over the way.
 			const FVector Lean(FMath::Cos(A) * High * 26, S * (.2 + FMath::Abs(FMath::Sin(A))) * High * 26, High * 100);
-			B.Shard(From, From + Lean, .07 + .075 * High, Hex(Color) * B.Rand(.85, 1.15), Crystal);
+			B.Shard(From, From + Lean, .07 + .075 * High, Hex(Color) * B.Rand(.85, 1.15), Kind);
 		}
 	};
 
@@ -1447,19 +1447,19 @@ FJiggaMesh FJiggaMesh::Relics()
 	}
 	B.Far = 0;
 
-	// Islands of rock hang in the air, with crystals above and below. Their second texture coordinate keeps them still.
+	// Islands of rock hang in the air, with crystals above and below. MOVE0 in make_content.py lets them rise and sink.
 	for (int32 I = 0; I < 6; I++)
 	{
 		const double S = I % 2 ? 1 : -1, Size = B.Rand(.7, 1.5);
 		const FVector At = ToWorld(S * B.Rand(8.5, 17), B.Rand(3, 8.5), -5. * I - 2);
 		B.Far = .10f;
-		B.Skin(5, 10, true, false, Stone * 1.2f, Plain, [&](int32 J, int32 K)
+		B.Skin(5, 10, true, false, Stone * 1.2f, FloatingRock, [&](int32 J, int32 K)
 		{
 			const double A = UE_DOUBLE_TWO_PI * K / 10, U = J / 5., Rough = 1 + .6 * FMath::PerlinNoise3D(FVector(FMath::Cos(A) * 2, FMath::Sin(A) * 2, U * 4 + I * 7.3));
 			const double R = J ? Size * FMath::Pow(1 - (J - 1) / 4., .8) * Rough : 0;
 			return At + FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, J ? -1.35 * Size * (J - 1) / 4. * Rough : .16 * Size) * 100;
 		}, [](int32, int32) { return None; });
-		Cluster(At + FVector(0, 0, 14), S, 4, 1.1 * Size, Gems[I % 4]);
+		Cluster(At + FVector(0, 0, 14), S, 4, 1.1 * Size, Gems[I % 4], FloatingCrystal);
 		B.Far = 0;
 	}
 
