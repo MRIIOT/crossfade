@@ -5,6 +5,7 @@
 #include "Core/CrossfadeStage.h"
 #include "Async/Future.h"
 #include "GameFramework/GameModeBase.h"
+#include "GameFramework/GameUserSettings.h"
 #include "GameFramework/Pawn.h"
 #include "CrossfadeAudio.h"
 #include "CrossfadeWords.h"
@@ -26,6 +27,18 @@ struct FCrossfadeSong
 	FString Title, Artist, Genre;
 	int64 Added = 0;
 	bool bAsked = false; // Its genre has been looked up
+};
+
+/**
+ * The engine deletes the whole settings file at startup unless its own version number is in
+ * there. That file also holds the player's scores and choices, so never let it.
+ */
+UCLASS()
+class UCrossfadeSettings : public UGameUserSettings
+{
+	GENERATED_BODY()
+protected:
+	virtual bool IsVersionValid() override { return true; }
 };
 
 UCLASS()
