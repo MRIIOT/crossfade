@@ -524,6 +524,45 @@ void Elements()
 }
 
 // Taps put a wrong beat right, and leave a right one alone.
+// Talking or silence around a song is left out. The song itself never is, however it begins and ends.
+void FindingMusic()
+{
+	std::mt19937 Random(11);
+	std::uniform_real_distribution<double> Any(0, 1);
+	// Somebody talking: quiet bursts of hiss and hum with uneven gaps.
+	auto Talk = [&](std::vector<float>& Out, double Long)
+	{
+		const size_t End = Out.size() + size_t(Long * Rate);
+		while (Out.size() < End)
+		{
+			const double Pitch = 100 + 120 * Any(Random), Loud = 0.02 + 0.06 * Any(Random);
+			const size_t Sound = size_t((0.08 + 0.25 * Any(Random)) * Rate), Gap = size_t((0.02 + (Any(Random) < 0.2 ? 0.9 : 0.12) * Any(Random)) * Rate);
+			for (size_t I = 0; I < Sound; I++) Out.push_back(float(Loud * std::sin(3.14159 * I / Sound) * (std::sin(2 * 3.14159 * Pitch * I / Rate) + 0.15 * (Any(Random) - 0.5))));
+			Out.insert(Out.end(), Gap, 0.f);
+		}
+		Out.resize(End);
+	};
+	for (const Song& S : Invented)
+	{
+		const std::vector<float> Music = Render(S, 90);
+		const Extent Alone = FindMusic(AnalyzeTempo({ Music.data() }, Music.size(), Rate), 90);
+		Check(Alone.From == 0 && Alone.To == 90, std::string(S.Name) + " alone: leaves out some of the music");
+		// The last 20 seconds fade away, and the first 15 are quiet.
+		std::vector<float> Soft = Music;
+		for (size_t I = 0; I < Soft.size(); I++) { const double T = double(I) / Rate; Soft[I] *= float(T < 15 ? 0.3 : T > 70 ? std::max(0.0, (92 - T) / 22) : 1); }
+		const Extent Gentle = FindMusic(AnalyzeTempo({ Soft.data() }, Soft.size(), Rate), 90);
+		Check(Gentle.From == 0 && Gentle.To > 84, std::string(S.Name) + ", quiet at first and fading away: music from " + std::to_string(Gentle.From) + " to " + std::to_string(Gentle.To));
+		std::vector<float> Film;
+		Talk(Film, 14);
+		Film.insert(Film.end(), Music.begin(), Music.end());
+		Talk(Film, 12);
+		Film.resize(Film.size() + size_t(10 * Rate));
+		const double Long = double(Film.size()) / Rate;
+		const Extent Found = FindMusic(AnalyzeTempo({ Film.data() }, Film.size(), Rate), Long);
+		Check(std::abs(Found.From - 14) < 2.5 && std::abs(Found.To - 104) < 4, std::string(S.Name) + " in a film: music from " + std::to_string(Found.From) + " to " + std::to_string(Found.To));
+	}
+}
+
 void Tapping()
 {
 	std::mt19937 Random(7);
@@ -628,6 +667,7 @@ void Test()
 {
 	TestSpectrum();
 	Words();
+	FindingMusic();
 	Tapping();
 	Doubles Preview{0, .6, 1.2, 1.6, 2, 2.4, 2.8};
 	Check(PreviewFrame({}, 0) == 0 && PreviewFrame(Preview, 3) == 0, "idle portrait");

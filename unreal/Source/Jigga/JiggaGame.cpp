@@ -545,7 +545,7 @@ FString AJiggaPawn::Waiting() const
 	}
 	// Otherwise the first few seconds are enough. The rest is decoded far faster than it plays.
 	const double Safe = Words ? Words->SafeTo() : double(Track->Ready) / Track->SampleRate;
-	return PracticeSpeed || Safe >= FMath::Min(Track->Duration - 0.1, Track->Duration * PracticeStart / 4 + 2.5) || (!Words && Track->bWhole) ? FString() : FString(TEXT("Decoding audio..."));
+	return PracticeSpeed || Safe >= FMath::Min(Track->Duration - 0.1, StartsAt() + 2.5) || (!Words && Track->bWhole) ? FString() : FString(TEXT("Decoding audio..."));
 }
 
 /** Let the player show the game where the beat is. */
@@ -678,12 +678,12 @@ void AJiggaPawn::Start()
 	}
 	RememberPlayed();
 	jigga::Options Options;
-	Options.Duration = Track->Duration;
+	Options.Duration = Track->Music.To;
 	Options.Beat = Track->Beat;
 	Options.Level = jigga::Difficulty(Level);
 	Options.Chosen = Mods();
 	Options.Slow = Slowness();
-	Options.StartAt = Track->Duration * Slowness() * PracticeStart / 4;
+	Options.StartAt = StartsAt() * Slowness();
 	if (Words) Options.Swears = Words->SwearTimes();
 	Options.Sabers = Setup == 2 ? 2 : 1;
 	Options.Solo = Setup == 0 ? jigga::Left : jigga::Right;
@@ -708,7 +708,7 @@ void AJiggaPawn::Start()
 	SavePrefs();
 	bCentered = false;
 	Mode = EMode::Playing;
-	Audio->Play(PracticeSpeed ? SlowTrack : Track, Options.StartAt);
+	Audio->Play(PracticeSpeed ? SlowTrack : Track, Options.StartAt, true);
 }
 
 void AJiggaPawn::Pause()
@@ -727,7 +727,7 @@ void AJiggaPawn::Resume()
 	Lost = 0;
 	Mode = EMode::Playing;
 	Audio->Cue(TEXT("Resume"), .5f);
-	Audio->Play(PracticeSpeed ? SlowTrack : Track, PausedAt);
+	Audio->Play(PracticeSpeed ? SlowTrack : Track, PausedAt, true);
 }
 
 void AJiggaPawn::Finish()
@@ -1518,7 +1518,7 @@ void AJiggaPawn::Burst(const jigga::Note& Note, double Angle)
 
 void AJiggaPawn::DrawHud(double Time)
 {
-	const FString Left = Clock(Current().Duration - FMath::Max(0.0, FMath::FloorToDouble(Time)));
+	const FString Left = Clock(Current().Music.To - FMath::Max(0.0, FMath::FloorToDouble(Time)));
 	FString Note = AreSabersTracked() ? Feedback : TEXT("Bring your controllers into view");
 	if (Game->Visible.size() && AreSabersTracked())
 	{
@@ -1739,7 +1739,7 @@ void AJiggaPawn::DrawPause()
 
 	// Keep the label and record still. The outer arc tracks the audible pause point.
 	Record(278, 338, 266, Selected, false, false);
-	const double Progress = FMath::Clamp(PausedAt / Current().Duration, 0., 1.);
+	const double From = Current().StartsAt(), Heard = FMath::Max(0., PausedAt - From), Whole = FMath::Max(1., Current().Music.To - From), Progress = FMath::Clamp(Heard / Whole, 0., 1.);
 	auto Point = [](double Fraction)
 	{
 		const double A = UE_TWO_PI * Fraction;
@@ -1759,7 +1759,7 @@ void AJiggaPawn::DrawPause()
 
 	for (int32 X : {474, 487}) C.Box(X, 210, 8, 25, Ice, 3);
 	C.Text(TEXT("PAUSED"), 510, 222, 28, Ice, 0, 0);
-	C.Text(Clock(PausedAt) + TEXT("  /  ") + Clock(Current().Duration), 1065, 222, 27, White, 300, 2);
+	C.Text(Clock(Heard) + TEXT("  /  ") + Clock(Whole), 1065, 222, 27, White, 300, 2);
 	C.Text(Track->Title.Len() > 40 ? Track->Title.Left(37) + TEXT("...") : Track->Title, 470, 278, 52, White, 630, 0);
 	C.Text(FString::Printf(TEXT("%s   /   %s   /   %d BPM"), Levels[Level],
 		Setup == 2 ? TEXT("Dual sabers") : Setup ? TEXT("Right hand") : TEXT("Left hand"),
@@ -1833,7 +1833,7 @@ void AJiggaPawn::DrawResults()
 	C.Marquee(Track->Title,445,247,46,White,690,0);
 	C.Text(FString::Printf(TEXT("%s   /   %s   /   %d BPM   /   %s"), Levels[Level],
 		Setup == 2 ? TEXT("Dual sabers") : Setup ? TEXT("Right hand") : TEXT("Left hand"),
-		int32(FMath::RoundToInt(Current().Beat.Bpm)), *Clock(Current().Duration)),445,290,24,Muted,695,0);
+		int32(FMath::RoundToInt(Current().Beat.Bpm)), *Clock(Current().Music.To - Current().StartsAt())),445,290,24,Muted,695,0);
 	C.Box(445,312,688,2,Violet);
 	const FString Values[] = { Grouped(Game->Score), FString::Printf(TEXT("%d%%"),Game->Accuracy()), FString::FromInt(Game->MaxCombo) };
 	const TCHAR* Labels[] = { TEXT("SCORE"), TEXT("ACCURACY"), TEXT("BEST COMBO") };

@@ -45,6 +45,12 @@ struct Tapped { enum EResult { Unclear, Same, Moved, Retimed } Result = Unclear;
 constexpr int TapsWanted = 16;
 Tapped TapBeats(const Tempo& Found, const std::vector<double>& Taps, double Duration);
 
+// Where the music begins and ends. Talking or silence around it, as in many videos, is left out.
+// Quiet introductions and endings that fade away are music. Without a clear answer it is the whole song.
+struct Extent { double From, To; };
+constexpr double LongestTalk = 60; // Never leave out more than this at either end
+Extent FindMusic(const Tempo& Found, double Duration);
+
 enum class Difficulty { Easy, Normal, Hard };
 enum Hand { Left = 0, Right = 1 };
 

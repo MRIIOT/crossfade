@@ -718,6 +718,39 @@ Tempo AnalyzeTempo(const std::vector<const float*>& Channels, size_t Count, doub
 	return Out;
 }
 
+Extent FindMusic(const Tempo& Found, double Duration)
+{
+	const Extent Whole{ 0, Duration };
+	const Doubles& Beats = Found.Beats;
+	const int Count = (int)Beats.size();
+	if (Found.Heard.Flux.empty() || Count < 64) return Whole;
+	// How suddenly it gets louder on each beat, or halfway to the next.
+	auto Near = [&](double Time)
+	{
+		double Most = 0;
+		for (long long I = Round(Time * SoundRate) - 6, Last = I + 12; I <= Last; I++) Most = std::max(Most, (double)At(Found.Heard.Flux, I));
+		return Most;
+	};
+	Doubles Hit(Count);
+	for (int I = 0; I < Count; I++) Hit[I] = std::max(Near(Beats[I]), I + 1 < Count ? Near((Beats[I] + Beats[I + 1]) / 2) : 0);
+	Doubles Sorted(Hit.begin() + Count / 4, Hit.end() - Count / 4);
+	std::nth_element(Sorted.begin(), Sorted.begin() + Sorted.size() / 2, Sorted.end());
+	const double Usual = Sorted[Sorted.size() / 2];
+	if (Usual <= 0) return Whole;
+	// Music keeps a pulse, so most of the beats around its first and last ones are heard. A word or a slammed door isn't enough.
+	auto Pulse = [&](int First, double Least) { int N = 0; for (int I = First; I < First + 8; I++) N += Hit[I] >= Least; return N >= 5; };
+	const double Soft = 0.10 * Usual, Firm = 0.15 * Usual;
+	int First = 0, Last = Count - 1;
+	while (First + 8 < Count && !(Hit[First] >= Soft && Pulse(First, Soft))) First++;
+	while (Last >= 8 && !(Hit[Last] >= Firm && Pulse(Last - 7, Firm))) Last--;
+	const double Beat = 60 / Found.Bpm;
+	Extent Out{ Beats[First] - 0.05, Beats[Last] + std::max(2 * Beat, 1.5) };
+	// Not worth a cut, or too much to be sure about.
+	if (Out.From < 4 || Out.From > LongestTalk) Out.From = 0;
+	if (Duration - Out.To < 4 || Duration - Out.To > LongestTalk) Out.To = Duration;
+	return Out.To - Out.From < 30 ? Whole : Out;
+}
+
 Tapped TapBeats(const Tempo& Found, const std::vector<double>& Taps, double Duration)
 {
 	Tapped Out;

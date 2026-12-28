@@ -19,6 +19,11 @@ struct FJiggaTrack
 	std::atomic<bool> bWhole{ false };
 	void SetWhole() { Ready = int64(Samples.size() / 2); bWhole = true; }
 	double Duration = 0;
+	/** Where the music begins and ends. A level leaves out any talking or silence around it. */
+	jigga::Extent Music{ 0, 0 };
+	/** Seconds heard before the music, while it fades in. */
+	static constexpr double FadeIn = 1.2;
+	double StartsAt() const { return FMath::Max(0., Music.From - FadeIn); }
 	jigga::Tempo Beat, Found; // The beat to use, and the one found without any taps
 	/** Correct the beat with taps, and remember them. No taps goes back to what was found. */
 	jigga::Tapped::EResult Tap(const std::vector<double>& Taps);
@@ -59,7 +64,7 @@ public:
 	float PreviewNod();
 	/** Go quiet at these times in the preview. Call every frame while one plays. */
 	void HushPreview(const std::vector<jigga::Span>& Times);
-	void Play(std::shared_ptr<FJiggaTrack> Track, double Position);
+	void Play(std::shared_ptr<FJiggaTrack> Track, double Position, bool bFades = false);
 	/** Save sound as a small file, or a WAV on a PC. Gives up if told to stop. */
 	static bool Save(const FString& Path, const std::vector<int16>& Stereo, const std::atomic<bool>& bStop);
 	void Stop();
@@ -100,6 +105,7 @@ private:
 	std::atomic<int64> SongOrigin{ 0 }; // Stream frame of song time zero
 	std::atomic<bool> bAnchored{ false };
 	double Resting = 0;
+	bool bFade = false;              // In at the start of the music, and out at its end
 	struct FVoice { const std::vector<int16>* Sound = nullptr; double At = 0; float Gain[2] = { 1, 1 }; float Pitch = 1; int64 Wait = 0; bool bTune = false; };
 	TMap<FString, TUniquePtr<std::vector<int16>>> Sounds;
 	FVoice Voices[32];

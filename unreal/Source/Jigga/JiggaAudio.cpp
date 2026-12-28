@@ -484,6 +484,13 @@ void UseTaps(FJiggaTrack& Track)
 	if (Taps.size()) Track.Beat = jigga::TapBeats(Track.Found, Taps, Track.Duration).Beat;
 }
 
+void FindMusic(FJiggaTrack& Track)
+{
+	Track.Music = jigga::FindMusic(Track.Found, Track.Duration);
+	if (Track.Music.From > 0 || Track.Music.To < Track.Duration)
+		UE_LOG(LogJiggaAudio, Display, TEXT("The music in '%s' runs from %.1f to %.1f of %.1f s"), *Track.Title, Track.Music.From, Track.Music.To, Track.Duration);
+}
+
 /** Decode a song whose length is known, letting it play as soon as its start is ready. */
 void DecodeBehind(std::shared_ptr<FJiggaTrack> Track, int32 UsualRate)
 {
@@ -552,6 +559,7 @@ std::shared_ptr<FJiggaTrack> FJiggaAudio::Load(const FString& Path, std::atomic<
 		Track->Duration = double(Head.Frames) / Rate;
 		Track->Samples.resize(Head.Frames * 2);
 		UseTaps(*Track);
+		FindMusic(*Track);
 		Async(EAsyncExecution::Thread, [Track, Usual = Head.SampleRate] { DecodeBehind(Track, Usual); });
 		while (!Track->bWhole && Track->Ready < Rate) FPlatformProcess::Sleep(0.005f);
 		if (Track->Ready > 0)
@@ -593,6 +601,7 @@ std::shared_ptr<FJiggaTrack> FJiggaAudio::Load(const FString& Path, std::atomic<
 	Converted.Wait();
 	Track->SetWhole();
 	UseTaps(*Track);
+	FindMusic(*Track);
 	SaveBeat(*Track, SampleRate);
 	UE_LOG(LogJiggaAudio, Display, TEXT("Loaded '%s': %.1f s, %d Hz, %.2f BPM, swing %.2f, %d beats (decode %.1f s, beats %.1f s)"),
 		*Track->Title, Track->Duration, SampleRate, Track->Beat.Bpm, Track->Beat.Swing, int32(Track->Beat.Beats.size()), Decoded - Start, FPlatformTime::Seconds() - Decoded);
@@ -626,6 +635,7 @@ std::shared_ptr<FJiggaTrack> FJiggaAudio::Training()
 	Track->Id = TrainingId;
 	Track->Title = TEXT("Pulse training");
 	Track->Duration = 60;
+	Track->Music = { 0, 60 };
 	Track->Samples.resize(Rate * 60 * 2);
 	FRandomStream Random(3);
 	for (int32 Beat = 0; Beat < 120; Beat++)
@@ -765,10 +775,11 @@ void FJiggaAudio::Preview(const FString& Path, bool bVolumeOnly)
 #endif
 }
 
-void FJiggaAudio::Play(std::shared_ptr<FJiggaTrack> Track, double Position)
+void FJiggaAudio::Play(std::shared_ptr<FJiggaTrack> Track, double Position, bool bFades)
 {
 	std::lock_guard<std::mutex> Guard(Lock);
 	Song = Track;
+	bFade = bFades;
 	// Lead in with a little silence so that the first sound is never clipped.
 	NextFrame = int64((Position - 0.085) * Rate);
 	Resting = Position - 0.085;
@@ -804,6 +815,14 @@ void FJiggaAudio::Render(int16* Out, int32 Frames, int64 FirstFrame)
 			bAnchored = true;
 		}
 		const int64 Count = Song->Ready;
+		// Only what has been left out needs a fade. A song's own beginning and end stay as they are.
+		const double In = bFade && Song->Music.From > 0 ? Song->Music.From : -1e9, Out = bFade && Song->Music.To < Song->Duration - .01 ? Song->Music.To : 1e9;
+		auto Level = [&](int64 Frame)
+		{
+			const double Time = double(Frame) / Rate;
+			return float(FMath::Square(FMath::Clamp(1 - (In - Time) / FJiggaTrack::FadeIn, 0., 1.)) * FMath::Clamp((Out - Time) / 1.2, 0., 1.));
+		};
+		const float Before = Level(NextFrame), Step = (Level(NextFrame + Frames) - Before) / FMath::Max(1, Frames);
 		if (Clicks.size())
 		{
 			constexpr int64 Length = Rate / 25;
@@ -826,7 +845,7 @@ void FJiggaAudio::Render(int16* Out, int32 Frames, int64 FirstFrame)
 			DuckNow += (Ducked - DuckNow) * (Ducked > DuckNow ? .007f : .0006f);
 			Ducked *= .9995f;
 			if (NextFrame >= 0 && NextFrame < Count)
-				for (int32 C = 0; C < 2; C++) Mix[I * 2 + C] += Song->Samples[NextFrame * 2 + C] * SongGain * (1 - DuckNow);
+				for (int32 C = 0; C < 2; C++) Mix[I * 2 + C] += Song->Samples[NextFrame * 2 + C] * SongGain * (1 - DuckNow) * (Before + Step * I);
 		}
 	}
 	const float TuneStart = TuneNow, TuneStep = bTune ? 0 : 1 / (.4f * Rate);
@@ -906,6 +925,7 @@ std::shared_ptr<FJiggaTrack> FJiggaTrack::Slowed(double Factor) const
 	Out->Path = Path;
 	Out->SampleRate = SampleRate;
 	Out->Duration = Duration * Factor;
+	Out->Music = { Music.From * Factor, Music.To * Factor };
 	Out->Beat.Bpm = Beat.Bpm / Factor;
 	for (const double Time : Beat.Beats) Out->Beat.Beats.push_back(Time * Factor);
 	const double Start = FPlatformTime::Seconds();

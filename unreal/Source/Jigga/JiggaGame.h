@@ -135,7 +135,7 @@ private:
 	void Tap();
 	/** What the loading song is waiting for, or empty once it can start. */
 	FString Waiting() const;
-	double StartsAt() const { return Track ? Track->Duration * PracticeStart / 4 : 0; }
+	double StartsAt() const { return Track ? FMath::Max(Track->StartsAt(), FMath::Min(Track->Duration * PracticeStart / 4, Track->Music.To - 20)) : 0; }
 	void Load();
 	jigga::Modifiers Mods() const;
 	void DrawPause();
