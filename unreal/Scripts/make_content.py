@@ -1083,7 +1083,10 @@ float fresnel = pow(1. - saturate(dot(normal, view)), 2.);
 float3 rich = Rich.rgb;
 float3 deep = rich * rich * .21 + float3(0., 0., .025);
 float3 hot = lerp(tint, float3(1., .97, .92), .62);
-// Engraved lines and brushed grain, under dark glass that is lit from inside and has a bright rim.
+// Quiet faces, so that the bright edges and the arrow stand out.
+float3 calm = lerp(dot(rich, float3(.3, .59, .11)), rich, .66) * .52;
+float rim = 1.;
+// Engraved lines and brushed grain, under dark glass that has a bright rim.
 float3 skin = Texture2DSample(Surface, SurfaceSampler, (n.z > .85 ? p.xy : abs(n.x) > abs(n.y) ? p.zy : p.xz) * .92 + .5).rgb;
 float3 col = lerp(deep, rich, .10 + .30 * up);
 col += rich * (.55 * fresnel + .5 * smoothstep(.02, .10, edge));
@@ -1097,23 +1100,25 @@ if (n.z > .85) {
   float inner = d + .082;
   float3 frame = lerp(rich, tint, .55 + .45 * up) + .22 * up;
   frame += (hot - frame) * exp(-abs(d + .040) * 85.);
-  float3 panel = lerp(deep, rich, .62 + .10 * up);
-  panel += tint * .30 * exp(inner * 15.);
+  float3 panel = calm * (.92 + .16 * up);
+  panel += tint * .16 * exp(inner * 22.);
   panel *= .90 + .20 * skin.r;
-  panel += tint * skin.b * (.12 + .30 * Pulse) * smoothstep(-.02, -.10, inner);
+  panel += tint * skin.b * (.05 + .14 * Pulse) * smoothstep(-.02, -.10, inner);
   float3 front = lerp(panel, frame, smoothstep(-aa, aa, inner));
+  rim = smoothstep(-aa, aa, inner);
   col = lerp(col, front, 1. - smoothstep(-aa, aa, d));
   col += hot * .55 * exp(-abs(d) * 80.);
 } else if (abs(n.x) > .96 || abs(n.y) > .96) {
   float front = .5 - p.z;
-  col = lerp(col, deep, .12 * smoothstep(-.05, -.16, d));
+  rim = smoothstep(-.12, -.03, d);
+  col = lerp(calm * (.7 + .4 * up), col, rim);
   col *= .84 + .32 * skin.r;
-  col += tint * skin.b * (.28 + .4 * Pulse) * smoothstep(-.04, -.10, d);
+  col += tint * skin.b * (.10 + .18 * Pulse) * smoothstep(-.04, -.10, d);
   col += tint * .85 * exp(-abs(d + .03) * 60.);
-  col += tint * .30 * exp(-front * 5.);
+  col += tint * .18 * exp(-front * 7.);
 }
-// Lit from within, and a little brighter on every beat.
-col += rich * (.16 + .26 * Pulse) * (.5 + .5 * up) + tint * (.10 + .20 * Pulse) * smoothstep(.02, .10, edge);
+// The edges are lit from within, and brighter on every beat.
+col += rich * (.16 + .26 * Pulse) * (.5 + .5 * up) * lerp(.15, 1., rim) + tint * (.10 + .20 * Pulse) * smoothstep(.02, .10, edge);
 return t.finish(col);
 '''
 

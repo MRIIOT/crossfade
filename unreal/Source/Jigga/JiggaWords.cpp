@@ -61,6 +61,8 @@ FJiggaWords::~FJiggaWords()
 {
 	bStop = true;
 	if (Thread) { Thread->WaitForCompletion(); delete Thread; }
+	// The next play starts from the whole song, and can do better than muting.
+	for (auto Each = Quiet.rbegin(); Each != Quiet.rend(); ++Each) std::copy(Each->Was.begin(), Each->Was.end(), Track->Samples.begin() + Each->From * 2);
 }
 
 bool FJiggaWords::GetWords(std::vector<jigga::Word>& Out, int32& Version)
@@ -112,6 +114,46 @@ double ReadWords(const FString& File, std::vector<jigga::Word>& Out)
 }
 }
 
+std::vector<jigga::Word> FJiggaWords::PublishedWords()
+{
+	{
+		std::lock_guard<std::mutex> Guard(Lock);
+		if (Lyrics.size()) return Lyrics;
+	}
+	std::vector<jigga::Word> Out;
+	ReadWords(LyricFile(), Out);
+	return Out;
+}
+
+void FJiggaWords::KeepOriginal()
+{
+	if (Original.size()) return;
+	Original = Track->Samples;
+	for (auto Each = Quiet.rbegin(); Each != Quiet.rend(); ++Each) std::copy(Each->Was.begin(), Each->Was.end(), Original.begin() + Each->From * 2);
+}
+
+void FJiggaWords::Hide()
+{
+	// Songs learned in the menu aren't being played.
+	if (!Models.Filter() || !bLearning) return;
+	const int64 Rate = Track->SampleRate, Ready = Track->bWhole ? int64(Track->Samples.size() / 2) : Track->Ready.load();
+	for (const jigga::Span& Each : jigga::SwearSpans(Words, PublishedWords()))
+	{
+		// What comes later still has to be listened to.
+		if (Each.End > HeardTo && HeardTo < Track->Duration) continue;
+		const int64 From = int64(Each.Start * Rate), To = FMath::Min(Ready, int64(Each.End * Rate) + 1);
+		if (int64(Each.End * Rate) > Ready || From >= To) continue;
+		if (std::any_of(Quiet.begin(), Quiet.end(), [&](const FHidden& H) { return H.When.Start <= Each.Start && H.When.End >= Each.End; })) continue;
+		// Never under the player's ears. It gets another chance after the next piece.
+		const double Now = Playhead;
+		if (Now >= 0 && Now > Each.Start - 0.25 && Now < Each.End + 0.1) continue;
+		Quiet.push_back({ Each, From, std::vector<int16>(Track->Samples.begin() + From * 2, Track->Samples.begin() + To * 2) });
+		jigga::Mute(Track->Samples, Track->SampleRate, Each);
+	}
+	// Published lyrics catch far more, so wait until they fit, or until it's clear that they won't soon.
+	if (bShowing || Versions.empty() || HeardTo > 50 || HeardTo >= Track->Duration) Hidden = HeardTo;
+}
+
 std::vector<jigga::Span> FJiggaWords::KnownSwears(const FString& Id, int32 Model)
 {
 	const FString Folder = FPaths::ProjectSavedDir() / TEXT("Words");
@@ -119,14 +161,17 @@ std::vector<jigga::Span> FJiggaWords::KnownSwears(const FString& Id, int32 Model
 	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*_%d_v2.txt"), GetTypeHash(Id), Model)), true, false);
 	std::vector<jigga::Word> Words;
 	if (Files.Num()) ReadWords(Folder / Files[0], Words);
-	return jigga::SwearSpans(Words);
+	std::vector<jigga::Word> Published;
+	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*_lyrics_v2.txt"), GetTypeHash(Id))), true, false);
+	if (Files.Num()) ReadWords(Folder / Files[0], Published);
+	return jigga::SwearSpans(Words, Published);
 }
 
 namespace
 {
 FString CopyFile(const FString& Id, const FString& Model)
 {
-	return FPaths::GetPath(FJiggaAudio::MusicFolder()) / TEXT("Clean") / FString::Printf(TEXT("%08x_%s_v2.%s"), GetTypeHash(Id), *Model, PLATFORM_ANDROID ? TEXT("m4a") : TEXT("wav"));
+	return FPaths::GetPath(FJiggaAudio::MusicFolder()) / TEXT("Clean") / FString::Printf(TEXT("%08x_%s_v3.%s"), GetTypeHash(Id), *Model, PLATFORM_ANDROID ? TEXT("m4a") : TEXT("wav"));
 }
 }
 
@@ -162,8 +207,7 @@ std::vector<double> FJiggaWords::SwearTimes()
 	std::vector<double> Out;
 	std::lock_guard<std::mutex> Guard(Lock);
 	if (bLearning || !Models.Filter()) return Out;
-	for (const jigga::Word& W : Words) if (jigga::IsSwear(W.Text)) Out.push_back(W.Start);
-	return Out;
+	return jigga::SwearStarts(Words, Lyrics);
 }
 
 /** Read what is already known. Returns whether that is the whole song. */
@@ -215,7 +259,7 @@ bool FJiggaWords::LoadLyrics()
 bool FJiggaWords::FindVoice(std::vector<float>& Starts)
 {
 	if (!Models.Voice || !HasVoiceModel() || !WaitForAll()) return false;
-	if (Original.empty()) Original = Track->Samples;
+	KeepOriginal();
 	if (!OpenVoice()) return false;
 	const int64 Frames = Original.size() / 2;
 	const double Hop = Track->SampleRate / jigga::VoiceRate;
@@ -280,8 +324,8 @@ std::vector<std::pair<double, double>> FJiggaWords::Choruses(const FString& Id, 
 	else
 	{
 		// Until they have been fitted, only lyrics for a recording of the same length can be trusted.
-		double Near = 1.5;
-		EachVersion(FoundFile(Id), [&](double Length, std::vector<jigga::LyricLine> Each) { if (FMath::Abs(Length - Duration) < Near && Each.size() >= 8) { Near = FMath::Abs(Length - Duration); Lines = MoveTemp(Each); } });
+		// Some of those are only part of the song, so take the most complete.
+		EachVersion(FoundFile(Id), [&](double Length, std::vector<jigga::LyricLine> Each) { if (FMath::Abs(Length - Duration) < 1.5 && Each.size() >= 8 && Each.size() > Lines.size()) Lines = MoveTemp(Each); });
 	}
 	std::vector<std::pair<double, double>> Out;
 	for (const jigga::Span& Each : jigga::FindChoruses(Lines)) Out.push_back({ Each.Start, Each.End });
@@ -387,6 +431,10 @@ void FJiggaWords::Learn()
 	if (!Listener) { Fail(TEXT("The word model couldn't be opened.")); return; }
 	// Fitting published lyrics can take a while too.
 	const float Share = Models.HasLyrics() && Models.Voice && HasVoiceModel() && FPaths::FileExists(FoundFile(Track->Id)) ? 0.6f : 1;
+	// Some of it may be known from last time.
+	ReadFound();
+	FitSoFar();
+	if (HeardTo > 0) Hide();
 	while (HeardTo < Track->Duration)
 	{
 		Part = Share * float(HeardTo / Track->Duration);
@@ -396,6 +444,7 @@ void FJiggaWords::Learn()
 		if (!Listen(HeardTo)) { if (!bStop) Fail(TEXT("The word model stopped partway.")); return; }
 		SaveWords();
 		FitSoFar();
+		Hide();
 		UE_LOG(LogJiggaWords, Display, TEXT("Learned to %.1f s of %.1f, %.1f times as fast as the song%s"), HeardTo, Track->Duration, (HeardTo - Was) / FMath::Max(FPlatformTime::Seconds() - Began, 0.001), Playhead >= 0 ? TEXT(", while playing") : TEXT(""));
 	}
 	int32 Swears = 0;
@@ -404,6 +453,8 @@ void FJiggaWords::Learn()
 	Listener.reset();
 	Fit();
 	if (bStop) return;
+	Hide();
+	if (Models.Filter()) UE_LOG(LogJiggaWords, Display, TEXT("Muted %d parts while learning"), int32(Quiet.size()));
 	Part = 1;
 	bDone = true;
 	{
@@ -487,13 +538,13 @@ void FJiggaWords::MakeCopy(bool bAlreadyClean)
 	if (bStop || !CleanCopy(Track->Id, Models.Words).IsEmpty()) return;
 	const double Start = FPlatformTime::Seconds();
 	bool bSaved = false;
-	Spans = jigga::SwearSpans(Words);
+	Spans = jigga::SwearSpans(Words, PublishedWords());
 	// A song without swear words can be previewed as it is.
 	if (Spans.empty()) return;
 	if (bAlreadyClean) bSaved = FJiggaAudio::Save(Path, Track->Samples, bStop);
 	else
 	{
-		if (Original.empty()) Original = Track->Samples;
+		KeepOriginal();
 		if (!OpenVoice()) return;
 		std::vector<int16> Clean = Original, Made;
 		const int64 Rate = Track->SampleRate;
@@ -532,7 +583,7 @@ void FJiggaWords::Change()
 	const int64 Rate = Track->SampleRate, Frames = Track->Samples.size() / 2;
 	constexpr int64 Step = jigga::Separator::Step;
 	std::vector<int16>& Out = Track->Samples;
-	if (Models.Filter()) Spans = jigga::SwearSpans(Words);
+	if (Models.Filter()) Spans = jigga::SwearSpans(Words, PublishedWords());
 	if (Models.HasKaraoke() || Models.Filter() == 1) Original.resize(Out.size());
 	// Muting is instant, so nothing slips through before the voice model gets there.
 	auto Finish = [&] { while (!bStop && Taken < Frames) { TakeIn(); FPlatformProcess::Sleep(0.02f); } };

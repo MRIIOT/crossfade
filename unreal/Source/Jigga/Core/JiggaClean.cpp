@@ -19,7 +19,7 @@ bool IsSwear(const std::string& Text)
 		if (std::isalpha(static_cast<unsigned char>(C))) W += char(std::tolower(static_cast<unsigned char>(C)));
 		else if (C == '*') (W.empty() ? bSound : bStarred) = true;
 	}
-	if (bSound) return false; // "*music*" describes a sound
+	if (bSound) return W.empty() && std::count(Text.begin(), Text.end(), '*') > 1; // "****" hides a word, but "*music*" describes a sound
 	// The model sometimes censors a word itself, as in "f***".
 	if (bStarred) return true;
 	// These can be anywhere in a word: "motherfuckers", "bullshit".
@@ -70,17 +70,28 @@ std::vector<std::pair<size_t, size_t>> LyricLines(const std::vector<Word>& Words
 	return Lines;
 }
 
-std::vector<Span> SwearSpans(const std::vector<Word>& Words)
+std::vector<double> SwearStarts(const std::vector<Word>& Words, const std::vector<Word>& Published)
+{
+	std::vector<double> Out;
+	for (const Word& W : Words) if (IsSwear(W.Text)) Out.push_back(W.Start);
+	const size_t Heard = Out.size();
+	for (const Word& W : Published)
+		if (IsSwear(W.Text) && std::none_of(Out.begin(), Out.begin() + std::ptrdiff_t(Heard), [&](double T) { return std::abs(T - W.Start) < 0.45; })) Out.push_back(W.Start);
+	std::sort(Out.begin(), Out.end());
+	return Out;
+}
+
+std::vector<Span> SwearSpans(const std::vector<Word>& Words, const std::vector<Word>& Published)
 {
 	std::vector<Span> Out;
-	for (const Word& W : Words)
+	auto Add = [&](const Word& W, double Early, double Late)
 	{
-		if (!IsSwear(W.Text)) continue;
-		// Times from the model are only good to about a tenth of a second.
-		Span Next{ std::max(0.0, W.Start - 0.16), std::max(W.End, W.Start + 0.22) + 0.12 };
-		Next.End = std::min(Next.End, W.Start + 1.6);
-		Out.push_back(Next);
-	}
+		if (IsSwear(W.Text)) Out.push_back({ std::max(0.0, W.Start - Early), std::min(std::max(W.End, W.Start + 0.22) + Late, W.Start + 1.6) });
+	};
+	// Times from the model are only good to about a tenth of a second.
+	for (const Word& W : Words) Add(W, 0.16, 0.12);
+	// Some published words were never heard, so when they are said is more of a guess.
+	for (const Word& W : Published) Add(W, 0.24, 0.2);
 	std::sort(Out.begin(), Out.end(), [](const Span& A, const Span& B) { return A.Start < B.Start; });
 	std::vector<Span> Joined;
 	for (const Span& Each : Out)

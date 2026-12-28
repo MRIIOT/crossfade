@@ -57,14 +57,21 @@ public:
 	FJiggaWords(std::shared_ptr<FJiggaTrack> Track, const FJiggaModels& Models);
 	virtual ~FJiggaWords();
 
-	/** This play is for learning, so lyrics, karaoke and the filter are off. */
+	/** This play is for learning, so karaoke is off, and swear words are muted as they are found. */
 	bool IsLearning() const { return bLearning; }
 	/** All the work is done, learning or not. */
 	bool IsDone() const { return bDone; }
 	/** Whether the song's sound is still going to change. */
 	bool IsChanging() const { return !bLearning && bChanges && !bDone && !bFailed; }
 	/** How far the song can be played without hearing something unfiltered, in seconds. */
-	double SafeTo() const { return double(bChanges && !bLearning ? Safe.load() : Track->Ready.load()) / Track->SampleRate; }
+	double SafeTo() const
+	{
+		const double Whole = double(Track->Ready.load()) / Track->SampleRate;
+		if (bLearning) return Models.Filter() && !bDone && !bFailed ? FMath::Min(Whole, Hidden.load()) : Whole;
+		return bChanges ? double(Safe.load()) / Track->SampleRate : Whole;
+	}
+	/** Whether it's still listening for swear words in the start of the song. */
+	bool IsListening() const { return bLearning && Models.Filter() && !bDone && !bFailed; }
 	float Progress() const { return FMath::Clamp(Part.load(), 0.f, 1.f); }
 	/** Where the song is playing, in seconds, or below zero if it isn't. */
 	void SetPlayhead(double Time) { Playhead = Time; }
@@ -84,6 +91,11 @@ private:
 	/** Take in what has been decoded, and mute swear words before they can be played. */
 	void TakeIn();
 	bool WaitForAll();
+	/** The words to take swearing from: published ones, if they fit. */
+	std::vector<jigga::Word> PublishedWords();
+	/** While learning, mute the swear words found so far, except where the player is. */
+	void Hide();
+	void KeepOriginal();
 	bool OpenVoice();
 	/** Make part of the song again without its voice. */
 	bool Cut(int64 From, int64 To, int64 Fade, std::vector<int16>& Made);
@@ -109,6 +121,9 @@ private:
 	std::atomic<bool> bStop{ false }, bDone{ false }, bLearning{ false }, bFailed{ false };
 	std::vector<jigga::Span> Spans;
 	size_t Muted = 0;
+	struct FHidden { jigga::Span When; int64 From; std::vector<int16> Was; };
+	std::vector<FHidden> Quiet; // What was muted while learning, to put back afterwards
+	std::atomic<double> Hidden{ 0 }; // How far that has got, in seconds
 	int64 Taken = 0;
 	std::atomic<int64> Safe{ 0 };
 	std::atomic<double> Playhead{ -1 };

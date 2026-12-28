@@ -17,7 +17,9 @@ std::string Shown(const std::string& Text, bool bClean);
 /** Short lines to sing along to. Each is a first word and one past its last. */
 std::vector<std::pair<size_t, size_t>> LyricLines(const std::vector<Word>& Words);
 /** Where to hide words, padded for late or early timings, in order and never overlapping. */
-std::vector<Span> SwearSpans(const std::vector<Word>& Words);
+std::vector<Span> SwearSpans(const std::vector<Word>& Words, const std::vector<Word>& Published = {});
+/** When each swear word is said, once each. A model misses many in fast songs, so published lyrics are used as well. */
+std::vector<double> SwearStarts(const std::vector<Word>& Words, const std::vector<Word>& Published);
 /** Silence interleaved stereo between two times, without a click. */
 void Mute(std::vector<int16_t>& Stereo, int Rate, const Span& Where);
 /** How loud interleaved stereo sounds, in LUFS as in ITU-R BS.1770: most new music is near -8, and an old video can be -23. */

@@ -543,11 +543,12 @@ FString AJiggaPawn::Waiting() const
 	if (PracticeSpeed && SlowIndex != PracticeSpeed)
 	{
 		if (!Track->bWhole) return TEXT("Decoding audio...");
+		if (Words && Words->IsListening()) return FString::Printf(TEXT("Listening for swearing... %d%%"), int32(Words->Progress() * 100));
 		return Words && Words->IsChanging() ? FString::Printf(TEXT("Taking out the voice... %d%%"), int32(Words->Progress() * 100)) : FString();
 	}
 	// Otherwise the first few seconds are enough. The rest is decoded far faster than it plays.
 	const double Safe = Words ? Words->SafeTo() : double(Track->Ready) / Track->SampleRate;
-	return PracticeSpeed || Safe >= FMath::Min(Track->Duration - 0.1, StartsAt() + 2.5) || (!Words && Track->bWhole) ? FString() : FString(TEXT("Decoding audio..."));
+	return PracticeSpeed || Safe >= FMath::Min(Track->Duration - 0.1, StartsAt() + 2.5) || (!Words && Track->bWhole) ? FString() : FString(Words && Words->IsListening() ? TEXT("Listening for swearing...") : TEXT("Decoding audio..."));
 }
 
 /** Let the player show the game where the beat is. */
@@ -714,7 +715,12 @@ void AJiggaPawn::Start()
 {
 	if (!Track) return;
 	// The first play taught the game the words, so use them now.
-	if (Words && Words->IsLearning() && Words->IsDone()) Words = MakeUnique<FJiggaWords>(Track, Models);
+	if (Words && Words->IsLearning() && Words->IsDone())
+	{
+		// The old one puts the song back as it was, so let it finish first.
+		Words.Reset();
+		Words = MakeUnique<FJiggaWords>(Track, Models);
+	}
 	if (!Waiting().IsEmpty()) { bStartWhenReady = true; bStartAgain = Mode != EMode::Loading; return; }
 	bStartAgain = false;
 	if (PracticeSpeed && SlowIndex != PracticeSpeed)

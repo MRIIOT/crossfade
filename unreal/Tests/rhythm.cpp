@@ -629,12 +629,16 @@ void Tapping()
 
 void Words()
 {
-	for (const char* Bad : { " fuck", "Motherfuckers,", " f***", "n***a.", " ass.", "Bitch!", " bullshit" }) Check(IsSwear(Bad), std::string("missed ") + Bad);
+	for (const char* Bad : { " fuck", "Motherfuckers,", " f***", "n***a.", " ass.", "Bitch!", " bullshit", " ****" }) Check(IsSwear(Bad), std::string("missed ") + Bad);
 	for (const char* Fine : { " class", "Dickens", "hello", " *music*", "assist", "cocktail", "", " a", "pass" }) Check(!IsSwear(Fine), std::string("flagged ") + Fine);
 	Check(Shown(" Fuck,", true) == "F***," && Shown(" Fuck,", false) == "Fuck," && Shown(" niggas", false) == "n*****", "starred words");
 	const std::vector<Word> W{ { 1, 1.2, " what" }, { 1.3, 1.5, " the" }, { 1.5, 1.8, " fuck" }, { 1.8, 2, " shit" }, { 5, 5.3, " ass" }, { 5.4, 6, " class" } };
 	const std::vector<Span> S = SwearSpans(W);
 	Check(S.size() == 2 && S[0].Start < 1.45 && S[0].End > 2 && S[1].Start < 4.9 && S[1].End > 5.3 && S[1].End < 6, "spans to hide");
+	// Published words add what wasn't heard, and don't count a word twice.
+	const std::vector<Word> Printed{ { 1.55, 1.8, "****" }, { 5.1, 5.3, "ass" }, { 9, 9.3, "\nshit" }, { 10, 10.2, "class" } };
+	Check(SwearSpans(W, Printed).size() == 3 && SwearSpans(W, Printed)[2].Start < 8.8 && SwearSpans(W, Printed)[2].End > 9.45, "spans from published lyrics");
+	Check(SwearStarts(W, Printed).size() == 4 && SwearStarts(W, {}).size() == 3, "swear words counted twice");
 	const auto Lines = LyricLines(W);
 	Check(Lines.size() == 2 && Lines[0].second == 4 && Lines[1].first == 4 && Lines[1].second == 6, "lyric lines");
 	std::vector<int16_t> Tone(48000 * 2, 10000);

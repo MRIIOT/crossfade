@@ -810,7 +810,7 @@ void AJiggaPawn::DrawModels()
 		Detail = Models.Words ? TEXT("Shows published lyrics, or what the model hears") : TEXT("Needs a word model");
 	if (Dial(950, 315, TEXT("Swear words"), TEXT("SWEAR WORDS"), TEXT("Swears"), 84, Models.Filter() > 0, SwearNames[Models.Filter()], Models.Words > 0,
 		[this, Changed] { Models.Swears = Models.Filter() == 0 ? (Models.Voice ? 1 : 2) : Models.Filter() == 1 ? 2 : 0; Changed(); }))
-		Detail = !Models.Words ? TEXT("Needs a word model") : Models.Filter() == 1 ? TEXT("Keeps the music. Works once a song is learned") : Models.Filter() ? TEXT("Silences all. Works once a song is learned")
+		Detail = !Models.Words ? TEXT("Needs a word model") : Models.Filter() == 1 ? TEXT("Keeps the music. Mutes on the first play") : Models.Filter() ? TEXT("Silences everything for a moment")
 			: Models.Voice ? TEXT("Choose how to hide swear words") : TEXT("Mute swearing. A voice model keeps the music");
 	if (Dial(330, 520, TEXT("Voice model"), TEXT("VOICE MODEL"), TEXT("Voice"), 70, Models.Voice > 0, !bVoice ? TEXT("Missing") : Models.Voice ? TEXT("Spleeter") : TEXT("Off"), bVoice,
 		[this, Changed] { Models.Voice = !Models.Voice; Changed(); }))
