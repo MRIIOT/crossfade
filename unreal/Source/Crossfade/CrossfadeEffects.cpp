@@ -16,7 +16,9 @@ const FLinearColor Danger(1, .16f, .26f), Barrier(1, .24f, .62f), White(.95f, .9
 FVector ToWorld(const crossfade::Vec& P) { return ::ToWorld(P.X, P.Y, P.Z); }
 // What color each world turns as a combo grows. Only the hue counts: nothing gets brighter or darker.
 // The opposite of a world's own color would only turn it gray, so none of these is.
-const FLinearColor Tones[ACrossfadePawn::WorldCount][crossfade::Game::Stages] = {
+// A combo takes these in turn.
+constexpr int32 ToneCount = 4;
+const FLinearColor Tones[ACrossfadePawn::WorldCount][ToneCount] = {
 	{ { 1.f, .30f, .95f }, { .30f, .45f, 1.f }, { .12f, .85f, .90f }, { 1.f, .60f, .18f } },   // Nightfall: magenta, ultraviolet, teal, a sun
 	{ { .10f, .80f, 1.f }, { 1.f, .20f, .70f }, { .55f, .28f, 1.f }, { 1.f, .48f, .12f } },    // Neon City: cyan, pink, violet, amber
 	{ { .15f, 1.f, .55f }, { .15f, .60f, 1.f }, { .50f, .30f, 1.f }, { .95f, .22f, 1.f } },    // Aurora: green, ice, violet, magenta
@@ -371,7 +373,7 @@ void ACrossfadePawn::DrawShows(double Time)
 	}
 }
 
-/** Once for every stage of a combo, something vast crosses the sky ahead. It stays above the blocks. */
+/** At every 50 in a row, something vast crosses the sky ahead, larger each time up to the last stage. It stays above the blocks. */
 void ACrossfadePawn::DrawWonder(double Time)
 {
 	constexpr double Life = 5;
@@ -382,11 +384,11 @@ void ACrossfadePawn::DrawWonder(double Time)
 #endif
 	Awe = 0;
 	if (Age < 0 || Age > Life) return;
-	const int32 Stage = Wonder.Stage;
-	const double Side = Stage % 2 ? 1 : -1, Size = .85 + .1 * Stage;
+	const int32 Stage = FMath::Min(Wonder.Stage, crossfade::Game::Stages);
+	const double Side = Wonder.Stage % 2 ? 1 : -1, Size = .70 + .14 * Stage;
 	const float Fade = FMath::SmoothStep(0., .5, Age) * (1 - FMath::SmoothStep(Life - 1.2, Life, Age));
 	Awe = Fade; // The world dims for it
-	const FLinearColor Hue = Tones[Place][Stage - 1], Pale = FMath::Lerp(Hue, White, .55f);
+	const FLinearColor Hue = Tones[Place][(Wonder.Stage - 1) % ToneCount], Pale = FMath::Lerp(Hue, White, .55f);
 	auto Turn = [](double A) { return FVector(0, FMath::Cos(A), FMath::Sin(A)); };
 	if (Place == 0)
 	{
@@ -395,7 +397,7 @@ void ACrossfadePawn::DrawWonder(double Time)
 		{
 			const double Late = Age - .45 * I, Big = I ? .5 : 1;
 			if (Late < 0) continue;
-			auto Where = [&](double T) { const double U = T / 2.6 - 1; return FVector(4200 + 500 * I, Side * 4300 * U, 1450 + 190 * I - 900 * U - 200 * U * U); };
+			auto Where = [&](double T) { const double U = T / 2.6 - 1; return FVector(4200 + 500 * I, Side * 4300 * U, 1450 + 190 * (I % 4) - 900 * U - 200 * U * U); };
 			FVector Tail[22];
 			for (int32 J = 0; J < 22; J++) Tail[J] = Where(Late - J * .055 * FMath::Min(1., Late * 1.5));
 			Lights.Band(Tail, 1000 * Big * Size, Hue * (.7f * Fade));
@@ -423,13 +425,13 @@ void ACrossfadePawn::DrawWonder(double Time)
 			if (Lit < .02f) continue;
 			const int32 Nth = I % 4;
 			const FLinearColor Glass = Nth == 0 ? Hue : Nth == 2 ? Pale : Neon[Nth / 2];
-			auto Rim = [&](int32 K, double Out) { const double A = UE_DOUBLE_PI * K / Sides; return FVector(X, (455 + Out) * FMath::Cos(A), 190 + (430 + Out) * FMath::Sin(A)); };
+			auto Rim = [&](int32 K, double Out) { const double A = UE_DOUBLE_PI * K / Sides; return FVector(X, (455 + Out) * FMath::Cos(A), 190 + (430 * Size + Out) * FMath::Sin(A)); };
 			for (int32 K = 0; K < Sides; K++)
 			{
 				Lights.Line(Rim(K, 0), Rim(K + 1, 0), 90 * Size, Glass * (.85f * Lit));
 				Lights.Line(Rim(K, 0), Rim(K + 1, 0), 26, FMath::Lerp(Glass, White, .75f) * Lit);
-				// Bars stand up from every other arch and dance like a meter.
-				if (Nth % 2 == 0 && K && K < Sides) Lights.Line(Rim(K, 45), Rim(K, 45 + 150 * Size * FMath::Square(FMath::Sin(K * 1.3 + I + Age * 6))), 34, Glass * (.8f * Lit));
+				// Bars stand up from every other arch, and in a long combo from all of them, and dance like a meter.
+				if ((Nth % 2 == 0 || Stage > 3) && K && K < Sides) Lights.Line(Rim(K, 45), Rim(K, 45 + 150 * Size * FMath::Square(FMath::Sin(K * 1.3 + I + Age * 6))), 34, Glass * (.8f * Lit));
 			}
 		}
 	}
@@ -469,7 +471,7 @@ void ACrossfadePawn::DrawWonder(double Time)
 		const double Long = 2700 * Size;
 		// How tall it is from nose to tail
 		const double Shape[Hoops] = { .30, .62, .80, .92, .99, 1, .97, .90, .81, .71, .60, .49, .38, .28, .20, .14, .10 };
-		auto Middle = [&](double U) { return FVector(3300 - 400 * U, Side * (-3300 + 1250 * Age - Long * U + Long * .5), 840 + 60 * FMath::Sin(Age * .9) + 210 * U * U * FMath::Sin(Age * 2.3 - U * 2.4)); };
+		auto Middle = [&](double U) { return FVector(3300 - 400 * U, Side * (-3300 + 1250 * Age - Long * U + Long * .5), 840 + 260 * (Size - 1) + 60 * FMath::Sin(Age * .9) + 210 * U * U * FMath::Sin(Age * 2.3 - U * 2.4)); };
 		auto Skin = [&](int32 I, int32 K)
 		{
 			const double A = UE_DOUBLE_TWO_PI * K / Ribs, R = 330 * Size * Shape[I];
@@ -611,12 +613,16 @@ void ACrossfadePawn::DrawEffects(double Time, float Dt)
 		if (!Wonder.bFollowed && Time - Wonder.Born > 4.2)
 		{
 			Wonder.bFollowed = true;
-			for (const double Side : { -1., 1. }) Celebrate(Time, Side, .8f + .1f * Wonder.Stage);
+			for (const double Side : { -1., 1. }) Celebrate(Time, Side, .8f + .1f * FMath::Min(Wonder.Stage, crossfade::Game::Stages));
 		}
 		ComboStage = Now;
 		// Each stage has a color of its own. When a combo ends, the last one fades from where it was.
-		if (ComboStage) Tone = FMath::CInterpTo(Vivid < .02f ? Tones[Place][ComboStage - 1] : Tone, Tones[Place][ComboStage - 1], Dt, 1.6f);
-		Vivid = FMath::FInterpTo(Vivid, ComboStage ? .55f + .45f * ComboStage / crossfade::Game::Stages : 0.f, Dt, ComboStage ? 1.6f : 2.2f);
+		if (ComboStage)
+		{
+			const FLinearColor& Next = Tones[Place][(ComboStage - 1) % ToneCount];
+			Tone = FMath::CInterpTo(Vivid < .02f ? Next : Tone, Next, Dt, 1.6f);
+		}
+		Vivid = FMath::FInterpTo(Vivid, ComboStage ? .55f + .45f * FMath::Min(1.f, float(ComboStage) / crossfade::Game::Stages) : 0.f, Dt, ComboStage ? 1.6f : 2.2f);
 	}
 	else if (Mode != EMode::Paused) Vivid = FMath::FInterpTo(Vivid, 0.f, Dt, 2.2f);
 	Sweep = FMath::Max(0.f, Sweep - Dt / 1.1f);

@@ -98,7 +98,7 @@ Settings, World & colors, shows a picture of each world. Pick one to play every 
 
 The world follows the song: darker and slower in calm parts, brighter and faster in loud ones. It holds back most for the song's biggest moment, which lights up everything once.
 
-A combo adds to that. At 20, 40, 70 and 100 hits in a row the whole world turns a new color, and it fades back when the combo ends. **Settings > World & Colors > Combo world** decides how much happens:
+A combo adds to that. At every 50 hits in a row the whole world turns a new color, and it fades back when the combo ends. **Settings > World & Colors > Combo world** decides how much happens:
 
 | Combo world | What a combo does |
 |---|---|
@@ -106,7 +106,7 @@ A combo adds to that. At 20, 40, 70 and 100 hits in a row the whole world turns 
 | Vibrant | New colors and a great sight overhead at each stage |
 | Intense | All of that, with more speed and a show that keeps going to the beat |
 
-At each stage the world dims for five seconds while something vast crosses the sky: great comets in Nightfall, a tunnel of neon arches in Neon City, a crown of light in Aurora, a whale in Deep Reef and a phoenix in Sky Temple. Each stage makes it larger.
+At each stage the world dims for five seconds while something vast crosses the sky: great comets in Nightfall, a tunnel of neon arches in Neon City, a crown of light in Aurora, a whale in Deep Reef and a phoenix in Sky Temple. It is larger each time, up to 250 in a row, and stays at that size for every 50 after that.
 
 The worlds also celebrate drops in their own way: comets in Nightfall, lasers and holograms in Neon City, curtains of light in Aurora, glowing jellyfish in Deep Reef and golden suns in Sky Temple.
 
