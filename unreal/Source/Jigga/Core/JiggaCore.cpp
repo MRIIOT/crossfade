@@ -880,8 +880,6 @@ std::vector<Note> MakeNotes(const Options& Setup, const Doubles& Grid, const Way
 		{
 			Place(S.Time, Setup.Sabers == 1 ? Setup.Solo : Hand(S.Side), S.Lane, S.Width, S.Height, S.Cut);
 			Note& N = Notes.back();
-			N.bCall = S.bCall;
-			N.bEcho = S.bEcho;
 			N.Hold = S.Hold;
 		}
 		// A trail runs to the next block for the same saber.
@@ -899,12 +897,12 @@ std::vector<Note> MakeNotes(const Options& Setup, const Doubles& Grid, const Way
 				const bool bPair = Notes[J - 1].Time == To.Time || (J + 1 < Notes.size() && Notes[J + 1].Time == To.Time);
 				// Leave the saber some way to travel.
 				const double Side = N.Side ? 1 : -1;
-				if (Setup.Sabers == 2 && !Mods.bMemory && !bPair) To.Position.X = Middle.At(To.Time) + Side * (Side * (N.Position.X - Middle.At(N.Time)) < 0.3 ? 0.38 : 0.2);
+				if (Setup.Sabers == 2 && !bPair) To.Position.X = Middle.At(To.Time) + Side * (Side * (N.Position.X - Middle.At(N.Time)) < 0.3 ? 0.38 : 0.2);
 				N.Hold = To.Time - N.Time;
 				N.End = { To.Position.X, To.Position.Y, HitZ };
 				N.EndFlow = To.Flow;
 				// Two in three have a path to follow: to the side and back, or up and down.
-				if (const int Shape = Ribbons++ % 3; Shape != 2 && N.Hold > 1.1 && !Mods.bMemory)
+				if (const int Shape = Ribbons++ % 3; Shape != 2 && N.Hold > 1.1)
 				{
 					const double Far = std::min(0.5, 0.26 * N.Hold);
 					(Shape ? N.SwayY : N.SwayX) = Shape ? 0.8 * Far : Side * Far;
@@ -967,18 +965,6 @@ void AddBleeps(const Options& Setup, const Doubles& Grid, const std::vector<Drop
 		Last = At;
 		Count++;
 		const double From = At - BleepClear, To = At + BleepClear;
-		// A phrase with a hole in it can't be repeated from memory, so show all of it.
-		for (size_t I = 0; I < Notes.size();)
-		{
-			if (!Notes[I].bCall) { I++; continue; }
-			size_t End = I;
-			while (End < Notes.size() && Notes[End].bCall) End++;
-			while (End < Notes.size() && Notes[End].bEcho) End++;
-			bool bTouched = false;
-			for (size_t J = I; J < End; J++) bTouched |= Notes[J].Time + Notes[J].Hold > From && Notes[J].Time < To;
-			for (size_t J = I; J < End && bTouched; J++) Notes[J].bCall = Notes[J].bEcho = false;
-			I = End;
-		}
 		std::erase_if(Notes, [&](const Note& N) { return N.Time > From && N.Time < To; });
 		for (Note& N : Notes)
 			if (N.Hold > 0 && N.Time < At && N.Time + N.Hold > From)
@@ -1026,14 +1012,6 @@ Options Tuned(Options Setup)
 // Start partway through.
 void Trim(Chart& Made, double From)
 {
-	// Nobody can repeat a phrase they didn't see from its beginning.
-	bool bWhole = true, bCalling = false;
-	for (Note& N : Made.Notes)
-	{
-		if (N.bCall && !bCalling) bWhole = N.Time >= From;
-		bCalling = N.bCall;
-		if (!bWhole) N.bCall = N.bEcho = false;
-	}
 	std::erase_if(Made.Notes, [&](const Note& N) { return N.Time < From; });
 	std::erase_if(Made.Walls, [&](const Wall& W) { return W.From < From; });
 	std::erase_if(Made.Bombs, [&](const Bomb& B) { return B.Time < From; });
@@ -1060,9 +1038,9 @@ Chart MakeLevel(const Options& Asked)
 	const Options Setup = Tuned(Asked);
 	const Doubles Grid = PlayableBeats(Setup);
 	const Modifiers Mods = Setup.Mods();
-	// The middle glides to a new place every two bars. A phrase from memory has to
-	// repeat exactly, and one saber already covers both sides.
-	if (Setup.Sabers == 2 && !Mods.bMemory && !Setup.Beat.Heard.Flux.empty())
+	// The middle glides to a new place every two bars. One saber
+	// already covers both sides.
+	if (Setup.Sabers == 2 && !Setup.Beat.Heard.Flux.empty())
 	{
 		constexpr double Places[8] = { 0, -1, 0, 1, -1, 1, 0, 1 };
 		const double Far = Setup.Level == Difficulty::Easy ? 0.22 : 0.36;
@@ -1079,7 +1057,7 @@ Chart MakeLevel(const Options& Asked)
 	if (Mods.bBleeps) AddBleeps(Setup, Grid, Out.Drops, Out.Notes);
 	// Everything comes a little faster in the loud parts, and slower in the calm ones.
 	const double Usual = Mods.Pace == 0 ? 4 : Mods.Pace == 1 ? 5 : 6.5;
-	const Pacing Pace = Mods.bMemory ? Pacing() : SongPacing(Setup, Grid);
+	const Pacing Pace = SongPacing(Setup, Grid);
 	auto SpeedAt = [&](double Time) { return Usual * (1 + SpeedRange * Pace.At(Time)); };
 	for (Note& N : Out.Notes) { N.Speed = SpeedAt(N.Time); N.Position.Z = HitZ - N.Speed * Lead; }
 	if (Grid.size() >= 10) AddStage(Setup, Grid, Out);
@@ -1231,7 +1209,6 @@ void Game::Retune(Chart Made, double From)
 	double Latest = -1e9;
 	for (Note& N : Visible)
 	{
-		N.bCall = N.bEcho = false;
 		N.Bleep = 0;
 		Latest = std::max(Latest, N.Time);
 	}

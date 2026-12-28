@@ -287,7 +287,7 @@ void AJiggaPawn::BeginPlay()
 		TEXT("Level0"), TEXT("Level1"), TEXT("Level2"), TEXT("Hand0"), TEXT("Hand1"), TEXT("Hand2"),
 		TEXT("Restart"), TEXT("Songs"), TEXT("Wave0"), TEXT("Wave1"), TEXT("Wave2"), TEXT("Pin"), TEXT("Play"), TEXT("Gear"), TEXT("Power"), TEXT("Speaker"), TEXT("Bin"),
 		TEXT("Arrow"), TEXT("Back"), TEXT("Cross"), TEXT("Swing"), TEXT("Quick"),
-		TEXT("Walls"), TEXT("Bomb"), TEXT("Energy"), TEXT("Trail"), TEXT("Drop"), TEXT("Memory"), TEXT("Slow"), TEXT("Start"), TEXT("More"),
+		TEXT("Walls"), TEXT("Bomb"), TEXT("Energy"), TEXT("Trail"), TEXT("Drop"), TEXT("Slow"), TEXT("Start"), TEXT("More"),
 		TEXT("Mic"), TEXT("Lyrics"), TEXT("Swears"), TEXT("Voice"), TEXT("Words"), TEXT("Tap") })
 	{
 		const FString Path = FPaths::ProjectContentDir() / TEXT("MenuArt/Orbit") / (FString(Name) + TEXT(".png"));
@@ -448,7 +448,11 @@ void AJiggaPawn::LoadPrefs()
 	World = FMath::Clamp(World, 0, int32(UE_ARRAY_COUNT(Worlds)));
 	for (int32& Each : Dyed) Each = FMath::Clamp(Each, 0, int32(UE_ARRAY_COUNT(Dyes)) - 1);
 	if (Dyed[0] == Dyed[1]) { Dyed[0] = 0; Dyed[1] = 1; }
-	for (int32 I = 0; I < 3; I++) Int(*FString::Printf(TEXT("Modifiers%d"), I), Changes[I]);
+	for (int32 I = 0; I < 3; I++) 
+	{
+		Int(*FString::Printf(TEXT("Modifiers%d"), I), Changes[I]);
+		Changes[I] &= ~(1 << 12); // Memory, which is gone
+	}
 	Int(TEXT("WordModel"), Models.Words);
 	Int(TEXT("VoiceModel"), Models.Voice);
 	Int(TEXT("Swears"), Models.Swears);
@@ -652,7 +656,8 @@ jigga::Modifiers AJiggaPawn::Mods() const
 	jigga::Modifiers M = jigga::UsualFor(jigga::Difficulty(Level));
 	bool* Switches[] = { &M.bArrows, &M.bStrict, &M.bSwings, &M.bQuick, &M.bDoubles };
 	for (int32 I = 0; I < 5; I++) if (Changes[Level] >> I & 1) *Switches[I] = !*Switches[I];
-	bool* Others[] = { &M.bWalls, &M.bBombs, &M.bEnergy, &M.bTrails, &M.bDrop, &M.bMemory, &M.bBleeps };
+	bool bGone = false; // Its place was Memory's, and players' saved choices count on the order
+	bool* Others[] = { &M.bWalls, &M.bBombs, &M.bEnergy, &M.bTrails, &M.bDrop, &bGone, &M.bBleeps };
 	for (int32 I = 0; I < 7; I++) if (Changes[Level] >> (I + 7) & 1) *Others[I] = !*Others[I];
 	M.Pace = (M.Pace + (Changes[Level] >> 5 & 3)) % 3;
 	return M;
@@ -1032,7 +1037,7 @@ void AJiggaPawn::Press(const FJiggaCanvas::FButton& Button)
 	else if (Changes[Level] != Was)
 	{
 		const jigga::Modifiers New = Mods();
-		auto Count = [](const jigga::Modifiers& M) { return M.bArrows + M.bStrict + M.bSwings + M.bQuick + M.bDoubles + M.bWalls + M.bBombs + M.bEnergy + M.bTrails + M.bDrop + M.bMemory + M.bBleeps; };
+		auto Count = [](const jigga::Modifiers& M) { return M.bArrows + M.bStrict + M.bSwings + M.bQuick + M.bDoubles + M.bWalls + M.bBombs + M.bEnergy + M.bTrails + M.bDrop + M.bBleeps; };
 		Sound = Count(New) > Count(Old) ? TEXT("On") : TEXT("Off");
 	}
 	Audio->Cue(Sound, .5f);
@@ -1054,7 +1059,7 @@ void AJiggaPawn::PressButtons(float Dt)
 		// Go back while the song loads, then change and restore a modifier.
 		{ EMode::Menu, RightTrigger, TEXT("PLAY") }, { EMode::Loading, BackButton, nullptr, 0.1f }, { EMode::Menu, RightTrigger, TEXT("PLAY") },
 		{ EMode::Loading, RightTrigger, TEXT("Arrows") }, { EMode::Loading, LeftTrigger, TEXT("Block speed") }, { EMode::Loading, RightTrigger, TEXT("More") },
-		{ EMode::Loading, RightTrigger, TEXT("Bombs") }, { EMode::Loading, LeftTrigger, TEXT("Memory") }, { EMode::Loading, RightTrigger, TEXT("More") },
+		{ EMode::Loading, RightTrigger, TEXT("Bombs") }, { EMode::Loading, LeftTrigger, TEXT("Energy") }, { EMode::Loading, RightTrigger, TEXT("More") },
 		{ EMode::Loading, RightTrigger, TEXT("Bleeps") }, { EMode::Loading, LeftTrigger, TEXT("More") },
 		{ EMode::Loading, RightTrigger, TEXT("Song speed") }, { EMode::Loading, RightTrigger, TEXT("Start from") }, { EMode::Loading, RightTrigger, TEXT("Reset") },
 		// Tap on the beat, then between beats, then go back to what the game found.
@@ -1516,9 +1521,7 @@ void AJiggaPawn::ShowCubes(double Time)
 			if (I == Cubes.Num()) break;
 			const FCube& Cube = Cubes[I++];
 			const double Eta = N.Time - Time;
-			double Size = FMath::Min3(1.0, (jigga::Lead - Eta) * 4, 1 + Eta * 6);
-			// A phrase to play from memory shows only a glimpse, far away.
-			if (N.bEcho) Size = FMath::Min(Size, (Eta - 1.45) * 5);
+			const double Size = FMath::Min3(1.0, (jigga::Lead - Eta) * 4, 1 + Eta * 6);
 			const jigga::Vec Off = jigga::Entry(N, Eta);
 			const FVector At = ::ToWorld(N.Position.X + Off.X, N.Position.Y + Off.Y, FMath::Min(N.Position.Z, -0.62));
 			const FVector Scale(FMath::Max(0.001, jigga::CubeSize * Size));
@@ -1542,7 +1545,7 @@ void AJiggaPawn::ShowCubes(double Time)
 			Mark->SetVisibility(true);
 			(bAny ? Cube.Arrow : Cube.Dot)->SetVisibility(false);
 			if (N.Bleep) Mark->SetVisibility(false);
-			if (N.bEcho || Eta > 0.54 || Eta < -0.09 || J == Targets.Num()) continue;
+			if (Eta > 0.54 || Eta < -0.09 || J == Targets.Num()) continue;
 			TargetSkins[J]->SetVectorParameterValue(TEXT("Tint"), FMath::Lerp(Neon[N.Side], White, .5f) * FMath::Min(1.0, (0.54 - Eta) * 6));
 			Targets[J]->SetWorldLocationAndRotation(::ToWorld(N.Position.X, N.Position.Y, jigga::HitZ), Tilt);
 			Targets[J++]->SetVisibility(true);
@@ -1583,14 +1586,7 @@ void AJiggaPawn::DrawHud(double Time)
 {
 	const FString Left = Clock(Current().Duration - FMath::Max(0.0, FMath::FloorToDouble(Time)));
 	FString Note = AreSabersTracked() ? Feedback : TEXT("Bring your controllers into view");
-	if (Game->Visible.size() && AreSabersTracked())
-	{
-		// Say when to remember, even over praise. Only a mistake matters more.
-		const jigga::Note& Next = Game->Visible[0];
-		const FString Memory = Next.bEcho ? TEXT("FROM MEMORY") : Next.bCall ? TEXT("REMEMBER THIS") : TEXT("");
-		if (!Memory.IsEmpty() && (Note.IsEmpty() || Note.Contains(TEXT("+")))) Note = Memory;
-		else if (Note.IsEmpty() && BuildUp > 0) Note = TEXT("GET READY");
-	}
+	if (Note.IsEmpty() && BuildUp > 0 && Game->Visible.size() && AreSabersTracked()) Note = TEXT("GET READY");
 	const int32 Power = Mods().bEnergy ? FMath::CeilToInt(Game->Energy * 160) : -1;
 	const auto& Song = Current();
 	const double Heard = Time + DelayMs * .001;

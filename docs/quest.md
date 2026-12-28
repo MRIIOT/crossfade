@@ -28,7 +28,7 @@ Move either thumbstick right or down for later songs and left or up for earlier 
 
 Select **Play** to stop the preview and open the modifiers. The song loads meanwhile, and the spinning ring follows its progress. A song whose beat is already saved is ready almost at once. Point at a dial to see what it does and pull the trigger to switch it, then select **Play** again to start. If the song is still loading, it starts as soon as it is ready. **Back** or B/Y returns to your library.
 
-The round arrow at the right turns between four pages. **Blocks** has arrows, scoring, doubles and speed. **Stage** has walls, bombs, energy, trails, the drop and memory. **Words** has bleeps. **Practice** slows the song down, starts it partway through or lets you tap the beat, and lasts until you choose another song. **Reset** puts all three back.
+The round arrow at the right turns between four pages. **Blocks** has arrows, scoring, doubles and speed. **Stage** has walls, bombs, energy, trails and the drop. **Words** has bleeps. **Practice** slows the song down, starts it partway through or lets you tap the beat, and lasts until you choose another song. **Reset** puts all three back.
 
 On pause, the ring around the record marks your position in the song. **Resume** continues there, **Restart** starts the level over, and **Songs** returns to your library.
 

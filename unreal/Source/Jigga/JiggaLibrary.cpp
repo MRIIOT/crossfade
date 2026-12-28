@@ -576,7 +576,6 @@ void AJiggaPawn::DrawModifiers()
 			{ TEXT("Energy"), TEXT("ENERGY"), TEXT("Run out and the song ends"), TEXT("Energy"), 60, Now.bEnergy, 9 },
 			{ TEXT("Trails"), TEXT("TRAILS"), TEXT("Follow long sounds with a saber"), TEXT("Trail"), 66, Now.bTrails, 10 },
 			{ TEXT("The drop"), TEXT("THE DROP"), TEXT("Quiet build-ups, then a burst"), TEXT("Drop"), 60, Now.bDrop, 11 },
-			{ TEXT("Memory"), TEXT("MEMORY"), TEXT("Repeat phrases without seeing them"), TEXT("Memory"), 64, Now.bMemory, 12 },
 		},
 		{
 			{ TEXT("Bleeps"), TEXT("BLEEPS"), !Models.Filter() ? TEXT("Turn on Swear words to use this") : Words && Words->IsLearning() ? TEXT("Starts once the song is learned") : TEXT("Slash hidden words with every saber"),

@@ -60,7 +60,6 @@ struct Modifiers
 	bool bEnergy = true;    // The song ends if it runs out
 	bool bTrails = true;    // Follow long sounds after cutting their block
 	bool bDrop = true;      // Thin out the build-up, then use both sabers
-	bool bMemory = false;   // Repeat a phrase without seeing its blocks
 	bool bBleeps = true;    // Slash a censored word with every saber
 };
 Modifiers UsualFor(Difficulty Level);
@@ -100,7 +99,6 @@ struct Note { int Id; double Time; Hand Side; Vec Position; int Cut = AnyWay; do
 	double Hold = 0; Vec End;    // Seconds to follow its trail, and the block where that ends
 	int EndFlow = AnyWay;        // Which way that block is cut
 	double SwayX = 0, SwayY = 0; // How far its path swings to the side and up, and back
-	bool bCall = false, bEcho = false; // A phrase to remember, and its hidden repeat
 	int Bleep = 0;               // Blocks sharing a number are one censored word
 	double Touched = 0, Turned = 0; // The fastest a blade touched it, and how far from the arrow a wrong swing was
 };

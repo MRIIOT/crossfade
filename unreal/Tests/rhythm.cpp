@@ -218,7 +218,7 @@ void OutOfView()
 	Check(Worst < 0.6 * Frozen && Leap < 0.06, "out of view, a hand is " + std::to_string(Worst) + " m off, or " + std::to_string(Frozen) + " if left alone, and leaps " + std::to_string(Leap));
 }
 
-// Walls, bombs, energy, trails, drops, memory and practice.
+// Walls, bombs, energy, trails, drops and practice.
 // Censored words call for every saber, with nothing else around them.
 void Bleeps()
 {
@@ -230,17 +230,15 @@ void Bleeps()
 	for (int L = 0; L < 3; L++)
 		for (int Sabers : { 2, 1 })
 			for (double Slow : { 1.0, 1.25 })
-				for (bool bMemory : { false, true })
 				{
 					O.Level = Difficulty(L);
 					O.Sabers = Sabers;
 					O.Slow = Slow;
 					Modifiers M = UsualFor(O.Level);
 					M.bWalls = M.bBombs = M.bTrails = M.bEnergy = true;
-					M.bMemory = bMemory;
 					O.Chosen = M;
 					O.Swears = Times;
-					const std::string Name = "bleeps, level " + std::to_string(L) + (Sabers == 1 ? ", one saber" : "") + (bMemory ? ", memory" : "") + ": ";
+					const std::string Name = "bleeps, level " + std::to_string(L) + (Sabers == 1 ? ", one saber" : "") + ": ";
 					if (Slow == 1) CheckPlayable(Name, O);
 					const Chart Made = MakeLevel(O);
 					std::vector<double> Found;
@@ -250,7 +248,7 @@ void Bleeps()
 						if (!N.Bleep) continue;
 						Blocks++;
 						if (Found.empty() || Found.back() != N.Time) Found.push_back(N.Time);
-						Check(N.Cut == AnyWay && !N.Hold && !N.bEcho && !N.bCall, Name + "a censored word isn't an ordinary block");
+						Check(N.Cut == AnyWay && !N.Hold, Name + "a censored word isn't an ordinary block");
 						for (const Note& Other : Made.Notes)
 							Check(Other.Bleep == N.Bleep || Other.Time + Other.Hold <= N.Time - (BleepClear - 0.001) * Slow || Other.Time >= N.Time + (BleepClear - 0.001) * Slow, Name + "a block crowds a censored word");
 						for (const Wall& W : Made.Walls) Check(W.To < N.Time - 0.3 || W.From > N.Time + 0.3, Name + "a wall crowds a censored word");
@@ -291,7 +289,7 @@ void Bleeps()
 					for (size_t I = 0; I < Off.Notes.size() && bSame; I++) bSame = Off.Notes[I].Time == None.Notes[I].Time && !Off.Notes[I].Bleep;
 					Check(bSame, Name + "switching bleeps off isn't the same as having none");
 				}
-	printf("Bleeps: checked at every level, with one and two sabers, slowed and from memory\n");
+	printf("Bleeps: checked at every level, with one and two sabers and slowed\n");
 }
 
 void Elements()
@@ -383,32 +381,6 @@ void Elements()
 		};
 		Check(Play(O, Drag, Dodge).BombsHit >= 0.8 * Made.Bombs.size(), Name + "bombs didn't notice a saber");
 
-		// Memory: every hidden phrase copies the one before it.
-		O.Chosen = UsualFor(O.Level);
-		O.Chosen->bMemory = true;
-		std::vector<Note> Call, Echo;
-		int Phrases = 0;
-		bool bSame = true;
-		auto Compare = [&]
-		{
-			if (Echo.empty()) return;
-			Phrases++;
-			bSame &= Call.size() == Echo.size();
-			for (size_t I = 0; I < Call.size() && I < Echo.size(); I++)
-				bSame &= Call[I].Side == Echo[I].Side && Call[I].Cut == Echo[I].Cut && Call[I].Position.X == Echo[I].Position.X && Call[I].Position.Y == Echo[I].Position.Y
-					&& std::abs((Echo[I].Time - Echo[0].Time) - (Call[I].Time - Call[0].Time)) < 0.03;
-			Call.clear(); Echo.clear();
-		};
-		for (const Note& N : MakeChart(O))
-		{
-			if (N.bCall) { Compare(); Call.push_back(N); }
-			else if (N.bEcho) Echo.push_back(N);
-			else Compare();
-		}
-		Compare();
-		Check(Phrases >= 3 && bSame, Name + std::to_string(Phrases) + " hidden phrases" + (bSame ? "" : ", and one differs from its call"));
-		CheckPlayable("memory", O);
-
 		// Practice: the same level, slower or from partway in.
 		O.Chosen.reset();
 		const std::vector<Note> Usual = MakeChart(O);
@@ -417,14 +389,6 @@ void Elements()
 		bool bScaled = Usual.size() == Slower.size();
 		for (size_t I = 0; I < Usual.size() && bScaled; I++) bScaled &= std::abs(Slower[I].Time - 1.5 * Usual[I].Time) < 1e-6 && Slower[I].Cut == Usual[I].Cut;
 		Check(bScaled, Name + "slower practice changes the blocks");
-		for (O.StartAt = 5; O.StartAt < 55; O.StartAt += 1.5)
-		{
-			O.Chosen = UsualFor(O.Level);
-			O.Chosen->bMemory = true;
-			bool bShown = false;
-			for (const Note& N : MakeChart(O)) { bShown |= N.bCall; Check(bShown || !N.bEcho, "a phrase from memory was never shown"); }
-			O.Chosen.reset();
-		}
 		O.StartAt = 45;
 		const Chart Late = MakeLevel(O);
 		Check(Late.Notes.size() && Late.Notes[0].Time >= 47.2 && Late.Notes.size() < Slower.size(), Name + "practice starts in the wrong place");
@@ -802,9 +766,9 @@ void Test()
 					O.Level = Difficulty(L);
 					O.Sabers = Sabers;
 					Modifiers M{ (Mask & 1) != 0, (Mask & 2) != 0, (Mask & 4) != 0, (Mask & 8) != 0, (Mask & 16) != 0, Mask / 32 };
-					// Spread the 64 combinations of the rest across these.
-					const int Rest = (Mask * 37 + L * 11 + Sabers * 5) % 64;
-					M.bWalls = Rest & 1; M.bBombs = Rest & 2; M.bEnergy = Rest & 4; M.bTrails = Rest & 8; M.bDrop = Rest & 16; M.bMemory = Rest & 32;
+					// Spread the 32 combinations of the rest across these.
+					const int Rest = (Mask * 37 + L * 11 + Sabers * 5) % 32;
+					M.bWalls = Rest & 1; M.bBombs = Rest & 2; M.bEnergy = Rest & 4; M.bTrails = Rest & 8; M.bDrop = Rest & 16;
 					O.Chosen = M;
 					const std::string Name = "modifiers " + std::to_string(Mask);
 					if (!Each.Heard.Flux.empty()) CheckPlayable(Name, O);
@@ -1061,18 +1025,14 @@ void Report(Difficulty Level, int Count, char** Files)
 		O.Chosen = UsualFor(Level);
 		O.Chosen->bWalls = O.Chosen->bBombs = true;
 		const Chart Made = MakeLevel(O);
-		int Trails = 0, Ducks = 0, Echoes = 0;
+		int Trails = 0, Ducks = 0;
 		for (const Note& N : Made.Notes) Trails += N.Hold > 0;
 		for (const Wall& W : Made.Walls) Ducks += !W.Side;
-		O.Chosen->bMemory = true;
-		for (const Note& N : MakeChart(O)) Echoes += N.bEcho;
-		printf("  %-27s %3d walls (%d ducks)  %3d bombs  %3d trails  %4d blocks from memory  drops at", S.Name.c_str(), (int)Made.Walls.size(), Ducks, (int)Made.Bombs.size(), Trails, Echoes);
+		printf("  %-27s %3d walls (%d ducks)  %3d bombs  %3d trails  drops at", S.Name.c_str(), (int)Made.Walls.size(), Ducks, (int)Made.Bombs.size(), Trails);
 		for (const Drop& D : Made.Drops) printf(" %d:%02d", int(D.Time) / 60, int(D.Time) % 60);
 		printf("\n");
 		O.Chosen->bEnergy = true;
 		CheckPlayable(S.Name + ", everything on", O);
-		O.Chosen->bMemory = false;
-		CheckPlayable(S.Name + ", everything but memory", O);
 	}
 
 	printf("\n3. How do the cuts go?\n  %-27s", "song");

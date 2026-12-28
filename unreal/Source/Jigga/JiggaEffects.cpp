@@ -458,7 +458,7 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 		for (const jigga::Note& N : Game->Visible)
 		{
 			const double Eta = N.Time - Time;
-			if (N.Cut == jigga::AnyWay || N.bEcho || N.Bleep || bShown[N.Side] || Eta < .02) continue;
+			if (N.Cut == jigga::AnyWay || N.Bleep || bShown[N.Side] || Eta < .02) continue;
 			bShown[N.Side] = true;
 			double Before = -100;
 			for (const jigga::Note& Each : Game->Notes)
@@ -551,7 +551,7 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 			HummingHz[N.Side] = 0;
 			if (FMath::FRand() < Dt * 90 * Grip) Lights.Spark(Held, FMath::VRand() * 200, FMath::RandBool() ? White : Neon[N.Side], .3f, 1);
 		};
-		for (const jigga::Note& N : Game->Visible) if (N.Hold > 0 && !N.bEcho) Ribbon(N, false, 0);
+		for (const jigga::Note& N : Game->Visible) if (N.Hold > 0) Ribbon(N, false, 0);
 		for (const jigga::Game::Trail& Each : Game->Trails) Ribbon(Each.Note, true, float(Each.Grip));
 		// Its light runs up the saber that touches it.
 		for (int32 H = 0; H < 2; H++)
