@@ -226,6 +226,7 @@ private:
 	int32 LyricVersion = 0;
 	FString LyricKey;
 	double LearnedAt = 0;
+	double LyricsAt = 0; // When they arrived, to fade them in
 	TSharedPtr<SJiggaPanel> LyricPanel;
 	UPROPERTY() TObjectPtr<UWidgetComponent> LyricCard;
 	std::vector<double> Taps;
@@ -274,6 +275,13 @@ private:
 	double GlitchAt = -100;
 	int32 LastBleep = 0;
 	void Prepare();
+	void PrepareLyrics();
+	void DropPrepared();
+	TUniquePtr<FJiggaWords> PrepWords; // Learning a song's lyrics before it is played
+	TFuture<void> PrepRetired;
+	bool bPrepLyrics = false;
+	FString PrepChosen;
+	double PrepChosenAt = 0;
 	TFuture<void> Retired;
 	TFuture<std::shared_ptr<FJiggaTrack>> PrepPending;
 	std::shared_ptr<std::atomic<bool>> PrepStop;

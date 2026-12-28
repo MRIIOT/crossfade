@@ -99,6 +99,7 @@ void AJiggaPawn::DeleteSong()
 	}
 	IFileManager::Get().Delete(*ArtPath(Selected));
 	ForgetSong(Selected);
+	if (PrepWords && PrepFile == Selected) { DropPrepared(); PrepRetired.Wait(); }
 	FJiggaWords::Forget(Selected);
 	FJiggaAudio::Forget(Selected);
 	IFileManager::Get().Delete(*(ArtPath(Selected) + TEXT(".url")));
@@ -112,6 +113,9 @@ void AJiggaPawn::RelearnSong()
 	Audio->Preview();
 	// The last play may still be finishing its work, and would save it again.
 	if (Retired.IsValid()) Retired.Wait();
+	if (PrepPending.IsValid() && PrepFile == Selected) *PrepStop = true;
+	DropPrepared();
+	if (PrepRetired.IsValid()) PrepRetired.Wait();
 	FJiggaWords::Forget(Selected);
 	LyricsAsked.Remove(Selected);
 	FJiggaAudio::Forget(Selected);
@@ -120,7 +124,7 @@ void AJiggaPawn::RelearnSong()
 	UE_LOG(LogJiggaLibrary, Display, TEXT("Relearning '%s': words known %d, clean copy %d, beat known %d"), *FJiggaAudio::TitleOf(Selected),
 		int32(FJiggaWords::KnownSwears(Selected, Models.Words).size()), !FJiggaWords::CleanCopy(Selected, Models.Words).IsEmpty(), FJiggaAudio::IsKnown(Selected));
 	PreviewSelected();
-	Message = Models.Words ? TEXT("Cleared. Play the song to learn its words again.") : TEXT("Cleared. Finding the beat again.");
+	Message = Models.Words ? TEXT("Cleared. Learning its words again.") : TEXT("Cleared. Finding the beat again.");
 }
 
 void AJiggaPawn::ToggleSearch()
@@ -659,7 +663,7 @@ void AJiggaPawn::DrawModifiers()
 			C.Box(479 + 20 * FMath::Cos(Angle), 684 + 20 * FMath::Sin(Angle), 8, 8, FLinearColor(0.04f, 0.94f, 1.f, FMath::Square(1.f - J / 21.f)), 4);
 		}
 	}
-	const FString Status = Detail ? Detail : SlowPending.IsValid() ? TEXT("Slowing the song down...") : !Wait.IsEmpty() ? *Wait : !Trouble.IsEmpty() ? *Trouble : Track && Words && Words->IsLearning() && !Words->IsDone() ? TEXT("Ready. Learns words as you play") : Track ? TEXT("Ready when you are") : bStartWhenReady ? TEXT("Starting when ready...")
+	const FString Status = Detail ? Detail : SlowPending.IsValid() ? TEXT("Slowing the song down...") : !Wait.IsEmpty() ? *Wait : !Trouble.IsEmpty() ? *Trouble : Track && Words && Words->IsLearning() && !Words->IsDone() ? Models.HasLyrics() ? TEXT("Ready. Lyrics will join partway") : TEXT("Ready. Learns words as you play") : Track ? TEXT("Ready when you are") : bStartWhenReady ? TEXT("Starting when ready...")
 		: Pending.IsValid() && PendingFile != Selected ? TEXT("Waiting...") : Stage == FJiggaAudio::EStage::Decode ? TEXT("Decoding audio...")
 		: Stage == FJiggaAudio::EStage::Analyze ? TEXT("Analyzing rhythm...") : TEXT("Preparing playback...");
 	C.Text(Status, bBusy ? 688 : 662, 688, 27, !bBusy && !Detail ? Cyan : Snow, bBusy ? 344 : 400);

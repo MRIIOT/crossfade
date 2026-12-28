@@ -49,8 +49,10 @@ bool FJiggaWords::HasVoiceModel()
 FJiggaWords::FJiggaWords(std::shared_ptr<FJiggaTrack> InTrack, const FJiggaModels& InModels) : Models(InModels), Track(InTrack)
 {
 	bChanges = Models.Filter() || Models.HasKaraoke();
-	bLearning = (Models.HasLyrics() || Models.Filter()) && !LoadWords();
 	if (Models.HasLyrics()) LoadLyrics();
+	// Published lyrics that already fit don't need the words that were heard.
+	const bool bKnown = (Models.HasLyrics() || Models.Filter()) && LoadWords();
+	bLearning = !bKnown && (Models.Filter() || (Models.HasLyrics() && Lyrics.empty()));
 	Thread = FRunnableThread::Create(this, TEXT("JiggaWords"), 0, TPri_BelowNormal);
 }
 
@@ -63,7 +65,8 @@ FJiggaWords::~FJiggaWords()
 bool FJiggaWords::GetWords(std::vector<jigga::Word>& Out, int32& Version)
 {
 	std::lock_guard<std::mutex> Guard(Lock);
-	if (bLearning || Version == Changes) return false;
+	// What a model has heard isn't safe to read until it has finished.
+	if ((bLearning && !bDone && Lyrics.empty()) || Version == Changes) return false;
 	Version = Changes;
 	Out = Lyrics.size() ? Lyrics : Words;
 	return true;
@@ -180,6 +183,13 @@ FString FJiggaWords::FoundFile(const FString& Id)
 	return FPaths::ProjectSavedDir() / TEXT("Words") / FString::Printf(TEXT("%08x_found.txt"), GetTypeHash(Id));
 }
 
+bool FJiggaWords::IsFitted(const FString& Id)
+{
+	TArray<FString> Files;
+	IFileManager::Get().FindFiles(Files, *(FPaths::ProjectSavedDir() / TEXT("Words") / FString::Printf(TEXT("%08x_*_lyrics_v1.txt"), GetTypeHash(Id))), true, false);
+	return Files.Num() > 0;
+}
+
 FString FJiggaWords::LyricFile() const
 {
 	return FPaths::ProjectSavedDir() / TEXT("Words") / FString::Printf(TEXT("%08x_%lld_lyrics_v1.txt"), GetTypeHash(Track->Id), int64(Track->Samples.size() / 2));
@@ -286,6 +296,8 @@ uint32 FJiggaWords::Run()
 	}
 	Listener.reset();
 	Voice.reset();
+	Original = {};
+	Alone = {};
 	return 0;
 }
 
@@ -321,6 +333,10 @@ void FJiggaWords::Learn()
 	if (bStop) return;
 	Part = 1;
 	bDone = true;
+	{
+		std::lock_guard<std::mutex> Guard(Lock);
+		Changes++;
+	}
 	if (Models.Filter() == 1 && WaitForAll()) MakeCopy(false);
 }
 

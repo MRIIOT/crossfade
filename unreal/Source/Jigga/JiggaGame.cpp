@@ -369,7 +369,9 @@ void AJiggaPawn::EndPlay(const EEndPlayReason::Type Reason)
 	if (Pending.IsValid()) Pending.Wait();
 	if (SlowPending.IsValid()) SlowPending.Wait();
 	Words.Reset();
+	PrepWords.Reset();
 	if (Retired.IsValid()) Retired.Wait();
+	if (PrepRetired.IsValid()) PrepRetired.Wait();
 	Audio.Reset();
 	Super::EndPlay(Reason);
 }
@@ -625,11 +627,20 @@ void AJiggaPawn::Prepare()
 	{
 		const auto Done = PrepPending.Get();
 		PrepPending.Reset();
-		if (!Done->Error.IsEmpty() && !*PrepStop) PrepSkip.Add(PrepFile);
+		if (!Done->Error.IsEmpty()) { if (!*PrepStop) PrepSkip.Add(PrepFile); }
+		else if (bPrepLyrics && !*PrepStop && Mode == EMode::Menu)
+		{
+			// Only the words matter here. What to do about them is up to the play.
+			FJiggaModels Only = Models;
+			Only.Swears = 0;
+			Only.bKaraoke = false;
+			PrepWords = MakeUnique<FJiggaWords>(Done, Only);
+		}
 	}
 	if (Mode != EMode::Menu)
 	{
 		if (PrepPending.IsValid()) *PrepStop = true;
+		DropPrepared();
 		return;
 	}
 	const double Now = FPlatformTime::Seconds();
@@ -640,13 +651,51 @@ void AJiggaPawn::Prepare()
 	for (const FString& File : Order)
 	{
 		if (File.IsEmpty() || !Songs.Contains(File) || PrepSkip.Contains(File) || FJiggaAudio::IsKnown(File)) continue;
+		// A new song's beat matters more than another song's lyrics.
+		DropPrepared();
+		bPrepLyrics = false;
 		PrepFile = File;
 		PrepStop = std::make_shared<std::atomic<bool>>(false);
 		LoadStage.store(FJiggaAudio::EStage::Decode);
 		PrepPending = Async(EAsyncExecution::Thread, [Path = FJiggaAudio::MusicFolder() / File, Stage = &LoadStage, Stop = PrepStop] { return FJiggaAudio::Load(Path, *Stage, Stop); });
 		return;
 	}
-	PrepNext = Now + 10;
+	PrepNext = Now + 3;
+	PrepareLyrics();
+}
+
+/** Stop learning ahead. Whatever was heard so far is saved. */
+void AJiggaPawn::DropPrepared()
+{
+	if (!PrepWords) return;
+	if (PrepRetired.IsValid()) PrepRetired.Wait();
+	PrepRetired = Async(EAsyncExecution::Thread, [Old = MoveTemp(PrepWords)]() mutable { Old.Reset(); });
+}
+
+/** Once every beat is known, get lyrics ready too, so that the first play has them from the start. */
+void AJiggaPawn::PrepareLyrics()
+{
+	const double Now = FPlatformTime::Seconds();
+	if (PrepChosen != Selected) { PrepChosen = Selected; PrepChosenAt = Now; }
+	// It needs whatever lyrics were found, so a song waits for those.
+	auto Wants = [this](const FString& File) { return !File.IsEmpty() && File != Pinned && Songs.Contains(File) && !PrepSkip.Contains(File) && FPaths::FileExists(FJiggaWords::FoundFile(File)) && !FJiggaWords::IsFitted(File); };
+	if (PrepWords)
+	{
+		const bool bFailed = !PrepWords->Problem().IsEmpty();
+		if (bFailed || (PrepWords->IsDone() && !FJiggaWords::IsFitted(PrepFile))) PrepSkip.Add(PrepFile);
+		// The chosen song goes first, unless the player is still looking around.
+		const bool bOther = PrepFile != Selected && Now - PrepChosenAt > 3 && Wants(Selected);
+		if (!bFailed && !bOther && !PrepWords->IsDone() && Models.HasLyrics() && PrepWords->Models.Words == Models.Words) return;
+		DropPrepared();
+	}
+	if (!Models.HasLyrics() || (PrepRetired.IsValid() && !PrepRetired.IsReady())) return;
+	const FString* Next = Wants(Selected) ? &Selected : Songs.FindByPredicate(Wants);
+	if (!Next) return;
+	PrepFile = *Next;
+	bPrepLyrics = true;
+	PrepStop = std::make_shared<std::atomic<bool>>(false);
+	LoadStage.store(FJiggaAudio::EStage::Decode);
+	PrepPending = Async(EAsyncExecution::Thread, [Path = FJiggaAudio::MusicFolder() / PrepFile, Stage = &LoadStage, Stop = PrepStop] { return FJiggaAudio::Load(Path, *Stage, Stop); });
 }
 
 jigga::Modifiers AJiggaPawn::Mods() const
@@ -1194,7 +1243,11 @@ void AJiggaPawn::Tick(float Dt)
 	if (Words)
 	{
 		Words->SetPlayhead(Mode == EMode::Playing || Mode == EMode::Tapping ? FMath::Max(0., Audio->SongTimeAt(FJiggaAudio::HostNow()) / (Mode == EMode::Playing ? Slowness() : 1)) : -1);
-		if (Models.HasLyrics() && Words->GetWords(Lyrics, LyricVersion)) LyricRows = jigga::LyricLines(Lyrics);
+		if (Models.HasLyrics() && Words->GetWords(Lyrics, LyricVersion))
+		{
+			if (LyricRows.empty() && Mode == EMode::Playing) LyricsAt = FPlatformTime::Seconds();
+			LyricRows = jigga::LyricLines(Lyrics);
+		}
 	}
 
 	double Time = Mode == EMode::Playing ? SongTime() : PausedAt;
@@ -1328,10 +1381,11 @@ void AJiggaPawn::Tick(float Dt)
 	MenuCard->SetVisibility(!bPlaying);
 	MenuPanel->SetNod(Mode == EMode::Menu && !bSearching && !bSettings && NodSheet ? Audio->PreviewNod() : 0.f);
 	HudCard->SetVisibility(bPlaying);
-	const bool bLearning = bPlaying && Words && Words->IsLearning();
+	const bool bLearning = bPlaying && Words && Words->IsLearning() && LyricRows.empty();
 	LyricCard->SetVisibility(bPlaying && (bLearning || LyricRows.size()));
 	if (bLearning) DrawLearning();
 	else if (bPlaying && LyricRows.size()) DrawLyrics(Time);
+	LyricCard->SetTintColorAndOpacity(FLinearColor(1, 1, 1, bLearning ? 1.f : float(FMath::SmoothStep(0., 1.5, FPlatformTime::Seconds() - LyricsAt))));
 	if (bPlaying) DrawHud(Time);
 	else DrawMenu();
 

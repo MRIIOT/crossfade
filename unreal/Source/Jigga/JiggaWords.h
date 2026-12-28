@@ -45,6 +45,8 @@ public:
 	static FString CleanCopy(const FString& Id, int32 Model);
 	/** Where published lyrics are kept once they have been found, to be fitted to the song. Empty if there were none. */
 	static FString FoundFile(const FString& Id);
+	/** Whether a song's lyrics have been fitted, even if none did. */
+	static bool IsFitted(const FString& Id);
 	/** Remove what was saved for a song. */
 	static void Forget(const FString& Id);
 
@@ -62,7 +64,7 @@ public:
 	float Progress() const { return FMath::Clamp(Part.load(), 0.f, 1.f); }
 	/** Where the song is playing, in seconds, or below zero if it isn't. */
 	void SetPlayhead(double Time) { Playhead = Time; }
-	/** Copies the words if they are known and there are more than last time. */
+	/** Copies the words once they are known, which can be partway through a play that is for learning. */
 	bool GetWords(std::vector<jigga::Word>& Out, int32& Version);
 	const FJiggaModels Models;
 	/** Why it stopped, if it did. */
