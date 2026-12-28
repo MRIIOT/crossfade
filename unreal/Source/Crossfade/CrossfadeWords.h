@@ -95,6 +95,8 @@ private:
 	bool WaitForAll();
 	/** While a song plays, leave its first seconds to the game and the decoder. */
 	void LetDecode();
+	/** The parts of the song to hide. Reversed ones can be heard, so they are kept to the swear word itself. */
+	std::vector<crossfade::Span> ToHide() { return Models.Filter() == 3 ? crossfade::SwearWords(Words, PublishedWords()) : crossfade::SwearSpans(Words, PublishedWords()); }
 	/** The words to take swearing from: published ones, if they fit. */
 	std::vector<crossfade::Word> PublishedWords();
 	/** While learning, hide the swear words found so far, except where the player is. */

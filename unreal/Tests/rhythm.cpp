@@ -606,6 +606,10 @@ void Words()
 	Check(SwearStarts(W, Printed).size() == 4 && SwearStarts(W, {}).size() == 3, "swear words counted twice");
 	const auto Lines = LyricLines(W);
 	Check(Lines.size() == 2 && Lines[0].second == 4 && Lines[1].first == 4 && Lines[1].second == 6, "lyric lines");
+	// What is reversed can be heard, so it stays off the words on either side, and a word that was both heard and published counts once.
+	const std::vector<Word> Close{ { 1, 1.3, "you" }, { 1.3, 1.6, "fucking" }, { 1.6, 1.9, "shit" }, { 1.9, 2.4, "know" }, { 5, 5.02, "damn" } };
+	const auto Alone = SwearWords(Close, { { 1.35, 1.6, "fucking" }, { 1.7, 1.9, "shit" }, { 8, 8.4, "ass" } });
+	Check(Alone.size() == 4 && Alone[0].Start > 1.25 && Alone[0].End <= Alone[1].Start && Alone[1].End < 1.95 && Alone[2].End > 5.19 && Alone[3].Start > 7.9, "only swear words reversed");
 	std::vector<int16_t> Tone(48000 * 2, 10000);
 	Mute(Tone, 48000, { 0.25, 0.5 });
 	Check(Tone[24000 - 200] == 10000 && Tone[36000] == 0 && Tone[48200] == 10000, "muted span");

@@ -100,6 +100,32 @@ std::vector<Span> SwearSpans(const std::vector<Word>& Words, const std::vector<W
 	return Joined;
 }
 
+std::vector<Span> SwearWords(const std::vector<Word>& Words, const std::vector<Word>& Published)
+{
+	std::vector<Word> Said;
+	for (const Word& W : Words) if (IsSwear(W.Text)) Said.push_back(W);
+	// A published word that was also heard is the same word, and the two can disagree about when it was.
+	std::vector<bool> Used(Said.size());
+	const size_t Heard = Said.size();
+	for (const Word& W : Published)
+	{
+		if (!IsSwear(W.Text)) continue;
+		size_t Near = Heard;
+		for (size_t I = 0; I < Heard; I++)
+			if (!Used[I] && std::abs(Said[I].Start - W.Start) < (Near < Heard ? std::abs(Said[Near].Start - W.Start) : 0.6)) Near = I;
+		if (Near < Heard) Used[Near] = true;
+		else Said.push_back(W);
+	}
+	std::sort(Said.begin(), Said.end(), [](const Word& A, const Word& B) { return A.Start < B.Start; });
+	std::vector<Span> Out;
+	for (const Word& W : Said)
+	{
+		const Span Each{ std::max({ 0.0, W.Start - 0.03, Out.empty() ? 0.0 : Out.back().End }), std::clamp(W.End, W.Start + 0.18, W.Start + 0.9) + 0.03 };
+		if (Each.End - Each.Start > 0.1) Out.push_back(Each);
+	}
+	return Out;
+}
+
 void Mute(std::vector<int16_t>& Stereo, int Rate, const Span& Where)
 {
 	const int64_t Count = int64_t(Stereo.size() / 2);
@@ -115,7 +141,7 @@ void Reverse(std::vector<int16_t>& Stereo, int Rate, const Span& Where)
 	const int64_t Count = int64_t(Stereo.size() / 2);
 	const int64_t From = std::clamp<int64_t>(int64_t(Where.Start * Rate), 0, Count), To = std::clamp<int64_t>(int64_t(Where.End * Rate), From, Count);
 	const std::vector<int16_t> Was(Stereo.begin() + std::ptrdiff_t(From * 2), Stereo.begin() + std::ptrdiff_t(To * 2));
-	const double Fade = Rate / 50.0;
+	const double Fade = Rate / 125.0;
 	for (int64_t I = From; I < To; I++)
 	{
 		// Ease from the song into the backwards part, and out again.
