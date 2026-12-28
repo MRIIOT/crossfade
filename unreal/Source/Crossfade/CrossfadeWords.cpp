@@ -138,13 +138,13 @@ void FCrossfadeWords::Hide()
 	// Songs learned in the menu aren't being played.
 	if (!Models.Filter() || !bLearning) return;
 	const int64 Rate = Track->SampleRate, Ready = Track->bWhole ? int64(Track->Samples.size() / 2) : Track->Ready.load();
-	for (const crossfade::Span& Each : crossfade::SwearSpans(Words, PublishedWords()))
+	for (const crossfade::Span& Each : ToHide())
 	{
 		// What comes later still has to be listened to.
 		if (Each.End > HeardTo && HeardTo < Track->Duration) continue;
 		const int64 From = int64(Each.Start * Rate), To = FMath::Min(Ready, int64(Each.End * Rate) + 1);
 		if (int64(Each.End * Rate) > Ready || From >= To) continue;
-		if (std::any_of(Quiet.begin(), Quiet.end(), [&](const FHidden& H) { return H.When.Start <= Each.Start && H.When.End >= Each.End; })) continue;
+		if (std::any_of(Quiet.begin(), Quiet.end(), [&](const FHidden& H) { return Models.Filter() == 3 ? H.When.Start < (Each.Start + Each.End) / 2 && H.When.End > (Each.Start + Each.End) / 2 : H.When.Start <= Each.Start && H.When.End >= Each.End; })) continue;
 		// Never under the player's ears. It gets another chance after the next piece.
 		const double Now = Playhead;
 		if (Now >= 0 && Now > Each.Start - 0.25 && Now < Each.End + 0.1) continue;
@@ -191,7 +191,7 @@ FString CopyFile(const FString& Id, const FString& Model)
 /** Each way of hiding swear words has its own copy: cut, voice reversed, or all of it reversed. */
 FString CopyKind(const FCrossfadeModels& Models)
 {
-	return FString::FromInt(Models.Words) + (Models.Filter() != 3 ? TEXT("") : Models.Voice ? TEXT("r") : TEXT("w"));
+	return FString::FromInt(Models.Words) + (Models.Filter() != 3 ? TEXT("") : Models.Voice ? TEXT("r2") : TEXT("w2"));
 }
 }
 
@@ -212,7 +212,7 @@ void FCrossfadeWords::Forget(const FString& Id)
 	TArray<FString> Files;
 	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*"), GetTypeHash(Id))), true, false);
 	for (const FString& File : Files) IFileManager::Get().Delete(*(Folder / File));
-	for (const TCHAR* Kind : { TEXT("1"), TEXT("2"), TEXT("1r"), TEXT("2r"), TEXT("1w"), TEXT("2w") })
+	for (const TCHAR* Kind : { TEXT("1"), TEXT("2"), TEXT("1r2"), TEXT("2r2"), TEXT("1w2"), TEXT("2w2"), TEXT("1r"), TEXT("2r"), TEXT("1w"), TEXT("2w") })
 	{
 		const FString Path = CopyFile(Id, Kind);
 #if PLATFORM_ANDROID
@@ -564,7 +564,7 @@ void FCrossfadeWords::MakeCopy(bool bAlreadyClean)
 	if (bStop || (Models.Filter() != 1 && Models.Filter() != 3) || !CleanCopy(Track->Id, Models).IsEmpty()) return;
 	const double Start = FPlatformTime::Seconds();
 	bool bSaved = false;
-	Spans = crossfade::SwearSpans(Words, PublishedWords());
+	Spans = ToHide();
 	// A song without swear words can be previewed as it is.
 	if (Spans.empty()) return;
 	if (bAlreadyClean) bSaved = FCrossfadeAudio::Save(Path, Track->Samples, bStop);
@@ -579,7 +579,7 @@ void FCrossfadeWords::MakeCopy(bool bAlreadyClean)
 			const int64 From = int64(Each.Start * Rate), To = FMath::Min<int64>(Clean.size() / 2, int64(Each.End * Rate));
 			if (From >= To) continue;
 			if (!Models.SplitsSwears()) { crossfade::Reverse(Clean, Track->SampleRate, Each); continue; }
-			if (!Cut(From, To, Rate / 50, Made)) return;
+			if (!Cut(From, To, Models.Filter() == 3 ? Rate / 125 : Rate / 50, Made)) return;
 			if (Models.Filter() == 3) crossfade::ReverseVoice(std::vector<int16>(Original.begin() + From * 2, Original.begin() + To * 2), Made);
 			std::copy(Made.begin(), Made.end(), Clean.begin() + From * 2);
 		}
@@ -616,7 +616,7 @@ void FCrossfadeWords::Change()
 	const int64 Rate = Track->SampleRate, Frames = Track->Samples.size() / 2;
 	constexpr int64 Step = crossfade::Separator::Step;
 	std::vector<int16>& Out = Track->Samples;
-	if (Models.Filter()) Spans = crossfade::SwearSpans(Words, PublishedWords());
+	if (Models.Filter()) Spans = ToHide();
 	if (Models.HasKaraoke() || Models.SplitsSwears()) Original.resize(Out.size());
 	// Muting is instant, so nothing slips through before the voice model gets there.
 	auto Finish = [&] { while (!bStop && Taken < Frames) { TakeIn(); FPlatformProcess::Sleep(0.02f); } };
@@ -637,7 +637,7 @@ void FCrossfadeWords::Change()
 	if (Models.HasKaraoke()) for (int64 At = 0; At < Frames; At += Step) Left.Add({ At, FMath::Min(Frames, At + Step) });
 	else for (const crossfade::Span& Each : Spans) Left.Add({ int64(Each.Start * Rate), FMath::Min(Frames, int64(Each.End * Rate)) });
 	const int32 Total = Left.Num();
-	const int64 Fade = Models.HasKaraoke() ? 0 : Rate / 50;
+	const int64 Fade = Models.HasKaraoke() ? 0 : Models.Filter() == 3 ? Rate / 125 : Rate / 50;
 	bool bFirst = true;
 	while (Left.Num() && !bStop)
 	{
