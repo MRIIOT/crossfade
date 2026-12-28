@@ -317,6 +317,7 @@ void ACrossfadePawn::BeginPlay()
 	if (FParse::Param(FCommandLine::Get(), TEXT("CrossfadePoster"))) for (UWidgetComponent* Each : { MenuCard.Get(), HudCard.Get(), LyricCard.Get() }) Each->SetHiddenInGame(true);
 #endif
 
+	FCrossfadeWords::Retime();
 	Music = FCrossfadeSource::Open();
 	Home();
 #if !UE_BUILD_SHIPPING

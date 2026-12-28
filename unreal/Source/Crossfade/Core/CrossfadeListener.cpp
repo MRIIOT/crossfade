@@ -36,6 +36,7 @@ std::unique_ptr<Listener> Listener::Open(std::function<size_t(void*, size_t)> Re
 	if (!Made) return nullptr;
 	std::unique_ptr<Listener> Out(new Listener);
 	Out->Context = Made;
+	Out->bAccurate = bAccurate;
 	return Out;
 }
 
@@ -85,11 +86,12 @@ bool Listener::Listen(const std::vector<float>& Samples, int Threads, const std:
 		}
 		return std::none_of(W.Text.begin(), W.Text.end(), [](char Each) { return std::isalnum(static_cast<unsigned char>(Each)) != 0; });
 	});
-	// Measured against separated voices, these times are about 0.08 s late.
+	// The models notice a word some time after it begins.
+	const double Late = WordDelay(bAccurate);
 	for (size_t I = First; I < Out.size(); I++)
 	{
-		Out[I].Start = std::max(0.0, Out[I].Start - 0.08);
-		Out[I].End = std::max(0.0, Out[I].End - 0.08);
+		Out[I].Start = std::max(0.0, Out[I].Start - Late);
+		Out[I].End = std::max(0.0, Out[I].End - Late);
 	}
 	// Each time is when a sound began, so a word lasts until the next one, within reason.
 	for (size_t I = First; I < Out.size(); I++)

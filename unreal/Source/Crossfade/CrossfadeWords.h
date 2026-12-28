@@ -55,6 +55,8 @@ public:
 	static std::vector<std::pair<double, double>> Choruses(const FString& Id, double Duration);
 	/** Remove what was saved for a song. */
 	static void Forget(const FString& Id);
+	/** Older versions saved words later than they are sung. Moves those, so that no song has to be learned again. */
+	static void Retime();
 
 	FCrossfadeWords(std::shared_ptr<FCrossfadeTrack> Track, const FCrossfadeModels& Models);
 	virtual ~FCrossfadeWords();
