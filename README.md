@@ -152,7 +152,7 @@ The sounds in `unreal/Content/Sfx` were made with ElevenLabs. To make one again,
 
 The hits (`Hit`, `Clean` and `Double`) are mixed by `python tools/make-cuts.py` from the short recordings in `tools/cuts`, which were also made with ElevenLabs. The **Hit sound** dial in Settings picks what a cut sounds like:
 
-- **Slice** (the default): a soft slice with a low thump that has no note of its own (`Slice*.wav`)
+- **Slice** (the default): a soft swish of air over a low thump, with no note of its own (`Slice*.wav`)
 - **Filter**: a quiet slice while a filter sweeps across the song itself (`Core/CrossfadeSweep.h`), up for an upward cut and down for a downward one. Perfect cuts leave a short echo in time with the beat
 - **Original**: a slice with a drum hit (`Drum*.wav`)
 
