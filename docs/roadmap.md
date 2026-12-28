@@ -13,6 +13,7 @@ each change. "Tested" means checked on a PC, unless it says headset.
 | Practice | Tested | Slower song, or start partway through |
 | Special effects | Tested | Sparks, rings, saber trails, build-up, drop, bombs and walls. One mesh, rebuilt each frame |
 | Sound effects | Tested | 34 sounds from ElevenLabs for menus and play. Levels still need checking by ear |
+| Melodic hits | Tested | Each cut plays a note from the song at that moment, tuned to it. Pairs harmonize, and the direction of the cut leads the tune up or down |
 | Lyrics | Tested | Whisper finds the words. Fast or accurate model, chosen in settings |
 | Learning | Tested | The first play learns the words in the background, so no play waits for a model |
 | Fast loading | Tested | Saves each song's beat and decodes the rest while playing |
@@ -33,7 +34,7 @@ each change. "Tested" means checked on a PC, unless it says headset.
 
 - Leaning and ducking: comfort, height and warning time
 - Frame rate during a drop
-- Sound levels against the music
+- Sound levels against the music, above all the notes that cuts play
 - Following a trail with a real arm
 - How karaoke and cut words sound
 - Frame rate in each world, and swinging the bigger, wider blocks
