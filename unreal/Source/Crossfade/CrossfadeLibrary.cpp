@@ -645,46 +645,62 @@ void ACrossfadePawn::DrawSettings()
 {
 	auto& C = Menu;
 	C.Text(TEXT("SETTINGS"), 640, 173, 46, Snow);
-	if (!Selected.IsEmpty()) Record(230, 370, 312, Selected, true, false);
-	C.Box(52, 531, 356, 93, Ink, 46);
-	C.Text(TEXT("PREVIEW"), 230, 556, 23, Cyan);
-	C.Marquee(Selected.IsEmpty() ? TEXT("No song") : FCrossfadeAudio::TitleOf(Selected), 230, 595, 32, Snow, 344);
+	if (!Selected.IsEmpty()) Record(185, 370, 250, Selected, true, false);
+	C.Box(43, 505, 284, 76, Ink, 38);
+	C.Text(TEXT("PREVIEW"), 185, 525, 20, Cyan);
+	C.Marquee(Selected.IsEmpty() ? TEXT("No song") : FCrossfadeAudio::TitleOf(Selected), 185, 557, 27, Snow, 244);
 
-	for (int32 I = 0; I < 2; I++)
+	// Volume, what a cut sounds like, and when blocks arrive.
+	const TCHAR* Sounds[] = { TEXT("Slice"), TEXT("Filter"), TEXT("Original") };
+	const TCHAR* Details[][2] = { { TEXT("A soft slice with a"), TEXT("low thump") }, { TEXT("Sweeps a filter"), TEXT("across the song") }, { TEXT("A slice with a"), TEXT("drum hit") } };
+	const FLinearColor Unlit(FColor(70, 67, 104));
+	constexpr double K = .8;
+	for (int32 I = 0; I < 3; I++)
 	{
-		const int32 X = I ? 1030 : 640;
-		C.Image(Orbit[TEXT("Dial")], X, 370, 370, 370);
+		const int32 X = 490 + I * 305;
+		const bool bOver = I == 1 && C.Hover(X - 140, 230, 280, 280);
+		const double Size = 370 * K * (bOver ? 1.05 : 1);
+		C.Image(Orbit[TEXT("Dial")], X, 370, Size, Size);
 		const int32 Percent = FMath::RoundToInt(Audio->Volume * 100);
-		const FString Value = I ? FString::Printf(TEXT("%.0f ms"), DelayMs) : FString::Printf(TEXT("%d%%"), Percent);
-		C.Text(Value, X, 405, 48, Snow);
-		C.Text(I ? TEXT("BEAT DELAY") : TEXT("VOLUME"), X, 459, 26, Lilac);
+		C.Text(I == 0 ? FString::Printf(TEXT("%d%%"), Percent) : I == 1 ? FString(Sounds[HitSound]) : FString::Printf(TEXT("%.0f ms"), DelayMs), X, 398, 40, Snow);
+		C.Text(I == 0 ? TEXT("VOLUME") : I == 1 ? TEXT("HIT SOUND") : TEXT("BEAT DELAY"), X, 441, 22, Lilac);
 		auto Radial = [X](float T, float Radius)
 		{
 			const float Angle = UE_PI * (1 + T);
-			return FVector2f(X + Radius*FMath::Cos(Angle), 365 + Radius*FMath::Sin(Angle));
+			return FVector2f(X + Radius*K*FMath::Cos(Angle), 366 + Radius*K*FMath::Sin(Angle));
 		};
-		if (I)
+		auto Arc = [&](float From, float To, const FLinearColor& Color)
 		{
-			for (int32 J = 0; J <= 30; J++)
-				C.Strokes.Add({ { Radial(J/30.f, J%5 ? 124 : 112), Radial(J/30.f, 138) },
-					J < 15 ? Cyan : FLinearColor(FColor(255, 66, 176)), 4 });
-			C.Strokes.Add({ { Radial(0, 0), Radial(.5f + DelayMs/500.f, 119) }, Snow, 6 });
-			C.Box(X-10, 355, 20, 20, Snow, 10);
+			TArray<FVector2f> Points;
+			for (int32 J = 0; J <= 8; J++) Points.Add(Radial(FMath::Lerp(From, To, J / 8.f), 120));
+			C.Strokes.Add({ MoveTemp(Points), Color, 26 });
+		};
+		if (I == 0)
+		{
+			C.Image(Orbit[TEXT("Speaker")], X, 342, 51, 51);
+			for (int32 J = 0; J < 10; J++) Arc((J + .06f) / 10, (J + .94f) / 10, J*10 < Percent ? Cyan : Unlit);
+		}
+		else if (I == 1)
+		{
+			C.Image(Orbit[TEXT("Swing")], X, 342, 67, 67, Cyan);
+			for (int32 J = 0; J < 3; J++) Arc((J + .04f) / 3, (J + .96f) / 3, J == HitSound ? Cyan : Unlit);
+			C.Target(TEXT("Hit sound"), X, 370, 280, 280, [this] { HitSound = (HitSound + 1) % 3; SavePrefs(); TryHit(); });
+			C.Box(X - 142, 515, 284, 66, Ink, 33);
+			for (int32 J = 0; J < 2; J++) C.Text(Details[HitSound][J], X, 535 + J * 25, 21, Snow, 250);
+			continue;
 		}
 		else
 		{
-			C.Image(Orbit[TEXT("Speaker")], X, 335, 64, 64);
-			for (int32 J = 0; J < 10; J++)
-			{
-				TArray<FVector2f> Arc;
-				for (int32 K = 0; K <= 8; K++) Arc.Add(Radial((J+.06f+.11f*K)/10, 120));
-				C.Strokes.Add({ MoveTemp(Arc), J*10 < Percent ? Cyan : FLinearColor(FColor(70,67,104)), 32 });
-			}
+			for (int32 J = 0; J <= 30; J++)
+				C.Strokes.Add({ { Radial(J/30.f, J%5 ? 124 : 112), Radial(J/30.f, 138) },
+					J < 15 ? Cyan : FLinearColor(FColor(255, 66, 176)), 3.2f });
+			C.Strokes.Add({ { Radial(0, 0), Radial(.5f + DelayMs/500.f, 119) }, Snow, 5 });
+			C.Box(X-8, 358, 16, 16, Snow, 8);
 		}
 		for (int32 Sign : {-1, 1})
 		{
 			const FString Symbol = Sign < 0 ? TEXT("-") : TEXT("+");
-			OrbitButton(X+Sign*59, 586, 93, Symbol, Symbol, [this, I, Sign]
+			OrbitButton(X+Sign*48, 548, 78, Symbol, Symbol, [this, I, Sign]
 			{
 				if (I) DelayMs = FMath::Clamp(DelayMs + Sign*5.f, -250.f, 250.f);
 				else
@@ -697,8 +713,8 @@ void ACrossfadePawn::DrawSettings()
 		}
 	}
 	DrawSettingsTab();
-	C.Box(866, 640, 328, 44, Ink, 22);
-	C.Text(TEXT("Raise if cubes are early"), 1030, 662, 23, Snow);
+	C.Box(962, 606, 276, 40, Ink, 20);
+	C.Text(TEXT("Raise if cubes are early"), 1100, 626, 20, Snow);
 }
 
 /** Done, and a way to the other page of settings. */

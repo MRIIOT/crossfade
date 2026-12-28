@@ -350,6 +350,7 @@ void ACrossfadePawn::BeginPlay()
 	FParse::Bool(*DemoOptions, TEXT("CrossfadeLyrics="), Models.bLyrics);
 	FParse::Bool(*DemoOptions, TEXT("CrossfadeKaraoke="), Models.bKaraoke);
 	FParse::Value(*DemoOptions, TEXT("CrossfadeLevel="), Level);
+	if (FParse::Value(*DemoOptions, TEXT("CrossfadeHitSound="), HitSound)) HitSound = FMath::Clamp(HitSound, 0, 2);
 	Level = FMath::Clamp(Level, 0, 2);
 	FParse::Value(FCommandLine::Get(), TEXT("CrossfadeChanges="), Changes[Level]);
 	FString Wanted;
@@ -446,6 +447,8 @@ void ACrossfadePawn::LoadPrefs()
 	Int(TEXT("LeftColor"), Dyed[0]);
 	Int(TEXT("RightColor"), Dyed[1]);
 	Int(TEXT("SortBy"), SortBy);
+	Int(TEXT("HitSound"), HitSound);
+	HitSound = FMath::Clamp(HitSound, 0, 2);
 	SortBy = FMath::Clamp(SortBy, 0, 4);
 #if !UE_BUILD_SHIPPING
 	FParse::Value(FCommandLine::Get(), TEXT("CrossfadeWorld="), World);
@@ -486,6 +489,7 @@ void ACrossfadePawn::SavePrefs()
 	GConfig->SetInt(Prefs, TEXT("LeftColor"), Dyed[0], GGameUserSettingsIni);
 	GConfig->SetInt(Prefs, TEXT("RightColor"), Dyed[1], GGameUserSettingsIni);
 	GConfig->SetInt(Prefs, TEXT("SortBy"), SortBy, GGameUserSettingsIni);
+	GConfig->SetInt(Prefs, TEXT("HitSound"), HitSound, GGameUserSettingsIni);
 	for (int32 I = 0; I < 3; I++) GConfig->SetInt(Prefs, *FString::Printf(TEXT("Modifiers%d"), I), Changes[I], GGameUserSettingsIni);
 	GConfig->SetInt(Prefs, TEXT("WordModel"), Models.Words, GGameUserSettingsIni);
 	GConfig->SetInt(Prefs, TEXT("VoiceModel"), Models.Voice, GGameUserSettingsIni);
@@ -1091,7 +1095,7 @@ void ACrossfadePawn::Press(const FCrossfadeCanvas::FButton& Button)
 	Button.Action();
 	MenuKey.Empty();
 	auto Is = [&](std::initializer_list<const TCHAR*> Names) { for (const TCHAR* Name : Names) if (Label == Name) return true; return false; };
-	if (Label == TEXT("Resume") || (Mode == EMode::Playing && Before != Mode)) return; // These have their own
+	if (Label == TEXT("Hit sound") || Label == TEXT("Resume") || (Mode == EMode::Playing && Before != Mode)) return; // These have their own
 	const TCHAR* Sound = TEXT("Select");
 	if (Is({ TEXT("DIFFICULTY"), TEXT("SABERS"), TEXT("Block speed"), TEXT("Song speed"), TEXT("Start from"), TEXT("-"), TEXT("+"), TEXT("Word model"), TEXT("Voice model"), TEXT("Swear words"), TEXT("Lyrics"), TEXT("Karaoke") })) Sound = TEXT("Dial");
 	else if (Is({ TEXT("Back"), TEXT("Cancel"), TEXT("Songs"), TEXT("Done"), TEXT("Choose a song"), TEXT("Reset"), TEXT("Automatic") })) Sound = TEXT("Back");
@@ -1114,7 +1118,7 @@ void ACrossfadePawn::PressButtons(float Dt)
 	struct FStep { EMode Wanted; EButton Button; const TCHAR* Label; float Wait = 1.2f; };
 	const FStep Steps[] = {
 		// Turn everything on that the models can do.
-		{ EMode::Menu, RightTrigger, TEXT("Settings"), 3 }, { EMode::Menu, RightTrigger, TEXT("Look") }, { EMode::Menu, RightTrigger, TEXT("World 3") }, { EMode::Menu, RightTrigger, TEXT("World 0") }, { EMode::Menu, LeftTrigger, TEXT("Left saber") },
+		{ EMode::Menu, RightTrigger, TEXT("Settings"), 3 }, { EMode::Menu, RightTrigger, TEXT("Hit sound") }, { EMode::Menu, LeftTrigger, TEXT("Hit sound") }, { EMode::Menu, RightTrigger, TEXT("Hit sound") }, { EMode::Menu, RightTrigger, TEXT("Look") }, { EMode::Menu, RightTrigger, TEXT("World 3") }, { EMode::Menu, RightTrigger, TEXT("World 0") }, { EMode::Menu, LeftTrigger, TEXT("Left saber") },
 		{ EMode::Menu, RightTrigger, TEXT("Right saber") }, { EMode::Menu, RightTrigger, TEXT("Sound") },
 		{ EMode::Menu, RightTrigger, TEXT("Models") }, { EMode::Menu, RightTrigger, TEXT("Lyrics") },
 		{ EMode::Menu, LeftTrigger, TEXT("Swear words") }, { EMode::Menu, RightTrigger, TEXT("Karaoke") }, { EMode::Menu, RightTrigger, TEXT("Word model") },

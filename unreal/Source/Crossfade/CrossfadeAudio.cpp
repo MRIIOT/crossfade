@@ -933,7 +933,7 @@ void FCrossfadeAudio::Cue(const TCHAR* Name, float Gain, double From, float Pan,
 
 void FCrossfadeAudio::Filter(float Strength, float Way, float Send, double Echo, double Beat)
 {
-	// The dial for sound effects sets how strong it is. Zero turns it off.
+	// Quieter sound effects mean a gentler filter.
 	Strength *= FMath::Min(1.f, Effects / .8f);
 	if (Strength <= 0) return;
 	UE_LOG(LogCrossfadeAudio, Verbose, TEXT("Filter %.2f, way %.1f, echo %.2f every %.3f s, for %.3f s"), Strength, Way, Send, Echo, Beat);

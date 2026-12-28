@@ -13,7 +13,7 @@ each change. "Tested" means checked on a PC, unless it says headset.
 | Practice | Tested | Slower song, or start partway through |
 | Special effects | Tested | Sparks, rings, saber trails, build-up, drop, bombs and walls. One mesh, rebuilt each frame |
 | Sound effects | Tested | 34 sounds from ElevenLabs for menus and play. Levels still need checking by ear |
-| Song filter | Tested on PC | Each cut sweeps a filter across the song, up or down with the blade. Perfect cuts echo in time |
+| Hit sound | Tested on PC | A dial in Settings: a soft slice with a low thump, a filter swept across the song, or the original drum hit |
 | Lyrics | Tested | Published lyrics from LRCLIB, matched to the recording. Otherwise Whisper finds the words, with a fast or accurate model |
 | Drop show | Tested on PC | Lights out before a drop, then fireworks. Drops land on choruses when the lyrics are known |
 | Even loudness | Tested on PC | Songs play about as loud as each other, and talk or silence around the music is left out |

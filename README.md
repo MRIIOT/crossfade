@@ -150,7 +150,13 @@ Open **Settings**, then **Voice & words**. Each model unlocks the options beside
 
 The sounds in `unreal/Content/Sfx` were made with ElevenLabs. To make one again, delete it or name it, and give the file that holds your API key: `python tools/make-sfx.py path/to/key.txt Bomb`. Keep the key out of Git. `keys/` is ignored.
 
-The hits (`Hit`, `Clean` and `Double`) are mixed by `python tools/make-cuts.py` from the short recordings in `tools/cuts`, which were also made with ElevenLabs. Each cut also sweeps a filter across the song itself (`Core/CrossfadeSweep.h`): up for an upward cut, down for a downward one. Perfect cuts leave a short echo in time with the beat. The dial for sound effects sets how strong it is. The music on the results screen (`Win`, `Record` and `Lose`) comes from ElevenLabs Music, as a pair of files for left and right.
+The hits (`Hit`, `Clean` and `Double`) are mixed by `python tools/make-cuts.py` from the short recordings in `tools/cuts`, which were also made with ElevenLabs. The **Hit sound** dial in Settings picks what a cut sounds like:
+
+- **Slice** (the default): a soft slice with a low thump that has no note of its own (`Slice*.wav`)
+- **Filter**: a quiet slice while a filter sweeps across the song itself (`Core/CrossfadeSweep.h`), up for an upward cut and down for a downward one. Perfect cuts leave a short echo in time with the beat
+- **Original**: a slice with a drum hit (`Drum*.wav`)
+
+ The music on the results screen (`Win`, `Record` and `Lose`) comes from ElevenLabs Music, as a pair of files for left and right.
 
 ## Textures
 

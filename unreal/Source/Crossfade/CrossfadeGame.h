@@ -231,6 +231,9 @@ private:
 	TArray<FPose> Trace[2]; // Where each blade was, newest first
 	float EdgeFlash = 0, BuildUp = 0;
 	int32 LastHit = 0; // Which slice the last cut played
+	int32 HitSound = 0; // What a cut sounds like: a slice, a filter on the song, or the original drum
+	void PlayHit(const crossfade::Note& Note, bool bPerfect, bool bPair);
+	void TryHit();
 	float Chorus = 0, Throb = 0; // How far into a chorus the lights are, and how bright they are on its beat
 	float Swell = .5f, Glory = 0; // How big the song is now, and what is left of its biggest moment
 	double PeakAt = -100;

@@ -79,6 +79,32 @@ void ACrossfadePawn::ResetEffects()
 	Audio->Hum(0);
 }
 
+/** The start of each set's file names, in the order Settings shows them. */
+static const TCHAR* const HitSets[] = { TEXT("Slice"), TEXT(""), TEXT("Drum") };
+
+/** The sound of one good cut. An early one waits for the beat, so that it sounds like part of the song. */
+void ACrossfadePawn::PlayHit(const crossfade::Note& Note, bool bPerfect, bool bPair)
+{
+	// No two in a row are the same.
+	LastHit = (LastHit + 1 + FMath::RandHelper(3)) % 4;
+	float Gain = bPerfect ? .8f : .7f;
+	if (HitSound == 1)
+	{
+		// A filter sweeps across the song the way the blade went, over a quiet slice.
+		const double Up = Note.Flow >= 0 ? crossfade::Direction(Note.Flow).Y : 0;
+		Audio->Filter(bPair ? 1 : bPerfect ? .85f : .65f, Up > .1 ? 1 : Up < -.1 ? -1 : 0, bPair ? .6f : bPerfect ? .4f : 0, 30 / Current().Beat.Bpm, Note.Time);
+		Gain = bPerfect ? .55f : .5f;
+	}
+	else Audio->Duck(.12f, Note.Time);
+	Audio->Cue(*FString::Printf(TEXT("%s%s%d"), HitSets[HitSound], bPerfect ? TEXT("Clean") : TEXT("Hit"), LastHit + 1), Gain, 0, Note.Side ? .22f : -.22f, FMath::FRandRange(.97f, 1.03f), Note.Time);
+}
+
+/** Let the player hear the chosen sound. No song is loaded in Settings, so the filter has a clip of its own. */
+void ACrossfadePawn::TryHit()
+{
+	Audio->Cue(HitSound == 1 ? TEXT("FilterTry") : *FString::Printf(TEXT("%sClean1"), HitSets[HitSound]), .8f);
+}
+
 void ACrossfadePawn::React(const crossfade::Event& Event, double Time)
 {
 	using EKind = crossfade::Event::EKind;
@@ -146,24 +172,12 @@ void ACrossfadePawn::React(const crossfade::Event& Event, double Time)
 	const FVector Swing = ToWorld(Blades[H].Tip) - ToWorld(LastBlades[H].Tip);
 	Burst(Event.Note, FMath::Atan2(Blades[H].Tip.Y - LastBlades[H].Tip.Y, Blades[H].Tip.X - LastBlades[H].Tip.X));
 	if (bWrong) Audio->Cue(TEXT("Wrong"), .5f);
-	else
-	{
-		// A quiet slice, and a filter that sweeps across the song the way the blade went. An early
-		// cut waits for the beat, so that the player's hits sound like part of the song.
-		const TCHAR* Hits[] = { TEXT("Hit1"), TEXT("Hit2"), TEXT("Hit3"), TEXT("Hit4") };
-		const TCHAR* Cleans[] = { TEXT("Clean1"), TEXT("Clean2"), TEXT("Clean3"), TEXT("Clean4") };
-		LastHit = (LastHit + 1 + FMath::RandHelper(3)) % 4;
-		const double Up = Event.Note.Flow >= 0 ? crossfade::Direction(Event.Note.Flow).Y : 0;
-		const float Side = Event.Note.Side ? .22f : -.22f;
-		const bool bPair = Event.Note.Time == LastCutTime;
-		Audio->Filter(bPair ? 1 : bPerfect ? .85f : .65f, Up > .1 ? 1 : Up < -.1 ? -1 : 0, bPair ? .6f : bPerfect ? .4f : 0, 30 / Current().Beat.Bpm, Event.Note.Time);
-		Audio->Cue((bPerfect ? Cleans : Hits)[LastHit], bPerfect ? .55f : .5f, 0, Side, FMath::FRandRange(.97f, 1.03f), Event.Note.Time);
-	}
+	else PlayHit(Event.Note, bPerfect, Event.Note.Time == LastCutTime);
 	Rumble(H, bWrong ? .5f : 1, bWrong ? .08f : bPerfect ? .2f : .15f, 0);
 	if (Event.Note.Time == LastCutTime && !Event.Note.Bleep)
 	{
 		// Both of a pair: one deep hit, with light between them.
-		Audio->Cue(FMath::RandBool() ? TEXT("Double1") : TEXT("Double2"), .8f, 0, 0, 1, Event.Note.Time);
+		Audio->Cue(*FString::Printf(TEXT("%sDouble%d"), HitSets[HitSound], FMath::RandRange(1, 2)), .8f, 0, 0, 1, Event.Note.Time);
 		for (int32 Side = 0; Side < 2; Side++) if (bTracked[Side]) Rumble(Side, 1, .32f, 0);
 		Audio->Duck(.25f, Event.Note.Time);
 		Bang = 1;
@@ -199,7 +213,8 @@ void ACrossfadePawn::React(const crossfade::Event& Event, double Time)
 		// Every ten in a row send a wave through the world, each larger than the last.
 		const float Strength = FMath::Min(1.f, Game->Combo / 60.f);
 		Audio->Cue(TEXT("Boost"), .25f + .15f * Strength);
-		Audio->Filter(1, 1, .5f + .5f * Strength, 30 / Current().Beat.Bpm, Event.Note.Time);
+		if (HitSound == 1) Audio->Filter(1, 1, .5f + .5f * Strength, 30 / Current().Beat.Bpm, Event.Note.Time);
+		else Audio->Cue(*FString::Printf(TEXT("%sDouble1"), HitSets[HitSound]), .35f + .3f * Strength, 0, 0, .85f, Event.Note.Time);
 		Feedback = FString::Printf(TEXT("%d STREAK"), Game->Combo);
 		FeedbackUntil = Time + 1;
 		Surge(.5f + .5f * Strength);
