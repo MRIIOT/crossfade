@@ -70,7 +70,6 @@ void ACrossfadePawn::ResetEffects()
 	PeakAt = -100;
 	Fired = -100;
 	LastCutTime = -100;
-	LastNote = SameNote = 0;
 	for (FBuzz& Each : Buzz) Each = {};
 	DropAt = ShowAt = GlitchAt = -100;
 	LastBleep = 0;
@@ -149,27 +148,16 @@ void ACrossfadePawn::React(const crossfade::Event& Event, double Time)
 	if (bWrong) Audio->Cue(TEXT("Wrong"), .5f);
 	else
 	{
-		// A quick slice, and a note that the song is playing just then. An early cut waits for
-		// the beat, so that the player's hits sound like part of the song. Upward cuts go up the
-		// scale and downward ones go down it.
+		// A quiet slice, and a filter that sweeps across the song the way the blade went. An early
+		// cut waits for the beat, so that the player's hits sound like part of the song.
 		const TCHAR* Hits[] = { TEXT("Hit1"), TEXT("Hit2"), TEXT("Hit3"), TEXT("Hit4") };
 		const TCHAR* Cleans[] = { TEXT("Clean1"), TEXT("Clean2"), TEXT("Clean3"), TEXT("Clean4") };
 		LastHit = (LastHit + 1 + FMath::RandHelper(3)) % 4;
-		const bool bPair = Event.Note.Time == LastCutTime && LastNote;
-		const crossfade::Harmony& Harmony = Track->Harmony;
 		const double Up = Event.Note.Flow >= 0 ? crossfade::Direction(Event.Note.Flow).Y : 0;
-		const int32 Key = Harmony.Pick(Event.Note.Time / Slowness(), LastNote, Up > .1 ? 1 : Up < -.1 ? -1 : 0, bPair ? LastNote : 0, SameNote);
 		const float Side = Event.Note.Side ? .22f : -.22f;
-		if (Key)
-		{
-			SameNote = Key == LastNote ? SameNote + 1 : 1;
-			Audio->Note(Key, Harmony.Cents, bPerfect, bPerfect ? .9f : .8f, Side, Event.Note.Time);
-			// Both of a pair: the lower note again, an octave down.
-			if (bPair) Audio->Note(FMath::Min(Key, LastNote) - 12, Harmony.Cents, false, .75f, 0, Event.Note.Time);
-			LastNote = Key;
-		}
-		Audio->Duck(.12f, Event.Note.Time);
-		Audio->Cue((bPerfect ? Cleans : Hits)[LastHit], bPerfect ? .8f : .7f, 0, Side, FMath::FRandRange(.97f, 1.03f), Event.Note.Time);
+		const bool bPair = Event.Note.Time == LastCutTime;
+		Audio->Filter(bPair ? 1 : bPerfect ? .85f : .65f, Up > .1 ? 1 : Up < -.1 ? -1 : 0, bPair ? .6f : bPerfect ? .4f : 0, 30 / Current().Beat.Bpm, Event.Note.Time);
+		Audio->Cue((bPerfect ? Cleans : Hits)[LastHit], bPerfect ? .55f : .5f, 0, Side, FMath::FRandRange(.97f, 1.03f), Event.Note.Time);
 	}
 	Rumble(H, bWrong ? .5f : 1, bWrong ? .08f : bPerfect ? .2f : .15f, 0);
 	if (Event.Note.Time == LastCutTime && !Event.Note.Bleep)
@@ -211,7 +199,7 @@ void ACrossfadePawn::React(const crossfade::Event& Event, double Time)
 		// Every ten in a row send a wave through the world, each larger than the last.
 		const float Strength = FMath::Min(1.f, Game->Combo / 60.f);
 		Audio->Cue(TEXT("Boost"), .25f + .15f * Strength);
-		if (LastNote) for (const int32 Down : { 12, 0 }) Audio->Note(LastNote - Down, Track->Harmony.Cents, true, .4f + .3f * Strength, 0, Event.Note.Time);
+		Audio->Filter(1, 1, .5f + .5f * Strength, 30 / Current().Beat.Bpm, Event.Note.Time);
 		Feedback = FString::Printf(TEXT("%d STREAK"), Game->Combo);
 		FeedbackUntil = Time + 1;
 		Surge(.5f + .5f * Strength);

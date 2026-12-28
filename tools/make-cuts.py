@@ -61,21 +61,6 @@ def save(name, parts, loud, seconds):
     print(f'{name}: {len(data) / RATE:.2f} s, peak {np.abs(out).max():.2f}, loudest at {1000 * np.argmax(np.convolve(out ** 2, np.ones(480), "same")) / RATE:.0f} ms, bands {parts} dB')
 
 
-def notes():
-    """One note in every six, in tune with A at 440 Hz. The game bends them to the rest."""
-    for key in range(50, 87, 6):
-        pitch = 440 * 2 ** ((key - 69) / 12)
-        for name, seconds, loud, partials in (
-            # How high each part is, how strong, and how many seconds it rings.
-            ('Pluck', .75, .34, ((1, 1, .2), (2, .4, .13), (3, .16, .07), (4, .1, .045), (6, .04, .025))),
-            ('Bell', 1.1, .36, ((1, 1, .3), (2, .55, .24), (3, .14, .1), (4, .24, .14), (8, .06, .05)))):
-            t = np.arange(int(seconds * RATE)) / RATE
-            # Low notes ring for longer, as strings do.
-            ring = 2 ** ((68 - key) / 36)
-            sound = sum(np.sin(2 * np.pi * pitch * part * t) * strong * np.exp(-t / (fall * ring)) for part, strong, fall in partials if pitch * part < 9000)
-            save(f'{name}{key}', ((level(sound * np.sin(np.pi / 2 * np.clip(t / .005, 0, 1)) ** 2), 1),), loud, seconds)
-
-
 def main():
     knock, crisp, fruit, quick, silk, air, pair = (recording(n) for n in ('knock', 'crisp', 'fruit', 'quick', 'silk', 'air', 'pair'))
     silk, pair = recording('silk', .018), recording('pair', .02)
@@ -92,7 +77,6 @@ def main():
         if i < 2:
             wide = shape(band(pair, 280, 5600), .004, .06, .06, pitch=.85 + .05 * i)
             save(f'Double{i + 1}', ((wide, .62), (cut, .6), (breath, .2), (knocked, .2)), .2, .3)
-    notes()
 
 
 main()
