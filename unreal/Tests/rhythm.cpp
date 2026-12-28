@@ -10,6 +10,7 @@
 #include "OrbitSpectrum.h"
 #include "CrossfadeStage.h"
 #include "CrossfadeClean.h"
+#include "CrossfadeLyrics.h"
 
 #include <algorithm>
 #include <cmath>
@@ -328,6 +329,16 @@ void Elements()
 		for (double T = 0.5 * 60; T < 0.65 * 60; T += 0.5) Calm = std::min(Calm, Made.Mood.At(T));
 		Check(Calm + 0.25 < Made.Mood.At(0.65 * 60 + 8), Name + "the breakdown doesn't feel calmer: " + std::to_string(Calm) + " and " + std::to_string(Made.Mood.At(0.65 * 60 + 8)));
 		Check(std::abs(Made.Peak - 0.65 * 60) < 2.5, Name + "the biggest moment is at " + std::to_string(Made.Peak));
+		{
+			// With the lyrics known, a drop belongs to a chorus, and the music can arrive before the singer.
+			Options Sung = O;
+			Sung.Choruses = { { 0.65 * 60 + 1.5, 0.65 * 60 + 14 } };
+			const Chart Known = MakeLevel(Sung);
+			Check(Known.Choruses.size() == 1 && std::abs(Known.Choruses[0].first - Made.Drops[0].Time) < 0.01, Name + "the chorus doesn't start with its music");
+			Check(Known.Drops.size() == 1 && Known.Drops[0].Time == Made.Drops[0].Time && Known.Peak == Known.Drops[0].Time, Name + "the drop isn't where the chorus arrives");
+			Sung.Choruses = { { 8, 20 } };
+			for (const Drop& D : MakeLevel(Sung).Drops) Check(D.Time < 21, Name + "a drop landed outside every chorus");
+		}
 		if (Made.Drops.size())
 		{
 			int Together = 0;
@@ -489,6 +500,45 @@ void Elements()
 }
 
 // Taps put a wrong beat right, and leave a right one alone.
+// Talking or silence around a song is left out. The song itself never is, however it begins and ends.
+void FindingMusic()
+{
+	std::mt19937 Random(11);
+	std::uniform_real_distribution<double> Any(0, 1);
+	// Somebody talking: quiet bursts of hiss and hum with uneven gaps.
+	auto Talk = [&](std::vector<float>& Out, double Long)
+	{
+		const size_t End = Out.size() + size_t(Long * Rate);
+		while (Out.size() < End)
+		{
+			const double Pitch = 100 + 120 * Any(Random), Loud = 0.02 + 0.06 * Any(Random);
+			const size_t Sound = size_t((0.08 + 0.25 * Any(Random)) * Rate), Gap = size_t((0.02 + (Any(Random) < 0.2 ? 0.9 : 0.12) * Any(Random)) * Rate);
+			for (size_t I = 0; I < Sound; I++) Out.push_back(float(Loud * std::sin(3.14159 * I / Sound) * (std::sin(2 * 3.14159 * Pitch * I / Rate) + 0.15 * (Any(Random) - 0.5))));
+			Out.insert(Out.end(), Gap, 0.f);
+		}
+		Out.resize(End);
+	};
+	for (const Song& S : Invented)
+	{
+		const std::vector<float> Music = Render(S, 90);
+		const Extent Alone = FindMusic(AnalyzeTempo({ Music.data() }, Music.size(), Rate), 90);
+		Check(Alone.From == 0 && Alone.To == 90, std::string(S.Name) + " alone: leaves out some of the music");
+		// The last 20 seconds fade away, and the first 15 are quiet.
+		std::vector<float> Soft = Music;
+		for (size_t I = 0; I < Soft.size(); I++) { const double T = double(I) / Rate; Soft[I] *= float(T < 15 ? 0.3 : T > 70 ? std::max(0.0, (92 - T) / 22) : 1); }
+		const Extent Gentle = FindMusic(AnalyzeTempo({ Soft.data() }, Soft.size(), Rate), 90);
+		Check(Gentle.From == 0 && Gentle.To > 84, std::string(S.Name) + ", quiet at first and fading away: music from " + std::to_string(Gentle.From) + " to " + std::to_string(Gentle.To));
+		std::vector<float> Film;
+		Talk(Film, 14);
+		Film.insert(Film.end(), Music.begin(), Music.end());
+		Talk(Film, 12);
+		Film.resize(Film.size() + size_t(10 * Rate));
+		const double Long = double(Film.size()) / Rate;
+		const Extent Found = FindMusic(AnalyzeTempo({ Film.data() }, Film.size(), Rate), Long);
+		Check(std::abs(Found.From - 14) < 2.5 && std::abs(Found.To - 104) < 4, std::string(S.Name) + " in a film: music from " + std::to_string(Found.From) + " to " + std::to_string(Found.To));
+	}
+}
+
 void Tapping()
 {
 	std::mt19937 Random(7);
@@ -544,12 +594,16 @@ void Tapping()
 
 void Words()
 {
-	for (const char* Bad : { " fuck", "Motherfuckers,", " f***", "n***a.", " ass.", "Bitch!", " bullshit" }) Check(IsSwear(Bad), std::string("missed ") + Bad);
+	for (const char* Bad : { " fuck", "Motherfuckers,", " f***", "n***a.", " ass.", "Bitch!", " bullshit", " ****" }) Check(IsSwear(Bad), std::string("missed ") + Bad);
 	for (const char* Fine : { " class", "Dickens", "hello", " *music*", "assist", "cocktail", "", " a", "pass" }) Check(!IsSwear(Fine), std::string("flagged ") + Fine);
 	Check(Shown(" Fuck,", true) == "F***," && Shown(" Fuck,", false) == "Fuck," && Shown(" niggas", false) == "n*****", "starred words");
 	const std::vector<Word> W{ { 1, 1.2, " what" }, { 1.3, 1.5, " the" }, { 1.5, 1.8, " fuck" }, { 1.8, 2, " shit" }, { 5, 5.3, " ass" }, { 5.4, 6, " class" } };
 	const std::vector<Span> S = SwearSpans(W);
 	Check(S.size() == 2 && S[0].Start < 1.45 && S[0].End > 2 && S[1].Start < 4.9 && S[1].End > 5.3 && S[1].End < 6, "spans to hide");
+	// Published words add what wasn't heard, and don't count a word twice.
+	const std::vector<Word> Printed{ { 1.55, 1.8, "****" }, { 5.1, 5.3, "ass" }, { 9, 9.3, "\nshit" }, { 10, 10.2, "class" } };
+	Check(SwearSpans(W, Printed).size() == 3 && SwearSpans(W, Printed)[2].Start < 8.8 && SwearSpans(W, Printed)[2].End > 9.45, "spans from published lyrics");
+	Check(SwearStarts(W, Printed).size() == 4 && SwearStarts(W, {}).size() == 3, "swear words counted twice");
 	const auto Lines = LyricLines(W);
 	Check(Lines.size() == 2 && Lines[0].second == 4 && Lines[1].first == 4 && Lines[1].second == 6, "lyric lines");
 	std::vector<int16_t> Tone(48000 * 2, 10000);
@@ -561,6 +615,98 @@ void Words()
 	double Power = 0;
 	for (float X : Low) Power += X * X;
 	Check(Low.size() == 8000 && std::abs(std::sqrt(2 * Power / double(Low.size())) - 0.5) < 0.02, "audio for listening");
+}
+
+/** Lyrics timed for an album must follow a video that starts late and has an extra break. */
+void PublishedLyrics()
+{
+	const auto Read = ReadLyrics("[ti:Name]\n[00:12.50][00:20.00]Once  <00:12.70>more\r\n[00:14.00]\n[00:30.25] \xC3\x89" "chame\nnonsense\n[01:02]Last");
+	Check(Read.size() == 4 && Read[0].Text == "Once more" && Read[0].Start == 12.5 && Read[0].End == 14 && Read[1].Start == 20 && Read[2].Text == "\xC3\x89" "chame" && Read[3].Start == 62, "reading lyrics");
+	std::mt19937 Random(5);
+	const char* Sounds[] = { "ba", "lo", "mi", "ter", "san", "ke", "vo", "rin", "du", "pal" };
+	std::vector<LyricLine> Lines;
+	std::vector<Word> Truth, Heard;
+	std::vector<float> Loud(size_t(200 * VoiceRate), 0.01f);
+	for (int N = 0; N < 40; N++)
+	{
+		LyricLine Line{ 10 + N * 4.0 + (Random() % 10) * 0.1, 0, {} };
+		Line.End = 10 + (N + 1) * 4.0;
+		const double Shift = N < 25 ? 6.4 : 14.0;
+		for (int W = 0; W < 6; W++)
+		{
+			std::string Text = N % 5 == 4 ? std::string("chorus") + Sounds[W] : std::string(Sounds[Random() % 10]) + Sounds[Random() % 10] + Sounds[Random() % 10];
+			Line.Text += (W ? " " : "") + Text;
+			Truth.push_back({ Line.Start + Shift + W * 0.42, 0, Text });
+			// The model gets about half of it.
+			Heard.push_back({ Truth.back().Start + (Random() % 10) * 0.02, 0, Random() % 2 ? " " + Text : " what" });
+		}
+		for (double T = Line.Start + Shift; T < Line.Start + Shift + 2.5; T += 1 / VoiceRate) Loud[size_t(T * VoiceRate)] = 0.3f;
+		Lines.push_back(Line);
+	}
+	auto Good = [&](const LyricFit& Fit) { int Right = 0; for (size_t N = 0; N < Fit.Shift.size(); N++) Right += std::abs(Fit.Shift[N] - (N < 25 ? 6.4 : 14.0)) < 0.35; return Fit.IsSure() && Right >= 39; };
+	const LyricFit Fit = FitLyrics(Lines, Heard, {}, 200);
+	Check(Good(Fit), "lyrics didn't fit the words heard");
+	Check(Good(FitLyrics(Lines, {}, VoiceStarts(Loud), 200)), "lyrics didn't fit the voice");
+	std::vector<LyricLine> Other = Lines;
+	for (size_t N = 0; N < Other.size(); N++) Other[N].Text = "nothing like any of it";
+	Check(!FitLyrics(Other, Heard, {}, 200).IsSure() && !FitLyrics(Lines, {}, {}, 200).IsSure() && !FitLyrics({}, Heard, {}, 200).IsSure(), "lyrics of another song fitted");
+	// Partway through hearing a song, the part that has been heard fits already, and the wrong words still don't.
+	bool bSure = false;
+	const LyricFit Part = FitSoFar(Lines, Heard, 110, 0, bSure);
+	Check(bSure && Part.Shift.size() >= 15 && std::abs(Part.Shift[3] - 6.4) < 0.35, "the first lyrics didn't fit");
+	FitSoFar(Other, Heard, 110, 0, bSure);
+	Check(!bSure, "the first lyrics of another song fitted");
+	const std::vector<Word> Timed = TimeLyrics(Lines, Fit, Heard, 200);
+	Check(LinesOf(Timed).size() == Lines.size() && LinesOf(Timed)[4].Text == Lines[4].Text, "lines were lost from the lyrics");
+	int Near = 0;
+	bool bOrder = true;
+	for (size_t I = 0; I < Timed.size() && I < Truth.size(); I++) { Near += std::abs(Timed[I].Start - Truth[I].Start) < 0.35; bOrder &= !I || Timed[I].Start > Timed[I - 1].Start; }
+	Check(Timed.size() == Truth.size() && Near > int(Truth.size()) * 95 / 100 && bOrder, "lyric words are at the wrong times: " + std::to_string(Near));
+	Check(LyricLines(Timed).size() >= 40 && Shown(Timed[0].Text, true)[0] != '\n', "lyric lines don't begin where they should");
+}
+
+void TestChoruses()
+{
+	// Three choruses of four lines, each a little different, between verses that never repeat.
+	std::vector<LyricLine> Lines;
+	const char* Chorus[4] = { "we all go up tonight", "over the river and far", "nobody knows my name", "so sing it again now" };
+	for (int Part = 0, Line = 0; Part < 6; Part++)
+		for (int I = 0; I < 4; I++, Line++)
+		{
+			const std::string N = std::to_string(Line);
+			Lines.push_back({ Line * 4.0, Line * 4.0 + 4, Part % 2 ? std::string(Chorus[I]) + (Part == 3 ? " oh" : "") : "verse" + N + " word" + N + " thing" + N });
+		}
+	const std::vector<Span> Found = FindChoruses(Lines);
+	Check(Found.size() == 3 && Found[0].Start == 16 && Found[1].Start == 48 && Found[2].Start == 80, "the choruses weren't found: " + std::to_string(Found.size()));
+	Lines.erase(std::remove_if(Lines.begin(), Lines.end(), [](const LyricLine& L) { return L.Text[0] != 'v'; }), Lines.end());
+	Check(FindChoruses(Lines).empty() && FindChoruses({}).empty(), "a song without a chorus has one");
+}
+
+void TestLoudness()
+{
+	for (const int Rate : { 44100, 48000 })
+		for (const double Peak : { 1.0, 0.1 })
+		{
+			// By definition, a full 997 Hz tone on both sides is at 0 LUFS. Silence around it doesn't count.
+			std::vector<int16_t> Tone(size_t(Rate) * 2 * 20);
+			for (int I = 0; I < Rate * 10; I++) Tone[size_t(I) * 2] = Tone[size_t(I) * 2 + 1] = int16_t(32767 * Peak * std::sin(2 * 3.14159265358979 * 997 * I / Rate));
+			const double Heard = Loudness(Tone, Rate);
+			Check(std::abs(Heard - 20 * std::log10(Peak)) < 0.2, "a tone sounds " + std::to_string(Heard) + " LUFS loud");
+		}
+	Check(std::abs(LevelGain(-23) - 4.47) < 0.05 && LevelGain(-10) == 1 && LevelGain(-70) == 1 && LevelGain(-40) < 5.7, "songs aren't levelled");
+	// Boosted peaks stay under the limit, and quiet parts keep all of the boost.
+	std::mt19937 Random(5);
+	std::vector<float> Song(48000 * 4);
+	for (size_t I = 0; I < Song.size(); I++) Song[I] = (I / 48000 == 2 ? 2.4f : 0.5f) * (float(Random() % 2001) / 1000 - 1);
+	Limiter L;
+	float Most = 0, Calm = 1;
+	for (size_t I = 0; I < Song.size(); I++)
+	{
+		const float Gain = L.Next(I + Limiter::Ahead < Song.size() ? std::abs(Song[I + Limiter::Ahead]) : 0);
+		Most = std::max(Most, std::abs(Song[I]) * Gain);
+		if (I < 90000 || I > 180000) Calm = std::min(Calm, Gain);
+	}
+	Check(Most < 0.96f && Calm > 0.97f, "the limiter lets through " + std::to_string(Most) + " and holds back " + std::to_string(Calm));
 }
 
 void TestSpectrum()
@@ -764,8 +910,12 @@ void Test()
 {
 	Notes();
 	Tunes();
+	TestLoudness();
+	TestChoruses();
 	TestSpectrum();
 	Words();
+	PublishedLyrics();
+	FindingMusic();
 	Tapping();
 	std::map<std::string, std::string> Rhythms;
 	for (const Song& S : Invented)
@@ -926,6 +1076,32 @@ void Test()
 			Check(G.Hits == Expected && (Said == "wrong way") == bWrong, "a cut " + std::to_string((int)Turned) + " degrees off, level " + std::to_string((int)Level) + ": " + std::to_string(G.Hits) + " hit, " + Said);
 		}
 	}
+	// A hand that winds up through a block still has time for the real cut. A wrong swing alone cuts nothing,
+	// and neither does a late cut without a wind-up or with one after the beat.
+	for (double Pace : { 4.0, 6.5 })
+		for (int Kind = 0; Kind < 4; Kind++)
+		{
+			Options O = Training;
+			O.Level = Difficulty::Normal;
+			Game G(O);
+			const auto It = std::find_if(G.Notes.begin(), G.Notes.end(), [](const Note& Each) { return Each.Cut != AnyWay; });
+			It->Speed = Pace;
+			It->Hold = 0;
+			const Note N = *It;
+			const Vec D = Direction(N.Cut);
+			// Up through the block against its arrow, then back along it.
+			const double Wind = Kind == 2 ? -9 : Kind == 3 ? 0.05 : -0.08, Real = Kind == 1 ? 9 : 0.20;
+			std::string Said;
+			int Hit = 0;
+			for (double T = -0.3; T < 0.4; T += 1 / 72.0)
+			{
+				const double U = T < (Wind + std::min(Real, 0.3)) / 2 ? 0.6 - 1.2 * std::clamp((T - Wind) * 12 + 0.5, 0.0, 1.0) : -0.6 + 1.2 * std::clamp((T - Real) * 12 + 0.5, 0.0, 1.0);
+				const double V = Kind == 2 && T < 0.1 ? -0.6 : U;
+				for (const Event& E : G.Update(N.Time + T, { { N.Side, { N.Position.X + D.X * V, N.Position.Y + D.Y * V, -0.3 }, { N.Position.X + D.X * V, N.Position.Y + D.Y * V, -1.3 } } }))
+					if (E.Kind == Event::Block && E.Note.Id == N.Id) { Said = E.Rating; Hit = E.bHit; }
+			}
+			Check(Hit == (Kind == 0) && (Kind || Said == "good"), "a wind-up, kind " + std::to_string(Kind) + " at " + std::to_string(Pace) + " m/s: " + std::to_string(Hit) + " hit, " + Said);
+		}
 	// A player who swings against every arrow misses two blocks with each hand, and is then in step
 	// at half points. A saber that rests in the way or drifts through a block cuts nothing.
 	for (int Kind = 0; Kind < 3; Kind++)

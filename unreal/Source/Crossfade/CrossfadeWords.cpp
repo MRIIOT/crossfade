@@ -1,5 +1,6 @@
 #include "CrossfadeWords.h"
 #include <algorithm>
+#include "Core/CrossfadeLyrics.h"
 #include "Core/CrossfadeSeparator.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -48,7 +49,11 @@ bool FCrossfadeWords::HasVoiceModel()
 FCrossfadeWords::FCrossfadeWords(std::shared_ptr<FCrossfadeTrack> InTrack, const FCrossfadeModels& InModels) : Models(InModels), Track(InTrack)
 {
 	bChanges = Models.Filter() || Models.HasKaraoke();
-	bLearning = (Models.HasLyrics() || Models.Filter()) && !LoadWords();
+	if (Models.HasLyrics()) LoadLyrics();
+	bPublished = IFileManager::Get().FileSize(*FoundFile(Track->Id)) > 0;
+	// Published lyrics that already fit don't need the words that were heard.
+	const bool bKnown = (Models.HasLyrics() || Models.Filter()) && LoadWords();
+	bLearning = !bKnown && (Models.Filter() || (Models.HasLyrics() && Lyrics.empty()));
 	Thread = FRunnableThread::Create(this, TEXT("CrossfadeWords"), 0, TPri_BelowNormal);
 }
 
@@ -56,14 +61,20 @@ FCrossfadeWords::~FCrossfadeWords()
 {
 	bStop = true;
 	if (Thread) { Thread->WaitForCompletion(); delete Thread; }
+	// The next play starts from the whole song, and can do better than muting.
+	for (auto Each = Quiet.rbegin(); Each != Quiet.rend(); ++Each) std::copy(Each->Was.begin(), Each->Was.end(), Track->Samples.begin() + Each->From * 2);
 }
 
 bool FCrossfadeWords::GetWords(std::vector<crossfade::Word>& Out, int32& Version)
 {
 	std::lock_guard<std::mutex> Guard(Lock);
-	if (bLearning || Version == Changes) return false;
+	// What a model has heard isn't safe to read until it has finished.
+	if ((bLearning && !bDone && Lyrics.empty()) || Version == Changes) return false;
 	Version = Changes;
-	Out = Words;
+	if (Lyrics.size()) Out = Lyrics;
+	// Better ones may still be on their way. If none fit, what a model heard is all there is.
+	else if (bPublished && !bTried) Out.clear();
+	else Out = Words;
 	return true;
 }
 
@@ -104,6 +115,44 @@ double ReadWords(const FString& File, std::vector<crossfade::Word>& Out)
 }
 }
 
+std::vector<crossfade::Word> FCrossfadeWords::PublishedWords()
+{
+	{
+		std::lock_guard<std::mutex> Guard(Lock);
+		if (Lyrics.size()) return Lyrics;
+	}
+	std::vector<crossfade::Word> Out;
+	ReadWords(LyricFile(), Out);
+	return Out;
+}
+
+void FCrossfadeWords::KeepOriginal()
+{
+	if (Original.size()) return;
+	Original = Track->Samples;
+	for (auto Each = Quiet.rbegin(); Each != Quiet.rend(); ++Each) std::copy(Each->Was.begin(), Each->Was.end(), Original.begin() + Each->From * 2);
+}
+
+void FCrossfadeWords::Hide()
+{
+	// Songs learned in the menu aren't being played.
+	if (!Models.Filter() || !bLearning) return;
+	const int64 Rate = Track->SampleRate, Ready = Track->bWhole ? int64(Track->Samples.size() / 2) : Track->Ready.load();
+	for (const crossfade::Span& Each : crossfade::SwearSpans(Words, PublishedWords()))
+	{
+		// What comes later still has to be listened to.
+		if (Each.End > HeardTo && HeardTo < Track->Duration) continue;
+		const int64 From = int64(Each.Start * Rate), To = FMath::Min(Ready, int64(Each.End * Rate) + 1);
+		if (int64(Each.End * Rate) > Ready || From >= To) continue;
+		if (std::any_of(Quiet.begin(), Quiet.end(), [&](const FHidden& H) { return H.When.Start <= Each.Start && H.When.End >= Each.End; })) continue;
+		// Never under the player's ears. It gets another chance after the next piece.
+		const double Now = Playhead;
+		if (Now >= 0 && Now > Each.Start - 0.25 && Now < Each.End + 0.1) continue;
+		Quiet.push_back({ Each, From, std::vector<int16>(Track->Samples.begin() + From * 2, Track->Samples.begin() + To * 2) });
+		crossfade::Mute(Track->Samples, Track->SampleRate, Each);
+	}
+}
+
 std::vector<crossfade::Span> FCrossfadeWords::KnownSwears(const FString& Id, int32 Model)
 {
 	const FString Folder = FPaths::ProjectSavedDir() / TEXT("Words");
@@ -111,14 +160,17 @@ std::vector<crossfade::Span> FCrossfadeWords::KnownSwears(const FString& Id, int
 	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*_%d_v2.txt"), GetTypeHash(Id), Model)), true, false);
 	std::vector<crossfade::Word> Words;
 	if (Files.Num()) ReadWords(Folder / Files[0], Words);
-	return crossfade::SwearSpans(Words);
+	std::vector<crossfade::Word> Published;
+	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*_lyrics_v2.txt"), GetTypeHash(Id))), true, false);
+	if (Files.Num()) ReadWords(Folder / Files[0], Published);
+	return crossfade::SwearSpans(Words, Published);
 }
 
 namespace
 {
 FString CopyFile(const FString& Id, const FString& Model)
 {
-	return FPaths::GetPath(FCrossfadeAudio::MusicFolder()) / TEXT("Clean") / FString::Printf(TEXT("%08x_%s_v2.%s"), GetTypeHash(Id), *Model, PLATFORM_ANDROID ? TEXT("m4a") : TEXT("wav"));
+	return FPaths::GetPath(FCrossfadeAudio::MusicFolder()) / TEXT("Clean") / FString::Printf(TEXT("%08x_%s_v3.%s"), GetTypeHash(Id), *Model, PLATFORM_ANDROID ? TEXT("m4a") : TEXT("wav"));
 }
 }
 
@@ -154,8 +206,7 @@ std::vector<double> FCrossfadeWords::SwearTimes()
 	std::vector<double> Out;
 	std::lock_guard<std::mutex> Guard(Lock);
 	if (bLearning || !Models.Filter()) return Out;
-	for (const crossfade::Word& W : Words) if (crossfade::IsSwear(W.Text)) Out.push_back(W.Start);
-	return Out;
+	return crossfade::SwearStarts(Words, Lyrics);
 }
 
 /** Read what is already known. Returns whether that is the whole song. */
@@ -173,21 +224,196 @@ void FCrossfadeWords::SaveWords() const
 	FFileHelper::SaveStringToFile(Text, *CacheFile(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
+FString FCrossfadeWords::FoundFile(const FString& Id)
+{
+	return FPaths::ProjectSavedDir() / TEXT("Words") / FString::Printf(TEXT("%08x_found.txt"), GetTypeHash(Id));
+}
+
+bool FCrossfadeWords::IsFitted(const FString& Id)
+{
+	TArray<FString> Files;
+	IFileManager::Get().FindFiles(Files, *(FPaths::ProjectSavedDir() / TEXT("Words") / FString::Printf(TEXT("%08x_*_lyrics_v2.txt"), GetTypeHash(Id))), true, false);
+	return Files.Num() > 0;
+}
+
+FString FCrossfadeWords::LyricFile() const
+{
+	return FPaths::ProjectSavedDir() / TEXT("Words") / FString::Printf(TEXT("%08x_%lld_lyrics_v2.txt"), GetTypeHash(Track->Id), int64(Track->Samples.size() / 2));
+}
+
+/** Returns whether the song's lyrics have been fitted, even if none did. */
+bool FCrossfadeWords::LoadLyrics()
+{
+	std::vector<crossfade::Word> Read;
+	const bool bRead = ReadWords(LyricFile(), Read) > 0;
+	// A line feed at the start of a line's first word is saved as a bar.
+	for (crossfade::Word& W : Read) if (W.Text.size() && W.Text[0] == '|') W.Text[0] = '\n';
+	std::lock_guard<std::mutex> Guard(Lock);
+	Lyrics = MoveTemp(Read);
+	bTried = bRead;
+	Changes++;
+	return bRead;
+}
+
+/** Hear when the singing starts, which helps with languages the word model doesn't know. */
+bool FCrossfadeWords::FindVoice(std::vector<float>& Starts)
+{
+	if (!Models.Voice || !HasVoiceModel() || !WaitForAll()) return false;
+	KeepOriginal();
+	if (!OpenVoice()) return false;
+	const int64 Frames = Original.size() / 2;
+	const double Hop = Track->SampleRate / crossfade::VoiceRate;
+	std::vector<float> Loud(size_t(Frames / Hop));
+	for (int64 Block = 0; Block * crossfade::Separator::Step < Frames; Block++)
+	{
+		if (bStop || !Separate(Block)) return false;
+		const int64 From = Block * crossfade::Separator::Step;
+		for (int64 I = 0; I < int64(Alone.size() / 2); I++)
+		{
+			const size_t At = size_t(double(From + I) / Hop);
+			if (At < Loud.size()) Loud[At] += FMath::Square((Alone[I * 2] + Alone[I * 2 + 1]) / 65536.f);
+		}
+		if (bLearning) Part = 0.6f + 0.4f * FMath::Min(1.f, float(From) / Frames);
+	}
+	for (float& Each : Loud) Each = FMath::Sqrt(Each / float(Hop));
+	Starts = crossfade::VoiceStarts(MoveTemp(Loud));
+	return true;
+}
+
+namespace
+{
+/** Published lyrics as they were saved. Each version starts with a line that gives its length. */
+template <typename F> void EachVersion(const FString& File, F&& Take)
+{
+	TArray<FString> Found;
+	FFileHelper::LoadFileToStringArray(Found, *File);
+	std::string Text;
+	double Length = 0;
+	auto Give = [&] { if (Text.size()) Take(Length, crossfade::ReadLyrics(Text)); Text.clear(); };
+	for (const FString& Line : Found)
+	{
+		if (!Line.StartsWith(TEXT("# "))) { Text += std::string(TCHAR_TO_UTF8(*Line)) + "\n"; continue; }
+		Give();
+		Length = FCString::Atod(*Line.Mid(2));
+	}
+	Give();
+}
+}
+
+void FCrossfadeWords::ReadFound()
+{
+	if (Versions.size()) return;
+	EachVersion(FoundFile(Track->Id), [&](double Length, std::vector<crossfade::LyricLine> Lines) { if (const double Longer = Length - Track->Duration; Longer > -15 && Longer < 90) Versions.push_back({ MoveTemp(Lines), Longer }); });
+	// A video is often shorter than the album. Those of the right length come first.
+	std::stable_sort(Versions.begin(), Versions.end(), [](const FVersion& A, const FVersion& B) { return A.Longer < 15 && B.Longer >= 15; });
+}
+
+std::vector<std::pair<double, double>> FCrossfadeWords::Choruses(const FString& Id, double Duration)
+{
+	std::vector<crossfade::LyricLine> Lines;
+	const FString Folder = FPaths::ProjectSavedDir() / TEXT("Words");
+	TArray<FString> Files;
+	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*_lyrics_v2.txt"), GetTypeHash(Id))), true, false);
+	if (Files.Num())
+	{
+		std::vector<crossfade::Word> Read;
+		ReadWords(Folder / Files[0], Read);
+		for (crossfade::Word& W : Read) if (W.Text.size() && W.Text[0] == '|') W.Text[0] = '\n';
+		Lines = crossfade::LinesOf(Read);
+	}
+	else
+	{
+		// Until they have been fitted, only lyrics for a recording of the same length can be trusted.
+		// Some of those are only part of the song, so take the most complete.
+		EachVersion(FoundFile(Id), [&](double Length, std::vector<crossfade::LyricLine> Each) { if (FMath::Abs(Length - Duration) < 1.5 && Each.size() >= 8 && Each.size() > Lines.size()) Lines = MoveTemp(Each); });
+	}
+	std::vector<std::pair<double, double>> Out;
+	for (const crossfade::Span& Each : crossfade::FindChoruses(Lines)) Out.push_back({ Each.Start, Each.End });
+	return Out;
+}
+
+void FCrossfadeWords::FitSoFar()
+{
+	if (!Models.HasLyrics() || HeardTo < 40 || HeardTo >= Track->Duration) return;
+	ReadFound();
+	crossfade::LyricFit Best;
+	const FVersion* Chosen = nullptr;
+	for (const FVersion& Each : Versions)
+	{
+		bool bSure = false;
+		crossfade::LyricFit This = crossfade::FitSoFar(Each.Lines, Words, HeardTo, Each.Longer, bSure);
+		if (Each.Longer >= 15 && ((Chosen && Chosen->Longer < 15) || This.Score < 1)) continue;
+		if (bSure && (!Chosen || This.Total() > Best.Total())) { Best = MoveTemp(This); Chosen = &Each; }
+	}
+	if (!Chosen) return;
+	std::vector<crossfade::Word> Made = crossfade::TimeLyrics(Chosen->Lines, Best, Words, HeardTo);
+	if (!bShowing) UE_LOG(LogCrossfadeWords, Display, TEXT("Lyrics ready up to %.1f s, playing at %.1f s"), HeardTo, Playhead.load());
+	bShowing = true;
+	std::lock_guard<std::mutex> Guard(Lock);
+	Lyrics = MoveTemp(Made);
+	Changes++;
+}
+
+void FCrossfadeWords::Fit()
+{
+	if (!Models.HasLyrics() || LoadLyrics()) return;
+	ReadFound();
+	bPublished = Versions.size() || IFileManager::Get().FileSize(*FoundFile(Track->Id)) > 0;
+	if (!FPaths::FileExists(FoundFile(Track->Id))) return;
+	const double Began = FPlatformTime::Seconds();
+	crossfade::LyricFit Best;
+	const std::vector<crossfade::LyricLine>* Chosen = nullptr;
+	bool bCut = false; // The song leaves out part of the chosen version
+	std::vector<float> Starts;
+	for (int32 Try = 0; Try < 2 && !Chosen && Versions.size(); Try++)
+	{
+		// Listening for the voice takes much longer, so only do it when the words weren't enough.
+		// Once the song is being changed, its own sound is no longer there to listen to.
+		if (Try && bChanges && !bLearning) return;
+		// The voice alone says too little about a version that is much too long.
+		if (Try && Versions[0].Longer >= 15) break;
+		if (Try && !FindVoice(Starts)) { if (bStop) return; break; }
+		for (const FVersion& Version : Versions)
+		{
+			const std::vector<crossfade::LyricLine>& Each = Version.Lines;
+			if (bStop) return;
+			crossfade::LyricFit This = crossfade::FitLyrics(Each, Words, Starts, Track->Duration);
+			// One that is much too long has to fit very well, and only counts if no other does.
+			if (Version.Longer >= 15 && (Try || Chosen || This.Score < 1)) { if (Chosen && !bCut) break; if (Try || This.Score < 1) continue; }
+			if (This.IsSure() && (!Chosen || This.Total() > Best.Total())) { Best = MoveTemp(This); Chosen = &Each; bCut = Version.Longer >= 15; }
+		}
+	}
+	std::vector<crossfade::Word> Made;
+	if (Chosen) Made = crossfade::TimeLyrics(*Chosen, Best, Words, Track->Duration);
+	UE_LOG(LogCrossfadeWords, Display, TEXT("Fitted %d versions of the lyrics to '%s' in %.1f s: %s, %d words, score %.2f against %.2f, moved %.1f to %.1f s, %s"), int32(Versions.size()), *Track->Title, FPlatformTime::Seconds() - Began,
+		Chosen ? TEXT("sure") : TEXT("none fit"), int32(Made.size()), Best.Score, Best.Chance, Chosen ? Best.Shift.front() : 0., Chosen ? Best.Shift.back() : 0., Starts.size() ? TEXT("with the voice") : TEXT("from the words"));
+	FString Out = TEXT("heard 1\n");
+	for (const crossfade::Word& W : Made) Out += FString::Printf(TEXT("%.2f\t%.2f\t%s\n"), W.Start, W.End, *FString(UTF8_TO_TCHAR(W.Text.c_str())).Replace(TEXT("\n"), TEXT("|")));
+	FFileHelper::SaveStringToFile(Out, *LyricFile(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	LoadLyrics();
+}
+
 uint32 FCrossfadeWords::Run()
 {
 #if PLATFORM_ANDROID
 	// In VR the app has three cores. Threads that wait for each other crawl if there
 	// are more of them than free cores, so use few, and let the game go first.
 	// The models' own threads inherit this.
-	setpriority(PRIO_PROCESS, 0, 5);
+	setpriority(PRIO_PROCESS, 0, 10);
 #endif
 	UE_LOG(LogCrossfadeWords, Display, TEXT("%s '%s': words %d, known to %.1f of %.1f s, lyrics %d, swears %d, karaoke %d"), bLearning ? TEXT("Learning") : TEXT("Playing"), *Track->Title, Models.Words, HeardTo, Track->Duration,
 		Models.HasLyrics(), Models.Filter(), Models.HasKaraoke());
 	if (bLearning) Learn();
-	else if (bChanges) Change();
-	else bDone = true;
+	else
+	{
+		Fit();
+		if (bChanges) Change();
+		else { Original = {}; Alone = {}; bDone = true; }
+	}
 	Listener.reset();
 	Voice.reset();
+	Original = {};
+	Alone = {};
 	return 0;
 }
 
@@ -203,22 +429,39 @@ void FCrossfadeWords::Learn()
 			return Got > 0 && File->Read(static_cast<uint8*>(Out), Got) ? size_t(Got) : 0;
 		}, Models.Words == 2);
 	if (!Listener) { Fail(TEXT("The word model couldn't be opened.")); return; }
+	// Fitting published lyrics can take a while too.
+	const float Share = Models.HasLyrics() && Models.Voice && HasVoiceModel() && FPaths::FileExists(FoundFile(Track->Id)) ? 0.6f : 1;
+	// Some of it may be known from last time.
+	ReadFound();
+	FitSoFar();
+	if (HeardTo > 0) Hide();
 	while (HeardTo < Track->Duration)
 	{
-		Part = float(HeardTo / Track->Duration);
+		Part = Share * float(HeardTo / Track->Duration);
 		while (!bStop && !Track->bWhole && double(Track->Ready) / Track->SampleRate < HeardTo + crossfade::PieceLength) FPlatformProcess::Sleep(0.02f);
+		LetDecode();
 		const double Began = FPlatformTime::Seconds(), Was = HeardTo;
 		if (bStop) return;
 		if (!Listen(HeardTo)) { if (!bStop) Fail(TEXT("The word model stopped partway.")); return; }
 		SaveWords();
+		FitSoFar();
+		Hide();
 		UE_LOG(LogCrossfadeWords, Display, TEXT("Learned to %.1f s of %.1f, %.1f times as fast as the song%s"), HeardTo, Track->Duration, (HeardTo - Was) / FMath::Max(FPlatformTime::Seconds() - Began, 0.001), Playhead >= 0 ? TEXT(", while playing") : TEXT(""));
 	}
 	int32 Swears = 0;
 	for (const crossfade::Word& W : Words) Swears += crossfade::IsSwear(W.Text);
 	UE_LOG(LogCrossfadeWords, Display, TEXT("Learned '%s' in %.1f s: %d words, %d swears"), *Track->Title, FPlatformTime::Seconds() - Start, int32(Words.size()), Swears);
+	Listener.reset();
+	Fit();
+	if (bStop) return;
+	Hide();
+	if (Models.Filter()) UE_LOG(LogCrossfadeWords, Display, TEXT("Muted %d parts while learning"), int32(Quiet.size()));
 	Part = 1;
 	bDone = true;
-	Listener.reset();
+	{
+		std::lock_guard<std::mutex> Guard(Lock);
+		Changes++;
+	}
 	if (Models.Filter() == 1 && WaitForAll()) MakeCopy(false);
 }
 
@@ -227,7 +470,7 @@ bool FCrossfadeWords::Listen(double At)
 {
 	const double End = FMath::Min(Track->Duration, At + crossfade::PieceLength);
 	std::vector<crossfade::Word> Found;
-	if (!Listener->Listen(crossfade::ForListening(Track->Samples, Track->SampleRate, At, End), Playhead >= 0 ? 1 : 2, bStop, Found))
+	if (!Listener->Listen(crossfade::ForListening(Track->Samples, Track->SampleRate, At, End), Playhead >= 0 || Models.bGentle ? 1 : 2, bStop, Found))
 	{
 		if (!bStop) UE_LOG(LogCrossfadeWords, Error, TEXT("Couldn't listen at %.1f s"), At);
 		return false;
@@ -267,8 +510,9 @@ bool FCrossfadeWords::OpenVoice()
 		TUniquePtr<IFileHandle> File(FPlatformFileManager::Get().GetPlatformFile().OpenRead(*VoiceModel(I ? TEXT("music.onnx") : TEXT("voice.onnx"))));
 		if (File) { Files[I].resize(File->Size()); if (!File->Read(Files[I].data(), File->Size())) Files[I].clear(); }
 	}
+	// Two threads make the game stutter. Only karaoke, which changes the whole song, can't do without.
 	std::string Error = "a model file is missing";
-	if (Files[0].size() && Files[1].size()) Voice = crossfade::Separator::Open(RuntimeApi(), Files[0], Files[1], 2, Error);
+	if (Files[0].size() && Files[1].size()) Voice = crossfade::Separator::Open(RuntimeApi(), Files[0], Files[1], Models.bGentle || !Models.HasKaraoke() ? 1 : 2, Error);
 	if (!Voice)
 	{
 		UE_LOG(LogCrossfadeWords, Error, TEXT("Voice model: %s"), UTF8_TO_TCHAR(Error.c_str()));
@@ -293,16 +537,18 @@ bool FCrossfadeWords::Cut(int64 From, int64 To, int64 Fade, std::vector<int16>& 
 void FCrossfadeWords::MakeCopy(bool bAlreadyClean)
 {
 	const FString Path = CopyFile(Track->Id, FString::FromInt(Models.Words));
+	// Only the menu needs it, so it can wait until nobody is playing.
+	while (!bStop && Playhead >= 0) FPlatformProcess::Sleep(0.1f);
 	if (bStop || !CleanCopy(Track->Id, Models.Words).IsEmpty()) return;
 	const double Start = FPlatformTime::Seconds();
 	bool bSaved = false;
-	Spans = crossfade::SwearSpans(Words);
+	Spans = crossfade::SwearSpans(Words, PublishedWords());
 	// A song without swear words can be previewed as it is.
 	if (Spans.empty()) return;
 	if (bAlreadyClean) bSaved = FCrossfadeAudio::Save(Path, Track->Samples, bStop);
 	else
 	{
-		if (Original.empty()) Original = Track->Samples;
+		KeepOriginal();
 		if (!OpenVoice()) return;
 		std::vector<int16> Clean = Original, Made;
 		const int64 Rate = Track->SampleRate;
@@ -328,6 +574,11 @@ void FCrossfadeWords::TakeIn()
 	Safe = Muted < Spans.size() ? FMath::Clamp<int64>(int64(Spans[Muted].Start * Rate), 0, Ready) : Ready;
 }
 
+void FCrossfadeWords::LetDecode()
+{
+	while (!bStop && Playhead >= 0 && !Track->bWhole) FPlatformProcess::Sleep(0.05f);
+}
+
 bool FCrossfadeWords::WaitForAll()
 {
 	while (!bStop && !Track->bWhole) FPlatformProcess::Sleep(0.05f);
@@ -341,7 +592,7 @@ void FCrossfadeWords::Change()
 	const int64 Rate = Track->SampleRate, Frames = Track->Samples.size() / 2;
 	constexpr int64 Step = crossfade::Separator::Step;
 	std::vector<int16>& Out = Track->Samples;
-	if (Models.Filter()) Spans = crossfade::SwearSpans(Words);
+	if (Models.Filter()) Spans = crossfade::SwearSpans(Words, PublishedWords());
 	if (Models.HasKaraoke() || Models.Filter() == 1) Original.resize(Out.size());
 	// Muting is instant, so nothing slips through before the voice model gets there.
 	auto Finish = [&] { while (!bStop && Taken < Frames) { TakeIn(); FPlatformProcess::Sleep(0.02f); } };
@@ -360,6 +611,8 @@ void FCrossfadeWords::Change()
 	while (Left.Num() && !bStop)
 	{
 		TakeIn();
+		// Swear words are muted by now, so making them sound better can wait for the decoder.
+		if (!Models.HasKaraoke() && Playhead >= 0 && !Track->bWhole) { FPlatformProcess::Sleep(0.02f); continue; }
 		// The next one that the player will reach, or else the first of those behind.
 		const double Now = Playhead;
 		int32 Next = 0;

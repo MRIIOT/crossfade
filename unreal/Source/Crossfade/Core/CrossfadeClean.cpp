@@ -19,7 +19,7 @@ bool IsSwear(const std::string& Text)
 		if (std::isalpha(static_cast<unsigned char>(C))) W += char(std::tolower(static_cast<unsigned char>(C)));
 		else if (C == '*') (W.empty() ? bSound : bStarred) = true;
 	}
-	if (bSound) return false; // "*music*" describes a sound
+	if (bSound) return W.empty() && std::count(Text.begin(), Text.end(), '*') > 1; // "****" hides a word, but "*music*" describes a sound
 	// The model sometimes censors a word itself, as in "f***".
 	if (bStarred) return true;
 	// These can be anywhere in a word: "motherfuckers", "bullshit".
@@ -34,7 +34,7 @@ bool IsSwear(const std::string& Text)
 
 std::string Shown(const std::string& Text, bool bClean)
 {
-	const size_t From = Text.find_first_not_of(' ');
+	const size_t From = Text.find_first_not_of(" \n");
 	std::string Out = From == std::string::npos ? std::string() : Text.substr(From);
 	std::string Low;
 	for (const char C : Out) Low += char(std::tolower(static_cast<unsigned char>(C)));
@@ -61,7 +61,7 @@ std::vector<std::pair<size_t, size_t>> LyricLines(const std::vector<Word>& Words
 		{
 			const std::string& Before = Words[I - 1].Text;
 			const bool bStop = !Before.empty() && std::string(".?!").find(Before.back()) != std::string::npos;
-			bNew = Words[I].Start - Words[I - 1].End > 0.8 || Letters + Words[I].Text.size() > 34 || (bStop && I - Lines.back().first >= 3);
+			bNew = Words[I].Text[0] == '\n' || Words[I].Start - Words[I - 1].End > 0.8 || Letters + Words[I].Text.size() > 34 || (bStop && I - Lines.back().first >= 3);
 		}
 		if (bNew) { Lines.push_back({ I, I }); Letters = 0; }
 		Lines.back().second = I + 1;
@@ -70,17 +70,28 @@ std::vector<std::pair<size_t, size_t>> LyricLines(const std::vector<Word>& Words
 	return Lines;
 }
 
-std::vector<Span> SwearSpans(const std::vector<Word>& Words)
+std::vector<double> SwearStarts(const std::vector<Word>& Words, const std::vector<Word>& Published)
+{
+	std::vector<double> Out;
+	for (const Word& W : Words) if (IsSwear(W.Text)) Out.push_back(W.Start);
+	const size_t Heard = Out.size();
+	for (const Word& W : Published)
+		if (IsSwear(W.Text) && std::none_of(Out.begin(), Out.begin() + std::ptrdiff_t(Heard), [&](double T) { return std::abs(T - W.Start) < 0.45; })) Out.push_back(W.Start);
+	std::sort(Out.begin(), Out.end());
+	return Out;
+}
+
+std::vector<Span> SwearSpans(const std::vector<Word>& Words, const std::vector<Word>& Published)
 {
 	std::vector<Span> Out;
-	for (const Word& W : Words)
+	auto Add = [&](const Word& W, double Early, double Late)
 	{
-		if (!IsSwear(W.Text)) continue;
-		// Times from the model are only good to about a tenth of a second.
-		Span Next{ std::max(0.0, W.Start - 0.16), std::max(W.End, W.Start + 0.22) + 0.12 };
-		Next.End = std::min(Next.End, W.Start + 1.6);
-		Out.push_back(Next);
-	}
+		if (IsSwear(W.Text)) Out.push_back({ std::max(0.0, W.Start - Early), std::min(std::max(W.End, W.Start + 0.22) + Late, W.Start + 1.6) });
+	};
+	// Times from the model are only good to about a tenth of a second.
+	for (const Word& W : Words) Add(W, 0.16, 0.12);
+	// Some published words were never heard, so when they are said is more of a guess.
+	for (const Word& W : Published) Add(W, 0.24, 0.2);
 	std::sort(Out.begin(), Out.end(), [](const Span& A, const Span& B) { return A.Start < B.Start; });
 	std::vector<Span> Joined;
 	for (const Span& Each : Out)
@@ -98,6 +109,58 @@ void Mute(std::vector<int16_t>& Stereo, int Rate, const Span& Where)
 		for (int64_t C = 0; C < 2; C++)
 			Stereo[size_t(I * 2 + C)] = int16_t(Stereo[size_t(I * 2 + C)] * (1 - std::clamp(double(std::min(I - From, To - I)) / Fade, 0.0, 1.0)));
 }
+
+double Loudness(const std::vector<int16_t>& Stereo, int Rate)
+{
+	constexpr double HalfTurn = 3.14159265358979;
+	const size_t Count = Stereo.size() / 2, Part = size_t(Rate / 10);
+	if (Rate < 8000 || Count < 4 * Part) return -70;
+	// How we hear: a lift for high sounds, then less of the very low ones.
+	struct Curve { double B0, B1, B2, A1, A2; };
+	auto Lift = [&]
+	{
+		const double K = std::tan(HalfTurn * 1681.974450955533 / Rate), V = std::pow(10, 3.999843853973347 / 20), Vb = std::pow(V, 0.4996667741545416), Q = 0.7071752369554196, A = 1 + K / Q + K * K;
+		return Curve{ (V + Vb * K / Q + K * K) / A, 2 * (K * K - V) / A, (V - Vb * K / Q + K * K) / A, 2 * (K * K - 1) / A, (1 - K / Q + K * K) / A };
+	}();
+	auto NoRumble = [&]
+	{
+		const double K = std::tan(HalfTurn * 38.13547087602444 / Rate), Q = 0.5003270373238773, A = 1 + K / Q + K * K;
+		return Curve{ 1, -2, 1, 2 * (K * K - 1) / A, (1 - K / Q + K * K) / A };
+	}();
+	std::vector<double> Parts(Count / Part);
+	for (int C = 0; C < 2; C++)
+	{
+		double Z[4] = {};
+		for (size_t P = 0; P < Parts.size(); P++)
+			for (size_t I = P * Part; I < (P + 1) * Part; I++)
+			{
+				const double X = Stereo[I * 2 + size_t(C)] / 32768.0;
+				const double Y = Lift.B0 * X + Z[0];
+				Z[0] = Lift.B1 * X - Lift.A1 * Y + Z[1];
+				Z[1] = Lift.B2 * X - Lift.A2 * Y;
+				const double W = NoRumble.B0 * Y + Z[2];
+				Z[2] = NoRumble.B1 * Y - NoRumble.A1 * W + Z[3];
+				Z[3] = NoRumble.B2 * Y - NoRumble.A2 * W;
+				Parts[P] += W * W / double(Part);
+			}
+	}
+	// Blocks of 0.4 seconds, leaving out silence and then the quiet parts.
+	std::vector<double> Blocks;
+	for (size_t P = 0; P + 4 <= Parts.size(); P++) Blocks.push_back((Parts[P] + Parts[P + 1] + Parts[P + 2] + Parts[P + 3]) / 4);
+	double Floor = std::pow(10, (-70 + 0.691) / 10), Mean = 0;
+	for (int Round = 0; Round < 2; Round++)
+	{
+		double Sum = 0;
+		int Kept = 0;
+		for (const double Each : Blocks) if (Each > Floor) { Sum += Each; Kept++; }
+		if (!Kept) return -70;
+		Mean = Sum / Kept;
+		Floor = std::max(Floor, Mean / 10);
+	}
+	return -0.691 + 10 * std::log10(Mean);
+}
+
+double LevelGain(double Loudness) { return Loudness <= -69 ? 1 : std::pow(10, std::clamp(-10 - Loudness, -6.0, 15.0) / 20); }
 
 std::vector<float> ForListening(const std::vector<int16_t>& Stereo, int Rate, double Start, double End)
 {

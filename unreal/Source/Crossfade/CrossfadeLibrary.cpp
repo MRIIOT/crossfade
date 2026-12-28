@@ -87,6 +87,7 @@ void ACrossfadePawn::DeleteSong()
 	}
 	IFileManager::Get().Delete(*ArtPath(Selected));
 	ForgetSong(Selected);
+	if (PrepWords && PrepFile == Selected) { DropPrepared(); PrepRetired.Wait(); }
 	FCrossfadeWords::Forget(Selected);
 	FCrossfadeAudio::Forget(Selected);
 	Tune = {};
@@ -102,14 +103,18 @@ void ACrossfadePawn::RelearnSong()
 	Audio->Preview();
 	// The last play may still be finishing its work, and would save it again.
 	if (Retired.IsValid()) Retired.Wait();
+	if (PrepPending.IsValid() && PrepFile == Selected) *PrepStop = true;
+	DropPrepared();
+	if (PrepRetired.IsValid()) PrepRetired.Wait();
 	FCrossfadeWords::Forget(Selected);
+	LyricsAsked.Remove(Selected);
 	FCrossfadeAudio::Forget(Selected);
 	PrepSkip.Remove(Selected);
 	PrepNext = 0;
 	UE_LOG(LogCrossfadeLibrary, Display, TEXT("Relearning '%s': words known %d, clean copy %d, beat known %d"), *FCrossfadeAudio::TitleOf(Selected),
 		int32(FCrossfadeWords::KnownSwears(Selected, Models.Words).size()), !FCrossfadeWords::CleanCopy(Selected, Models.Words).IsEmpty(), FCrossfadeAudio::IsKnown(Selected));
 	PreviewSelected();
-	Message = Models.Words ? TEXT("Cleared. Play the song to learn its words again.") : TEXT("Cleared. Finding the beat again.");
+	Message = Models.Words ? TEXT("Cleared. Learning its words again.") : TEXT("Cleared. Finding the beat again.");
 }
 
 void ACrossfadePawn::ToggleSearch()
@@ -626,7 +631,7 @@ void ACrossfadePawn::DrawModifiers()
 			C.Box(479 + 20 * FMath::Cos(Angle), 684 + 20 * FMath::Sin(Angle), 8, 8, FLinearColor(0.04f, 0.94f, 1.f, FMath::Square(1.f - J / 21.f)), 4);
 		}
 	}
-	const FString Status = Detail ? Detail : SlowPending.IsValid() ? TEXT("Slowing the song down...") : !Wait.IsEmpty() ? *Wait : !Trouble.IsEmpty() ? *Trouble : Track && Words && Words->IsLearning() && !Words->IsDone() ? TEXT("Ready. Learns words as you play") : Track ? TEXT("Ready when you are") : bStartWhenReady ? TEXT("Starting when ready...")
+	const FString Status = Detail ? Detail : SlowPending.IsValid() ? TEXT("Slowing the song down...") : !Wait.IsEmpty() ? *Wait : !Trouble.IsEmpty() ? *Trouble : Track && Words && Words->IsLearning() && !Words->IsDone() ? Models.HasLyrics() ? TEXT("Ready. Lyrics will join partway") : TEXT("Ready. Learns words as you play") : Track ? TEXT("Ready when you are") : bStartWhenReady ? TEXT("Starting when ready...")
 		: Pending.IsValid() && PendingFile != Selected ? TEXT("Waiting...") : Stage == FCrossfadeAudio::EStage::Decode ? TEXT("Decoding audio...")
 		: Stage == FCrossfadeAudio::EStage::Analyze ? TEXT("Analyzing rhythm...") : TEXT("Preparing playback...");
 	C.Text(Status, bBusy ? 688 : 662, 688, 27, !bBusy && !Detail ? Cyan : Snow, bBusy ? 344 : 400);
@@ -718,21 +723,35 @@ void ACrossfadePawn::DrawSettingsTab()
 void ACrossfadePawn::DrawLooks()
 {
 	auto& C = Menu;
+	C.Box(420, 146, 440, 54, Ink, 27);
 	C.Text(TEXT("WORLD & COLORS"), 640, 173, 42, Snow);
 	const TCHAR* Detail = TEXT("Blocks match the saber that cuts them");
-	if (Dial(640, 400, TEXT("World"), TEXT("WORLD"), World ? TEXT("Pin") : TEXT("More"), 60, true, WorldName(), true, [this] { World = (World + 1) % (WorldCount + 1); if (World) Travel(World - 1); SavePrefs(); }))
-		Detail = World ? TEXT("Every song is played here") : TEXT("A different world for every song");
+	// A picture of each world. The first is all of them.
+	for (int32 I = 0; I <= WorldCount; I++)
+	{
+		constexpr double Wide = 278, Tall = 175;
+		const double X = 190 + 292 * (I % 3), Y = 296 + 190 * (I / 3);
+		const bool bOn = World == I, bHover = C.Hover(X - Wide / 2, Y - Tall / 2, Wide, Tall);
+		const double Rim = bOn ? 6 : bHover ? 4 : 0;
+		if (Rim) C.Box(X - Wide / 2 - Rim, Y - Tall / 2 - Rim, Wide + 2 * Rim, Tall + 2 * Rim, bOn ? Cyan : Snow, 24 + Rim);
+		C.Image(Orbit[*FString::Printf(TEXT("World%d"), I)], X, Y, Wide, Tall, bOn || bHover ? FLinearColor::White : FLinearColor(.62f, .62f, .68f));
+		if (C.Items.Num()) C.Items.Last().Radius = 24;
+		C.Box(X - Wide / 2 + 10, Y + Tall / 2 - 48, Wide - 20, 38, bOn ? Cyan : Ink.CopyWithNewOpacity(.86f), 19);
+		C.Text(WorldName(I), X, Y + Tall / 2 - 29, 25, bOn ? Ink : Snow, Wide - 40);
+		C.Target(FString::Printf(TEXT("World %d"), I), X, Y, Wide, Tall, [this, I] { World = I; if (I) Travel(I - 1); SavePrefs(); });
+		if (bHover) Detail = I ? TEXT("Play every song here") : TEXT("A different world for every song");
+	}
 	for (int32 H = 0; H < 2; H++)
 	{
-		const double X = H ? 950 : 330;
-		if (Dial(X, 400, H ? TEXT("Right saber") : TEXT("Left saber"), H ? TEXT("RIGHT SABER") : TEXT("LEFT SABER"), nullptr, 0, true, DyeName(H), true, [this, H] { DyeSaber(H); SavePrefs(); }))
+		const double X = 1070, Y = H ? 495 : 285;
+		if (Dial(X, Y, H ? TEXT("Right saber") : TEXT("Left saber"), H ? TEXT("RIGHT SABER") : TEXT("LEFT SABER"), nullptr, 0, true, DyeName(H), true, [this, H] { DyeSaber(H); SavePrefs(); }))
 			Detail = TEXT("Pull the trigger for the next color");
-		C.Box(X - 28, 335, 56, 56, Snow, 16);
+		C.Box(X - 28, Y - 65, 56, 56, Snow, 16);
 		const FLinearColor& Color = BladeTint[H];
-		C.Box(X - 24, 339, 48, 48, FLinearColor(FMath::Pow(Color.R, 2.2f), FMath::Pow(Color.G, 2.2f), FMath::Pow(Color.B, 2.2f)), 13);
+		C.Box(X - 24, Y - 61, 48, 48, FLinearColor(FMath::Pow(Color.R, 2.2f), FMath::Pow(Color.G, 2.2f), FMath::Pow(Color.B, 2.2f)), 13);
 	}
-	C.Box(330, 572, 620, 44, Ink, 22);
-	C.Text(Detail, 640, 594, 24, Snow, 590);
+	C.Box(330, 622, 620, 44, Ink, 22);
+	C.Text(Detail, 640, 644, 24, Snow, 590);
 	DrawSettingsTab();
 }
 
@@ -756,10 +775,10 @@ void ACrossfadePawn::DrawModels()
 		[this, Changed] { Models.Words = (Models.Words + 1) % 3; Changed(); }))
 		Detail = Models.Words == 1 ? TEXT("Hears the words quickly, and misses some") : Models.Words ? TEXT("Hears more words, and takes longer") : TEXT("Turn on for lyrics and the swear filter");
 	if (Dial(640, 315, TEXT("Lyrics"), TEXT("LYRICS"), TEXT("Lyrics"), 62, Models.HasLyrics(), nullptr, Models.Words > 0, [this, Changed] { Models.bLyrics = !Models.bLyrics; Changed(); }))
-		Detail = Models.Words ? TEXT("Shows the words, once a song has been learned") : TEXT("Needs a word model");
+		Detail = Models.Words ? TEXT("Shows published lyrics, or what the model hears") : TEXT("Needs a word model");
 	if (Dial(950, 315, TEXT("Swear words"), TEXT("SWEAR WORDS"), TEXT("Swears"), 84, Models.Filter() > 0, SwearNames[Models.Filter()], Models.Words > 0,
 		[this, Changed] { Models.Swears = Models.Filter() == 0 ? (Models.Voice ? 1 : 2) : Models.Filter() == 1 ? 2 : 0; Changed(); }))
-		Detail = !Models.Words ? TEXT("Needs a word model") : Models.Filter() == 1 ? TEXT("Keeps the music. Works once a song is learned") : Models.Filter() ? TEXT("Silences all. Works once a song is learned")
+		Detail = !Models.Words ? TEXT("Needs a word model") : Models.Filter() == 1 ? TEXT("Keeps the music. Mutes on the first play") : Models.Filter() ? TEXT("Silences everything for a moment")
 			: Models.Voice ? TEXT("Choose how to hide swear words") : TEXT("Mute swearing. A voice model keeps the music");
 	if (Dial(330, 520, TEXT("Voice model"), TEXT("VOICE MODEL"), TEXT("Voice"), 70, Models.Voice > 0, !bVoice ? TEXT("Missing") : Models.Voice ? TEXT("Spleeter") : TEXT("Off"), bVoice,
 		[this, Changed] { Models.Voice = !Models.Voice; Changed(); }))

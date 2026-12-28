@@ -26,6 +26,8 @@ pwsh tools/build-native.ps1 -Install
 
 Omit `-Install` to build the APK in `unreal/Build/Quest` without connecting a headset. The script prints the full path.
 
+For lyrics, the swear filter and karaoke, run `pwsh tools/get-models.ps1` (Windows) or `tools/get-models.sh` (Mac) once before building. It downloads about 170 MB. Without it, those options show **Missing** and everything else works.
+
 [Build, install and add songs](docs/quest.md) covers headset setup and restoring saved downloads.
 
 ## Play
@@ -74,7 +76,7 @@ The modifiers screen can change any of these for the chosen difficulty:
 | Modifier | On | Off |
 |---|---|---|
 | Arrows | Blocks show which way to cut | Every block has a dot, and any direction counts |
-| Strict arrows | A cut against the arrow doesn't count | It earns half points |
+| Strict arrows | A cut against the arrow doesn't count. A wind-up through a block leaves 0.08 s longer for the real cut | It earns half points |
 | Swing scoring | Timing, swing and centring earn points | Timing alone: 100, 75 or 50 points |
 | Fast notes | Sixteenth notes, where there is time for them | Eighth notes only |
 | Doubles | Both sabers on some of the biggest accents | One block at a time |
@@ -83,12 +85,14 @@ The modifiers screen can change any of these for the chosen difficulty:
 | Bombs | Touching one costs energy and your streak | No bombs |
 | Energy | Misses, bombs and walls drain the meter under the combo dial. Each further miss in a row costs less, and hits refill it. The song ends when it is empty | Every song plays to its end |
 | Trails | Long sounds join two blocks with a ribbon. Touch it with any part of the blade for extra points. A bead shows where the saber belongs, and its ring closes as you get near | Blocks only |
-| The drop | Fewer blocks as the music builds, then both sabers as it lands | Blocks follow the music as usual |
+| The drop | Fewer blocks as the music builds, the lights go out, then both sabers and fireworks as it lands. If the lyrics are known, it lands where a chorus begins | Blocks follow the music as usual |
 | Bleeps | A `#!` block lands as each hidden swear word is cut. Slash it with both sabers for a bonus. Needs **Swear words** on and a learned song | Swear words are hidden without a block |
 
 **Practice** plays a song at 80% or 60% speed without changing its pitch, or starts a quarter, half or three quarters of the way in. It lasts until you choose another song, and its scores aren't kept.
 
 The game remembers your choices for each difficulty, and keeps a separate best score for each combination. **Reset** restores the usual ones.
+
+Settings, World & colors, shows a picture of each world. Pick one to play every song there, or Random for a different one each time.
 
 The world follows the song: darker and slower in calm parts, brighter and faster in loud ones. It holds back most for the song's biggest moment, which lights up everything once. A streak adds to that.
 
@@ -106,7 +110,7 @@ In **All songs**, choose **Recent** to put each new download or played song at t
 
 Songs must be at least five seconds long. The Quest library lists saved downloads. The headset can decode MP3, M4A, MP4, AAC, WAV, FLAC, OGG, Opus and WebM files, depending on its codecs.
 
-The game finds the beat of new songs while the menu is open, or when you first load one, and saves it. After that a song only needs its first few seconds decoded before it can start. It targets 80–160 beats per minute, may use half or double time, and follows swing and small tempo changes. Quiet or rhythmically ambiguous music can give imperfect results. The game corrects for the headset's own audio delay. With Bluetooth headphones, raise **Beat delay** if blocks arrive before the sound.
+The game finds the beat of new songs while the menu is open, or when you first load one, and saves it. After that a song only needs its first few seconds decoded before it can start. It also finds where the music itself starts and stops, and leaves out 4 to 60 seconds of talking or silence at either end, as music videos often have. It targets 80–160 beats per minute, may use half or double time, and follows swing and small tempo changes. Quiet or rhythmically ambiguous music can give imperfect results. The game corrects for the headset's own audio delay. With Bluetooth headphones, raise **Beat delay** if blocks arrive before the sound.
 
 If one song's blocks feel off, play it, turn to **Practice** on the modifiers screen and select **Tap the beat**. Pull the trigger on 16 beats. The game moves the blocks onto your beat or corrects the tempo, then ticks along so you can hear whether it is right. It remembers this for the song. **Automatic** goes back to the beat it found.
 
@@ -125,18 +129,20 @@ The strip above the knobs shows the sounds the game hears, the beats, each block
 
 ## Lyrics, swear filter and karaoke
 
-Open **Settings**, then **Voice & words**. Each model unlocks the options beside it, and everything runs on the headset.
+Open **Settings**, then **Voice & words**. Each model unlocks the options beside it, and all the listening is done on the headset.
 
 | Model | Choices | Unlocks |
 |---|---|---|
 | Word model | Off, Fast (Whisper tiny) or Accurate (Whisper base) | **Lyrics** and **Swear words** |
 | Voice model | Off or Spleeter | **Karaoke**, and cutting only the voice from swear words |
 
-- **Lyrics** shows the words as you play, with the current one lit up. It mishears some, especially in rap.
-- **Swear words** can **Cut voice**, which keeps the music going, or **Mute** everything for a moment. Some get through: in tests on three songs, 9 of 29 could still be made out after cutting the voice and 4 after muting. Don't rely on it to make a song safe for children. Once a song is learned, its preview has the voice cut from those words too.
+- **Lyrics** shows the words as you play, with the current one lit up. While the menu is open, the game sends each song's artist and title to [LRCLIB](https://lrclib.net), a free collection of timed lyrics, once. It then moves the lyrics it finds to match your recording, using the words it hears and, for other languages, when the voice comes in. If none fit your recording, it shows none. If nothing is published for a song, it shows the words it heard, and mishears some, especially in rap.
+- **Swear words** can **Cut voice**, which keeps the music going, or **Mute** everything for a moment. It uses the words it hears and the published lyrics, if they fit. Some get through: in tests on three songs, 9 of 29 could still be made out after cutting the voice and 4 after muting. Don't rely on it to make a song safe for children. Once a song is learned, its preview has the voice cut from those words too.
 - **Karaoke** takes the singer out of the whole song.
 
-**Learning a song.** The first time you play a song with **Lyrics** or **Swear words** on, the game learns its words in the background and shows **LEARNING** beside the track. That play is not filtered and has no lyrics or karaoke. Leave early and it carries on from there next time. Once it shows **LEARNED**, everything you turned on works from the next play, without a wait. Each word model learns for itself. **Fast**, **Spleeter** and **Cut voice** are on by default. Blocks always follow the original song.
+**Choruses.** Lines that come back together mark the chorus. The lights pulse with the beat while it lasts, at most two and a half times a second.
+
+**Learning a song.** The first time you play a song with **Lyrics** or **Swear words** on, the game learns its words in the background and shows **LEARNING** beside the track. That play has no karaoke. It starts right away. With **Swear words** on, they are muted as the game finds them, even if you chose **Cut voice**, so the first several seconds may still have some. Its lyrics fade in as soon as the first part of the song has been matched, usually well under a minute in. Songs that need the voice model, such as Spanish ones, can take longer. Leave early and it carries on from there next time. Once it shows **LEARNED**, everything you turned on works from the next play, without a wait. With **Lyrics** on, the game also learns songs while the menu is open, starting with the selected one, so that most have lyrics from the first play. Each word model learns for itself. **Fast**, **Spleeter** and **Cut voice** are on by default. Blocks always follow the original song.
 
 **Relearning a song.** Select a song and choose **Relearn**, then confirm. This clears its words, its voice-cut preview and its beat, including a beat you tapped. The game finds the beat again right away and learns the words on the next play. Best scores stay.
 
@@ -148,7 +154,9 @@ The hits (`Hit`, `Clean` and `Double`) are mixed by `python tools/make-cuts.py` 
 
 ## Textures
 
-`python tools/make-textures.py` paints `unreal/Art/Surface.png`: metal panels in red, rock in green and engraved lines in blue. `python tools/make-worlds.py` paints the walls, rooms, shops, signs and street of Neon City and the ice and snow of Aurora, the coral, sand and sunlight of Deep Reef, and the marble and carvings of Sky Temple (on a Mac, because it draws the letters with AppKit). Run `unreal/Scripts/make_content.py` in the editor afterwards. The models of those four worlds are in `CrossfadeWorlds.cpp`.
+`python tools/make-textures.py` paints `unreal/Art/Surface.png`: metal panels in red, rock in green and engraved lines in blue. `python tools/make-worlds.py` paints the walls, rooms, shops, signs and street of Neon City and the ice and snow of Aurora, the coral, sand and sunlight of Deep Reef, and the marble and carvings of Sky Temple (on a Mac, because it draws the letters with AppKit). Run `unreal/Scripts/make_content.py` in the editor afterwards. The worlds are laid out in `CrossfadeWorlds.cpp`, apart from the mountains of Nightfall in `CrossfadeMeshes.cpp`.
+
+The deer, trees, sea animals, kelp, stones, doves and scooters are shaped by a Blender script, which writes `unreal/Content/Models/Models.bin`: `blender -b --factory-startup -P unreal/Scripts/make_models.py -- preview.png`. The picture shows every model. Name some after it to show only those.
 
 [The running list](docs/roadmap.md) shows what is built and what might come next.
 

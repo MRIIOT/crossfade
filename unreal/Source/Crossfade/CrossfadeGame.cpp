@@ -286,7 +286,8 @@ void ACrossfadePawn::BeginPlay()
 		TEXT("Restart"), TEXT("Songs"), TEXT("Wave0"), TEXT("Wave1"), TEXT("Wave2"), TEXT("Pin"), TEXT("Play"), TEXT("Gear"), TEXT("Power"), TEXT("Speaker"), TEXT("Bin"),
 		TEXT("Arrow"), TEXT("Back"), TEXT("Cross"), TEXT("Swing"), TEXT("Quick"),
 		TEXT("Walls"), TEXT("Bomb"), TEXT("Energy"), TEXT("Trail"), TEXT("Drop"), TEXT("Slow"), TEXT("Start"), TEXT("More"),
-		TEXT("Mic"), TEXT("Lyrics"), TEXT("Swears"), TEXT("Voice"), TEXT("Words"), TEXT("Tap") })
+		TEXT("Mic"), TEXT("Lyrics"), TEXT("Swears"), TEXT("Voice"), TEXT("Words"), TEXT("Tap"),
+		TEXT("World0"), TEXT("World1"), TEXT("World2"), TEXT("World3"), TEXT("World4"), TEXT("World5") })
 	{
 		const FString Path = FPaths::ProjectContentDir() / TEXT("MenuArt/Orbit") / (FString(Name) + TEXT(".png"));
 		UTexture2D* Asset = FImageUtils::ImportFileAsTexture2D(Path);
@@ -370,7 +371,9 @@ void ACrossfadePawn::EndPlay(const EEndPlayReason::Type Reason)
 	if (Pending.IsValid()) Pending.Wait();
 	if (SlowPending.IsValid()) SlowPending.Wait();
 	Words.Reset();
+	PrepWords.Reset();
 	if (Retired.IsValid()) Retired.Wait();
+	if (PrepRetired.IsValid()) PrepRetired.Wait();
 	Audio.Reset();
 	Super::EndPlay(Reason);
 }
@@ -387,7 +390,13 @@ void ACrossfadePawn::Travel(int32 To)
 	const FCrossfadeMesh Horizon = FCrossfadeMesh::Scenery(To);
 	Horizon.Apply(Ground[2], Arena[2]);
 	const FCrossfadeMesh Stretch = FCrossfadeMesh::Roadside(To);
-	for (auto& Each : Roadside) { Each->ClearAllMeshSections(); Stretch.Apply(Each, Arena[2]); }
+	for (auto& Each : Roadside)
+	{
+		Each->ClearAllMeshSections();
+		Stretch.Apply(Each, Arena[2]);
+		// Neon City's cars fly out of the stretch they belong to, so it has to be drawn even when it is itself out of sight.
+		Each->SetBoundsScale(To == 1 ? 3 : 1);
+	}
 	UE_LOG(LogCrossfade, Display, TEXT("World: %s, %d triangles far away and %d in each of %d stretches"), Worlds[To], Horizon.Triangles.Num() / 3, Stretch.Triangles.Num() / 3, int32(UE_ARRAY_COUNT(Roadside)));
 }
 
@@ -423,7 +432,7 @@ void ACrossfadePawn::DyeSaber(int32 H)
 }
 
 const TCHAR* ACrossfadePawn::DyeName(int32 H) const { return Dyes[Dyed[H]].Name; }
-const TCHAR* ACrossfadePawn::WorldName() const { return World ? Worlds[World - 1] : TEXT("Random"); }
+const TCHAR* ACrossfadePawn::WorldName(int32 Which) { return Which ? Worlds[Which - 1] : TEXT("Random"); }
 
 void ACrossfadePawn::LoadPrefs()
 {
@@ -514,7 +523,7 @@ void ACrossfadePawn::PreviewSelected()
 	const FString Clean = Models.Filter() == 1 && !Selected.IsEmpty() ? FCrossfadeWords::CleanCopy(Selected, Models.Words) : FString();
 	PreviewSwears = Models.Filter() && Clean.IsEmpty() ? FCrossfadeWords::KnownSwears(Selected, Models.Words) : std::vector<crossfade::Span>();
 	UE_LOG(LogCrossfade, Display, TEXT("Preview: %s, %d quiet spots"), Clean.IsEmpty() ? TEXT("original") : TEXT("clean copy"), int32(PreviewSwears.size()));
-	Audio->Preview(!Clean.IsEmpty() ? Clean : Selected.IsEmpty() ? FString() : FCrossfadeAudio::MusicFolder() / Selected);
+	Audio->Preview(!Clean.IsEmpty() ? Clean : Selected.IsEmpty() ? FString() : FCrossfadeAudio::MusicFolder() / Selected, false, Selected.IsEmpty() ? 1 : FCrossfadeAudio::GainOf(Selected));
 }
 
 void ACrossfadePawn::DropTrack()
@@ -545,7 +554,7 @@ FString ACrossfadePawn::Waiting() const
 	}
 	// Otherwise the first few seconds are enough. The rest is decoded far faster than it plays.
 	const double Safe = Words ? Words->SafeTo() : double(Track->Ready) / Track->SampleRate;
-	return PracticeSpeed || Safe >= FMath::Min(Track->Duration - 0.1, Track->Duration * PracticeStart / 4 + 2.5) || (!Words && Track->bWhole) ? FString() : FString(TEXT("Decoding audio..."));
+	return PracticeSpeed || Safe >= FMath::Min(Track->Duration - 0.1, StartsAt() + 2.5) || (!Words && Track->bWhole) ? FString() : FString(TEXT("Decoding audio..."));
 }
 
 /** Let the player show the game where the beat is. */
@@ -625,11 +634,21 @@ void ACrossfadePawn::Prepare()
 	{
 		const auto Done = PrepPending.Get();
 		PrepPending.Reset();
-		if (!Done->Error.IsEmpty() && !*PrepStop) PrepSkip.Add(PrepFile);
+		if (!Done->Error.IsEmpty()) { if (!*PrepStop) PrepSkip.Add(PrepFile); }
+		else if (bPrepLyrics && !*PrepStop && Mode == EMode::Menu)
+		{
+			// Only the words matter here. What to do about them is up to the play.
+			FCrossfadeModels Only = Models;
+			Only.Swears = 0;
+			Only.bKaraoke = false;
+			Only.bGentle = true;
+			PrepWords = MakeUnique<FCrossfadeWords>(Done, Only);
+		}
 	}
 	if (Mode != EMode::Menu)
 	{
 		if (PrepPending.IsValid()) *PrepStop = true;
+		DropPrepared();
 		return;
 	}
 	const double Now = FPlatformTime::Seconds();
@@ -640,13 +659,51 @@ void ACrossfadePawn::Prepare()
 	for (const FString& File : Order)
 	{
 		if (File.IsEmpty() || !Songs.Contains(File) || PrepSkip.Contains(File) || FCrossfadeAudio::IsKnown(File)) continue;
+		// A new song's beat matters more than another song's lyrics.
+		DropPrepared();
+		bPrepLyrics = false;
 		PrepFile = File;
 		PrepStop = std::make_shared<std::atomic<bool>>(false);
 		LoadStage.store(FCrossfadeAudio::EStage::Decode);
 		PrepPending = Async(EAsyncExecution::Thread, [Path = FCrossfadeAudio::MusicFolder() / File, Stage = &LoadStage, Stop = PrepStop] { return FCrossfadeAudio::Load(Path, *Stage, Stop); });
 		return;
 	}
-	PrepNext = Now + 10;
+	PrepNext = Now + 3;
+	PrepareLyrics();
+}
+
+/** Stop learning ahead. Whatever was heard so far is saved. */
+void ACrossfadePawn::DropPrepared()
+{
+	if (!PrepWords) return;
+	if (PrepRetired.IsValid()) PrepRetired.Wait();
+	PrepRetired = Async(EAsyncExecution::Thread, [Old = MoveTemp(PrepWords)]() mutable { Old.Reset(); });
+}
+
+/** Once every beat is known, get lyrics ready too, so that the first play has them from the start. */
+void ACrossfadePawn::PrepareLyrics()
+{
+	const double Now = FPlatformTime::Seconds();
+	if (PrepChosen != Selected) { PrepChosen = Selected; PrepChosenAt = Now; }
+	// It needs whatever lyrics were found, so a song waits for those.
+	auto Wants = [this](const FString& File) { return !File.IsEmpty() && Songs.Contains(File) && !PrepSkip.Contains(File) && FPaths::FileExists(FCrossfadeWords::FoundFile(File)) && !FCrossfadeWords::IsFitted(File); };
+	if (PrepWords)
+	{
+		const bool bFailed = !PrepWords->Problem().IsEmpty();
+		if (bFailed || (PrepWords->IsDone() && !FCrossfadeWords::IsFitted(PrepFile))) PrepSkip.Add(PrepFile);
+		// The chosen song goes first, unless the player is still looking around.
+		const bool bOther = PrepFile != Selected && Now - PrepChosenAt > 3 && Wants(Selected);
+		if (!bFailed && !bOther && !PrepWords->IsDone() && Models.HasLyrics() && PrepWords->Models.Words == Models.Words) return;
+		DropPrepared();
+	}
+	if (!Models.HasLyrics() || (PrepRetired.IsValid() && !PrepRetired.IsReady())) return;
+	const FString* Next = Wants(Selected) ? &Selected : Songs.FindByPredicate(Wants);
+	if (!Next) return;
+	PrepFile = *Next;
+	bPrepLyrics = true;
+	PrepStop = std::make_shared<std::atomic<bool>>(false);
+	LoadStage.store(FCrossfadeAudio::EStage::Decode);
+	PrepPending = Async(EAsyncExecution::Thread, [Path = FCrossfadeAudio::MusicFolder() / PrepFile, Stage = &LoadStage, Stop = PrepStop] { return FCrossfadeAudio::Load(Path, *Stage, Stop); });
 }
 
 crossfade::Modifiers ACrossfadePawn::Mods() const
@@ -664,12 +721,13 @@ crossfade::Modifiers ACrossfadePawn::Mods() const
 crossfade::Options ACrossfadePawn::LevelSetup() const
 {
 	crossfade::Options Options;
-	Options.Duration = Track->Duration;
+	Options.Duration = Track->Music.To;
 	Options.Beat = Track->Beat;
 	Options.Level = crossfade::Difficulty(Level);
 	Options.Chosen = Mods();
 	Options.Slow = Slowness();
-	Options.StartAt = Track->Duration * Slowness() * PracticeStart / 4;
+	Options.StartAt = StartsAt() * Slowness();
+	Options.Choruses = FCrossfadeWords::Choruses(Track->Id, Track->Duration);
 	if (Words) Options.Swears = Words->SwearTimes();
 	Options.Sabers = Setup == 2 ? 2 : 1;
 	Options.Solo = Setup == 0 ? crossfade::Left : crossfade::Right;
@@ -681,7 +739,12 @@ void ACrossfadePawn::Start()
 {
 	if (!Track) return;
 	// The first play taught the game the words, so use them now.
-	if (Words && Words->IsLearning() && Words->IsDone()) Words = MakeUnique<FCrossfadeWords>(Track, Models);
+	if (Words && Words->IsLearning() && Words->IsDone())
+	{
+		// The old one puts the song back as it was, so let it finish first.
+		Words.Reset();
+		Words = MakeUnique<FCrossfadeWords>(Track, Models);
+	}
 	if (!Waiting().IsEmpty()) { bStartWhenReady = true; bStartAgain = Mode != EMode::Loading; return; }
 	bStartAgain = false;
 	if (PracticeSpeed && SlowIndex != PracticeSpeed)
@@ -701,7 +764,11 @@ void ACrossfadePawn::Start()
 		int32 Bleeps = 0;
 		for (const crossfade::Note& N : Game->Notes) Bleeps = FMath::Max(Bleeps, N.Bleep);
 		UE_LOG(LogCrossfade, Display, TEXT("Bleeps: %d, from %d known swears"), Bleeps, int32(Options.Swears.size()));
-		UE_LOG(LogCrossfade, Display, TEXT("Biggest moment at %.1f s"), Game->Peak);
+		FString Moments = FString::Printf(TEXT("Biggest moment at %.1f s, choruses"), Game->Peak);
+		for (const auto& C : Game->Choruses) Moments += FString::Printf(TEXT(" %.1f-%.1f"), C.first, C.second);
+		Moments += TEXT(", drops");
+		for (const crossfade::Drop& D : Game->Drops) Moments += FString::Printf(TEXT(" %.1f"), D.Time);
+		UE_LOG(LogCrossfade, Display, TEXT("%s"), *Moments);
 	}
 	PlayCount++;
 	bTuning = bTuneDirty = bTuneChanged = false;
@@ -719,7 +786,7 @@ void ACrossfadePawn::Start()
 	SavePrefs();
 	bCentered = false;
 	Mode = EMode::Playing;
-	Audio->Play(PracticeSpeed ? SlowTrack : Track, Options.StartAt);
+	Audio->Play(PracticeSpeed ? SlowTrack : Track, Options.StartAt, true);
 }
 
 void ACrossfadePawn::Pause()
@@ -739,7 +806,7 @@ void ACrossfadePawn::Resume()
 	Lost = 0;
 	Mode = EMode::Playing;
 	Audio->Cue(TEXT("Resume"), .5f);
-	Audio->Play(PracticeSpeed ? SlowTrack : Track, PausedAt);
+	Audio->Play(PracticeSpeed ? SlowTrack : Track, PausedAt, true);
 }
 
 void ACrossfadePawn::Finish()
@@ -1047,7 +1114,7 @@ void ACrossfadePawn::PressButtons(float Dt)
 	struct FStep { EMode Wanted; EButton Button; const TCHAR* Label; float Wait = 1.2f; };
 	const FStep Steps[] = {
 		// Turn everything on that the models can do.
-		{ EMode::Menu, RightTrigger, TEXT("Settings"), 3 }, { EMode::Menu, RightTrigger, TEXT("Look") }, { EMode::Menu, RightTrigger, TEXT("World") }, { EMode::Menu, LeftTrigger, TEXT("Left saber") },
+		{ EMode::Menu, RightTrigger, TEXT("Settings"), 3 }, { EMode::Menu, RightTrigger, TEXT("Look") }, { EMode::Menu, RightTrigger, TEXT("World 3") }, { EMode::Menu, RightTrigger, TEXT("World 0") }, { EMode::Menu, LeftTrigger, TEXT("Left saber") },
 		{ EMode::Menu, RightTrigger, TEXT("Right saber") }, { EMode::Menu, RightTrigger, TEXT("Sound") },
 		{ EMode::Menu, RightTrigger, TEXT("Models") }, { EMode::Menu, RightTrigger, TEXT("Lyrics") },
 		{ EMode::Menu, LeftTrigger, TEXT("Swear words") }, { EMode::Menu, RightTrigger, TEXT("Karaoke") }, { EMode::Menu, RightTrigger, TEXT("Word model") },
@@ -1251,7 +1318,11 @@ void ACrossfadePawn::Tick(float Dt)
 	if (Words)
 	{
 		Words->SetPlayhead(Mode == EMode::Playing || Mode == EMode::Tapping ? FMath::Max(0., Audio->SongTimeAt(FCrossfadeAudio::HostNow()) / (Mode == EMode::Tapping ? 1 : Slowness())) : -1);
-		if (Models.HasLyrics() && Words->GetWords(Lyrics, LyricVersion)) LyricRows = crossfade::LyricLines(Lyrics);
+		if (Models.HasLyrics() && Words->GetWords(Lyrics, LyricVersion))
+		{
+			if (LyricRows.empty() && Mode == EMode::Playing) LyricsAt = FPlatformTime::Seconds();
+			LyricRows = crossfade::LyricLines(Lyrics);
+		}
 	}
 
 	double Time = Mode == EMode::Playing ? SongTime() : PausedAt;
@@ -1262,6 +1333,7 @@ void ACrossfadePawn::Tick(float Dt)
 	if (bButtonTest) PressButtons(Dt);
 	ScrollLibrary(Dt);
 	LearnGenres();
+	FindLyrics();
 
 	if (Mode == EMode::Playing)
 	{
@@ -1335,8 +1407,8 @@ void ACrossfadePawn::Tick(float Dt)
 				Each.Misses++;
 				Each.Missed += Time - Each.Last < .45;
 				const FVector Hand = LastHand[Event.Note.Side] - Camera->GetComponentLocation();
-				UE_LOG(LogCrossfade, Display, TEXT("Missed at %.2f: %s, cut %d, at %.2f %.2f. The blade came within %.2f m, %s; hand at %.2f %.2f %.2f, moving %.1f m/s, blade touched it at %.1f m/s, %.0f degrees off"), Event.Note.Time, Event.Note.Side ? TEXT("right") : TEXT("left"),
-					Event.Note.Cut, Event.Note.Position.X, Event.Note.Position.Y, Event.Note.Id == NearId[Event.Note.Side] ? NearBy[Event.Note.Side] : 9.f, Event.Note.bWrongWay ? TEXT("the wrong way") : Event.Note.Touched > 0 ? TEXT("too gently") : TEXT("no cut"), Hand.Y / 100, Hand.Z / 100, -Hand.X / 100, HandSpeed[Event.Note.Side], Event.Note.Touched, Event.Note.Turned);
+				UE_LOG(LogCrossfade, Display, TEXT("Missed at %.2f: %s, cut %d, at %.2f %.2f. The blade came within %.2f m, %s; hand at %.2f %.2f %.2f, moving %.1f m/s, blade touched it at %.1f m/s, %.0f degrees off, %.2f s from the beat"), Event.Note.Time, Event.Note.Side ? TEXT("right") : TEXT("left"),
+					Event.Note.Cut, Event.Note.Position.X, Event.Note.Position.Y, Event.Note.Id == NearId[Event.Note.Side] ? NearBy[Event.Note.Side] : 9.f, Event.Note.bWrongWay ? TEXT("the wrong way") : Event.Note.Touched > 0 ? TEXT("too gently") : TEXT("no cut"), Hand.Y / 100, Hand.Z / 100, -Hand.X / 100, HandSpeed[Event.Note.Side], Event.Note.Touched, Event.Note.Turned, Event.Note.WrongAt);
 			}
 			if (Event.Kind == crossfade::Event::Trail) UE_LOG(LogCrossfade, Display, TEXT("Ribbon %s, %.2f m away on average"), Event.bHit ? TEXT("held") : TEXT("let go"), Event.Delta);
 			React(Event, Time);
@@ -1368,7 +1440,7 @@ void ACrossfadePawn::Tick(float Dt)
 	for (int32 H = 0; H < 2; H++) CubeSkins[H]->SetScalarParameterValue(TEXT("Pulse"), Pulse);
 	for (int32 H = 0; H < 2; H++) ArrowSkins[H]->SetScalarParameterValue(TEXT("Clock"), FMath::Fmod(Time, 62.831853));
 	for (int32 I = 0; I < 3; I++) Arena[I]->SetScalarParameterValue(TEXT("Clock"), Mode == EMode::Playing || Mode == EMode::Paused ? Time : GetWorld()->GetTimeSeconds());
-	for (int32 I = 0; I < 3; I++) Arena[I]->SetScalarParameterValue(TEXT("Pulse"), Pulse);
+	for (int32 I = 0; I < 3; I++) Arena[I]->SetScalarParameterValue(TEXT("Pulse"), FMath::Max(Pulse, 1.5f * Throb));
 
 	// The world comes toward the player, faster during a streak. It changes speed gently, for comfort.
 	const float Wanted = Mode == EMode::Playing ? 3.4f + 1.3f * Swell + 1.5f * Heat + 2.2f * Blaze + 1.5f * BuildUp : Mode == EMode::Paused ? 0 : .8f;
@@ -1392,7 +1464,7 @@ void ACrossfadePawn::Tick(float Dt)
 		MenuPanel->SetSpectrum(Bands);
 	}
 	HudCard->SetVisibility(bPlaying);
-	const bool bLearning = bPlaying && Words && Words->IsLearning();
+	const bool bLearning = bPlaying && Words && Words->IsLearning() && LyricRows.empty();
 	LyricCard->SetVisibility(bPlaying && (bLearning || LyricRows.size()));
 	if (bLearning) DrawLearning();
 	else if (bPlaying && LyricRows.size()) DrawLyrics(Time);
@@ -1402,6 +1474,7 @@ void ACrossfadePawn::Tick(float Dt)
 	if (bButtonTest && bDemo) Camera->SetRelativeRotation(FRotator(bPlaying && bTuning ? -24 : 0, 0, 0));
 #endif
 	if (bPlaying && bTuning) DrawConsole(Time);
+	LyricCard->SetTintColorAndOpacity(FLinearColor(1, 1, 1, bLearning ? 1.f : float(FMath::SmoothStep(0., 1.5, FPlatformTime::Seconds() - LyricsAt))));
 	if (bPlaying) DrawHud(Time);
 	else DrawMenu();
 
@@ -1487,7 +1560,7 @@ void ACrossfadePawn::Tick(float Dt)
 		if (Shot == 3 && Mode == EMode::Playing && FParse::Param(FCommandLine::Get(), TEXT("CrossfadePauseShot"))) Pause();
 		if (FParse::Param(FCommandLine::Get(), TEXT("CrossfadeOrbit")))
 		{
-			if (Shot == 1) bSettings = true;
+			if (Shot == 1) bSettings = true, bLookPage = FParse::Param(FCommandLine::Get(), TEXT("CrossfadeLooks"));
 			if (Shot == 2 && bSettings)
 			{
 				bSettings = false;
@@ -1588,7 +1661,7 @@ void ACrossfadePawn::Burst(const crossfade::Note& Note, double Angle)
 
 void ACrossfadePawn::DrawHud(double Time)
 {
-	const FString Left = Clock(Current().Duration - FMath::Max(0.0, FMath::FloorToDouble(Time)));
+	const FString Left = Clock(Current().Music.To - FMath::Max(0.0, FMath::FloorToDouble(Time)));
 	FString Note = AreSabersTracked() ? Feedback : TEXT("Bring your controllers into view");
 	if (Note.IsEmpty() && BuildUp > 0 && Game->Visible.size() && AreSabersTracked()) Note = TEXT("GET READY");
 	const int32 Power = Mods().bEnergy ? FMath::CeilToInt(Game->Energy * 160) : -1;
@@ -1802,7 +1875,7 @@ void ACrossfadePawn::DrawPause()
 
 	// Keep the label and record still. The outer arc tracks the audible pause point.
 	Record(278, 338, 266, Selected, false, false);
-	const double Progress = FMath::Clamp(PausedAt / Current().Duration, 0., 1.);
+	const double From = Current().StartsAt(), Heard = FMath::Max(0., PausedAt - From), Whole = FMath::Max(1., Current().Music.To - From), Progress = FMath::Clamp(Heard / Whole, 0., 1.);
 	auto Point = [](double Fraction)
 	{
 		const double A = UE_TWO_PI * Fraction;
@@ -1822,7 +1895,7 @@ void ACrossfadePawn::DrawPause()
 
 	for (int32 X : {474, 487}) C.Box(X, 210, 8, 25, Ice, 3);
 	C.Text(TEXT("PAUSED"), 510, 222, 28, Ice, 0, 0);
-	C.Text(Clock(PausedAt) + TEXT("  /  ") + Clock(Current().Duration), 1065, 222, 27, White, 300, 2);
+	C.Text(Clock(Heard) + TEXT("  /  ") + Clock(Whole), 1065, 222, 27, White, 300, 2);
 	C.Text(Track->Title.Len() > 40 ? Track->Title.Left(37) + TEXT("...") : Track->Title, 470, 278, 52, White, 630, 0);
 	C.Text(FString::Printf(TEXT("%s   /   %s   /   %d BPM"), Levels[Level],
 		Setup == 2 ? TEXT("Dual sabers") : Setup ? TEXT("Right hand") : TEXT("Left hand"),
@@ -1895,7 +1968,7 @@ void ACrossfadePawn::DrawResults()
 	C.Marquee(Track->Title,445,247,46,White,690,0);
 	C.Text(FString::Printf(TEXT("%s   /   %s   /   %d BPM   /   %s"), Levels[Level],
 		Setup == 2 ? TEXT("Dual sabers") : Setup ? TEXT("Right hand") : TEXT("Left hand"),
-		int32(FMath::RoundToInt(Current().Beat.Bpm)), *Clock(Current().Duration)),445,290,24,Muted,695,0);
+		int32(FMath::RoundToInt(Current().Beat.Bpm)), *Clock(Current().Music.To - Current().StartsAt())),445,290,24,Muted,695,0);
 	C.Box(445,312,688,2,Violet);
 	const FString Values[] = { Grouped(Game->Score), FString::Printf(TEXT("%d%%"),Game->Accuracy()), FString::FromInt(Game->MaxCombo) };
 	const TCHAR* Labels[] = { TEXT("SCORE"), TEXT("ACCURACY"), TEXT("BEST COMBO") };

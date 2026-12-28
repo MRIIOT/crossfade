@@ -33,10 +33,11 @@ struct FCrossfadeMesh
 	// What stands beside the way. It repeats after this many metres.
 	static constexpr double Stretch = 30;
 	static FCrossfadeMesh Roadside(int32 World);
-	// All but Nightfall, in CrossfadeWorlds.cpp.
+	// In CrossfadeWorlds.cpp.
 	static FCrossfadeMesh Skyline();
 	static FCrossfadeMesh Street();
 	static FCrossfadeMesh Range();
+	static FCrossfadeMesh Relics();
 	static FCrossfadeMesh Valley();
 	static FCrossfadeMesh Abyss();
 	static FCrossfadeMesh Reef();

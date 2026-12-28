@@ -26,7 +26,23 @@
         return start < 0 ? -1 : android.os.SystemClock.elapsedRealtime() - start;
     }
 
+    private float crossfadeBoostDb = 0;
+    private android.media.audiofx.LoudnessEnhancer crossfadeLouder;
+
+    /** A quiet song can't be turned up past its own level without help. */
+    private void crossfadeBoost(android.media.MediaPlayer player) {
+        if (crossfadeBoostDb < 0.5f) return;
+        try {
+            crossfadeLouder = new android.media.audiofx.LoudnessEnhancer(player.getAudioSessionId());
+            crossfadeLouder.setTargetGain(Math.round(crossfadeBoostDb * 100));
+            crossfadeLouder.setEnabled(true);
+        } catch (RuntimeException e) {
+            android.util.Log.w("CrossfadePreview", "Cannot make this preview louder", e);
+        }
+    }
+
     private void crossfadeRelease() {
+        if (crossfadeLouder != null) { crossfadeLouder.release(); crossfadeLouder = null; }
         crossfadeClock.removeCallbacks(crossfadeSample);
         crossfadeStartMs = -1;
         if (crossfadePreview != null) {
@@ -44,6 +60,7 @@
             player.setOnPreparedListener(p -> {
                 if (p != crossfadePreview) return;
                 p.setVolume(crossfadeVolume, crossfadeVolume);
+                crossfadeBoost(p);
                 p.start();
                 crossfadeSample.run();
                 android.util.Log.i("CrossfadePreview", "Preview started");
@@ -62,7 +79,7 @@
         }
     }
 
-    public void AndroidThunkJava_CrossfadePreview(String path, float volume) {
+    public void AndroidThunkJava_CrossfadePreview(String path, float volume, float boost) {
         runOnUiThread(() -> {
             crossfadeVolume = volume;
             if (path == null) {
@@ -70,6 +87,7 @@
                 return;
             }
             crossfadePath = path;
+            crossfadeBoostDb = boost;
             crossfadeOpen();
         });
     }
@@ -82,6 +100,6 @@
         <insert>if (crossfadePaused) { crossfadePaused = false; crossfadeOpen(); }</insert>
     </gameActivityOnResumeAdditions>
     <proguardAdditions>
-        <insert>-keepclassmembers class com.epicgames.unreal.GameActivity { public void AndroidThunkJava_CrossfadePreview(java.lang.String,float); public long AndroidThunkJava_CrossfadePreviewMs(); }</insert>
+        <insert>-keepclassmembers class com.epicgames.unreal.GameActivity { public void AndroidThunkJava_CrossfadePreview(java.lang.String,float,float); public long AndroidThunkJava_CrossfadePreviewMs(); }</insert>
     </proguardAdditions>
 </root>
