@@ -15,7 +15,9 @@ each change. "Tested" means checked on a PC, unless it says headset.
 | Sound effects | Tested | 34 sounds from ElevenLabs for menus and play. Levels still need checking by ear |
 | Hit sound | Tested on PC | A dial in Settings: a soft slice with a low thump, a filter swept across the song, or the original drum hit |
 | Lyrics | Tested | Published lyrics from LRCLIB, matched to the recording. Otherwise Whisper finds the words, with a fast or accurate model |
-| Drop show | Tested on PC | Lights out before a drop, then fireworks. Drops land on choruses when the lyrics are known |
+| Drop show | Tested on PC | Lights out before a drop, then comets, lasers, curtains of light, jellyfish or suns, depending on the world. Drops land on choruses when the lyrics are known |
+| Combo world | Tested on PC | The world turns a new color at 20, 40, 70 and 100 in a row. Off, Vibrant, or Intense with more motion |
+| Settings anywhere | Tested on PC | Opens from a song's own screen and from a pause. Voice & words waits until the song is over |
 | Even loudness | Tested on PC | Songs play about as loud as each other, and talk or silence around the music is left out |
 | Learning | Tested | The first play learns the words in the background, so no play waits for a model. Swear words are muted as they are found |
 | Fast loading | Tested | Saves each song's beat and decodes the rest while playing |
@@ -35,7 +37,7 @@ each change. "Tested" means checked on a PC, unless it says headset.
 ## Still to check on the headset
 
 - Leaning and ducking: comfort, height and warning time
-- Frame rate during a drop
+- Frame rate during a drop, and on Intense with a long combo
 - Sound levels against the music, and how strong the filter on cuts should be
 - Following a trail with a real arm
 - How karaoke and cut words sound

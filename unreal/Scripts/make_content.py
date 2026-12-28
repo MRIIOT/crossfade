@@ -6,6 +6,7 @@ UnrealEditor-Cmd.exe Crossfade.uproject -run=pythonscript -AllowCommandletRender
 import math
 import os
 import random
+import re
 import struct
 import tempfile
 import zlib
@@ -87,6 +88,13 @@ struct Tools {
     return .65 * exp(-d / thickness) + .36 * exp(-d / (thickness * 7.5));
   }
   float3 finish(float3 c) { return pow(saturate(c), 2.2); }
+  // A long combo turns a whole world toward another color, without making it brighter or darker.
+  float3 grade(float3 c, float amount, float3 tone) {
+    c = max(c, 0.);
+    float grey = dot(c, float3(.30, .59, .11));
+    c = lerp(c, grey * tone, .50 * amount);
+    return max(lerp(grey, c, 1. + .50 * amount), 0.);
+  }
 } t;
 '''
 
@@ -1179,6 +1187,13 @@ return pow(max(light, 0.), 2.2);
 '''
 
 
+def world(name, code, inputs, move=None):
+    """A sky, a way or its scenery, whose colors a combo can turn."""
+    code, found = re.subn(r'return t\.finish\((\w+)\);', r'return t.finish(t.grade(\1, Vivid, Tone));', code)
+    assert found, name
+    material(name, code, [*inputs, 'Vivid', 'Tone'], move=move)
+
+
 def material(name, code, inputs, additive=False, cover=False, move=None):
     made = fresh(name, unreal.Material, unreal.MaterialFactoryNew())
     made.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
@@ -1228,7 +1243,7 @@ def material(name, code, inputs, additive=False, cover=False, move=None):
             source.set_editor_property('sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
         elif key == 'A':
             source = node(unreal.MaterialExpressionWorldPosition, y)
-        elif key in ('Tint', 'Rich'):
+        elif key in ('Tint', 'Rich', 'Tone'):
             source = node(unreal.MaterialExpressionVectorParameter, y)
             source.set_editor_property('parameter_name', key)
             source.set_editor_property('default_value', unreal.LinearColor(1, 1, 1, 1))
@@ -1293,17 +1308,17 @@ def make_input():
 make_input()
 noise = make_noise()
 pictures = {name: make_picture(name) for name in ('Surface', 'Facade', 'Rooms', 'Shops', 'Signs', 'Street', 'Ice', 'Reef', 'Temple')}
-material('M_Sky', SKY, ['P', 'Noise', 'Pulse', 'Charge', 'Drop', 'Lift', 'Heat', 'Sweep', 'Blaze'])
-material('M_Track', TRACK0, ['P', 'Noise', 'Surface', 'Travel', 'Clock', 'Pulse', 'Charge', 'Drop', 'Lift', 'Heat', 'Sweep', 'Blaze'])
-material('M_Scene', SCENE, ['P', 'A', 'V', 'W', 'UV', 'Noise', 'Surface', 'Color', 'Lamp', 'Clock', 'Pulse', 'Charge', 'Drop', 'Lift', 'Heat', 'Sweep', 'Blaze'], move=MOVE0)
+world('M_Sky', SKY, ['P', 'Noise', 'Pulse', 'Charge', 'Drop', 'Lift', 'Heat', 'Sweep', 'Blaze'])
+world('M_Track', TRACK0, ['P', 'Noise', 'Surface', 'Travel', 'Clock', 'Pulse', 'Charge', 'Drop', 'Lift', 'Heat', 'Sweep', 'Blaze'])
+world('M_Scene', SCENE, ['P', 'A', 'V', 'W', 'UV', 'Noise', 'Surface', 'Color', 'Lamp', 'Clock', 'Pulse', 'Charge', 'Drop', 'Lift', 'Heat', 'Sweep', 'Blaze'], move=MOVE0)
 STATE = ['Clock', 'Pulse', 'Charge', 'Drop', 'Lift', 'Heat', 'Sweep', 'Blaze']
 for number, sky, track, scene, ground, solid, move in ((1, SKY1, TRACK1, SCENE1, ['Street', 'Shops'], ['Surface', 'Facade', 'Rooms', 'Shops', 'Signs', 'Street', 'Noise'], MOVE1),
                                                  (2, SKY2, TRACK2, SCENE2, ['Ice'], ['Ice', 'Noise'], MOVE2),
                                                        (3, SKY3, TRACK3, SCENE3, ['Reef'], ['Reef', 'Noise'], MOVE3),
                                                        (4, SKY4, TRACK4, SCENE4, ['Temple'], ['Temple', 'Noise'], MOVE4)):
-    material(f'M_Sky{number}', sky, ['P', 'Noise', *STATE[0 if number > 2 else 1:]])
-    material(f'M_Track{number}', track, ['P', 'Noise', 'Surface', *ground, 'Travel', *STATE])
-    material(f'M_Scene{number}', scene, ['P', 'A', 'V', 'W', 'UV', *solid, 'Color', 'Lamp', *STATE], move=move)
+    world(f'M_Sky{number}', sky, ['P', 'Noise', *STATE[0 if number > 2 else 1:]])
+    world(f'M_Track{number}', track, ['P', 'Noise', 'Surface', *ground, 'Travel', *STATE])
+    world(f'M_Scene{number}', scene, ['P', 'A', 'V', 'W', 'UV', *solid, 'Color', 'Lamp', *STATE], move=move)
 material('M_Cube', CUBE, ['P', 'N', 'W', 'V', 'Surface', 'Tint', 'Rich', 'Pulse'])
 material('M_Mark', MARK, ['UV', 'Tint', 'Dot', 'Clock'], additive=True)
 material('M_Light', LIGHT, ['UV', 'Color'], cover=True)

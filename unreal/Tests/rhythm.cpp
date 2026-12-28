@@ -917,6 +917,21 @@ void Sweeps()
 
 void Test()
 {
+	{
+		// A combo changes the world four times, always along with the wave that every tenth hit in a row sends out.
+		int Last = 0;
+		bool bInStep = true, bUp = true;
+		for (int Combo = 0; Combo <= 400; Combo++)
+		{
+			const int Now = Game::StageOf(Combo);
+			bUp &= Now == Last || Now == Last + 1;
+			if (Now != Last) bInStep &= Combo % 10 == 0;
+			Last = Now;
+		}
+		Check(Game::StageOf(0) == 0 && Game::StageOf(19) == 0, "a short combo leaves the world alone");
+		Check(bUp && Last == Game::Stages, "a combo changes the world one stage at a time, up to the last");
+		Check(bInStep, "each stage lands on a wave of light");
+	}
 	Sweeps();
 	Tunes();
 	TestLoudness();

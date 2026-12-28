@@ -125,6 +125,8 @@ private:
 	void DrawModifiers();
 	void DrawModels();
 	void DrawSettingsTab();
+	void OpenSettings();
+	void CloseSettings();
 	void DrawLooks();
 	void Travel(int32 To);
 	void TravelOn();
@@ -136,7 +138,7 @@ private:
 	const TCHAR* DyeName(int32 H) const;
 	static const TCHAR* WorldName(int32 Which);
 	/** A round control. Returns whether it is being pointed at. */
-	bool Dial(double X, double Y, const TCHAR* Name, const TCHAR* Label, const TCHAR* Icon, double IconSize, bool bOn, const TCHAR* Value, bool bUsable, TFunction<void()> Run);
+	bool Dial(double X, double Y, const TCHAR* Name, const TCHAR* Label, const TCHAR* Icon, double IconSize, bool bOn, const TCHAR* Value, bool bUsable, TFunction<void()> Run, double Scale = 1);
 	void DrawTapping();
 	/** Knobs to adjust the blocks of a song while it plays. */
 	struct FKnob { const TCHAR* Name; const TCHAR* Label; const TCHAR* Low; const TCHAR* High; const TCHAR* Detail; int32 Steps; int32 At; FString Value; };
@@ -243,10 +245,19 @@ private:
 	float Going = 0, Blaze = 0; // Metres a second, and how far a long streak has gone
 	double Fired = -100;
 	float Heat = 0, Sweep = 0; // How far a streak has lit the world, and its latest wave
+	int32 ComboWorld = 1; // What a combo does to the world: nothing, color, or color and motion
+	int32 ComboStage = 0; // How many times this combo has changed it
+	float Vivid = 0, Rush = 0; // How far its colors have turned, and how much faster it moves
+	FLinearColor Tone = FLinearColor::White;
+	/** Something large in the distance, which belongs to the world it is in. */
+	struct FShow { FVector At; FLinearColor Color; double Born; float Size; int32 Turn; };
+	TArray<FShow> Shows;
+	void Celebrate(double Time, double Side, float Size);
+	void DrawShows(double Time);
 	double LastCutTime = -100; // Of the last block cut, to notice both of a pair
 	FVector LastCutAt;
 	FLinearColor EdgeColor;
-	double DropAt = -100, ShowAt = -100; // The last drop, and when its fireworks began
+	double DropAt = -100, ShowAt = -100; // The last drop, and when its show began
 	int32 Shells = 0;
 	int32 BuiltFor = -1, LastMultiplier = 1, MostLights = 0, LastOver = -1;
 	bool bLowEnergy = false;
@@ -261,7 +272,7 @@ private:
 	float Spectrum[16] = {};
 	UPROPERTY() TObjectPtr<UTexture2D> Brand;
 	bool bSettings = false, bModelPage = false, bLookPage = false;
-	FCrossfadeModels Models;
+	FCrossfadeModels Models, TrackModels; // What's chosen, and what the loaded song was prepared with
 	TUniquePtr<FCrossfadeWords> Words;
 	std::vector<crossfade::Word> Lyrics;
 	std::vector<std::pair<size_t, size_t>> LyricRows;

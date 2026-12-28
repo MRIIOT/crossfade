@@ -326,6 +326,7 @@ void ACrossfadePawn::BeginPlay()
 	FParse::Value(FCommandLine::Get(), TEXT("CrossfadeSearch="), Query);
 	FParse::Value(FCommandLine::Get(), TEXT("CrossfadeFetch="), Id);
 	bButtonTest = FParse::Param(FCommandLine::Get(), TEXT("CrossfadeButtons"));
+	FParse::Value(FCommandLine::Get(), TEXT("CrossfadeButtonStep="), TestStep); // Skip ahead to this one
 	bDemo = FParse::Param(FCommandLine::Get(), TEXT("CrossfadeDemo")) || FPaths::FileExists(FPaths::ProjectSavedDir() / TEXT("demo.txt"));
 #if PLATFORM_ANDROID
 	if (FILE* Flag = fopen(TCHAR_TO_UTF8(*(FCrossfadeAudio::MusicFolder() / TEXT("../demo.txt"))), "r")) { bDemo = true; fclose(Flag); }
@@ -352,6 +353,7 @@ void ACrossfadePawn::BeginPlay()
 	FParse::Bool(*DemoOptions, TEXT("CrossfadeKaraoke="), Models.bKaraoke);
 	FParse::Value(*DemoOptions, TEXT("CrossfadeLevel="), Level);
 	if (FParse::Value(*DemoOptions, TEXT("CrossfadeHitSound="), HitSound)) HitSound = FMath::Clamp(HitSound, 0, 2);
+	if (FParse::Value(*DemoOptions, TEXT("CrossfadeComboWorld="), ComboWorld)) ComboWorld = FMath::Clamp(ComboWorld, 0, 2);
 	Level = FMath::Clamp(Level, 0, 2);
 	FParse::Value(FCommandLine::Get(), TEXT("CrossfadeChanges="), Changes[Level]);
 	FString Wanted;
@@ -449,6 +451,8 @@ void ACrossfadePawn::LoadPrefs()
 	Int(TEXT("RightColor"), Dyed[1]);
 	Int(TEXT("SortBy"), SortBy);
 	Int(TEXT("HitSound"), HitSound);
+	Int(TEXT("ComboWorld"), ComboWorld);
+	ComboWorld = FMath::Clamp(ComboWorld, 0, 2);
 	HitSound = FMath::Clamp(HitSound, 0, 2);
 	SortBy = FMath::Clamp(SortBy, 0, 4);
 #if !UE_BUILD_SHIPPING
@@ -491,6 +495,7 @@ void ACrossfadePawn::SavePrefs()
 	GConfig->SetInt(Prefs, TEXT("RightColor"), Dyed[1], GGameUserSettingsIni);
 	GConfig->SetInt(Prefs, TEXT("SortBy"), SortBy, GGameUserSettingsIni);
 	GConfig->SetInt(Prefs, TEXT("HitSound"), HitSound, GGameUserSettingsIni);
+	GConfig->SetInt(Prefs, TEXT("ComboWorld"), ComboWorld, GGameUserSettingsIni);
 	for (int32 I = 0; I < 3; I++) GConfig->SetInt(Prefs, *FString::Printf(TEXT("Modifiers%d"), I), Changes[I], GGameUserSettingsIni);
 	GConfig->SetInt(Prefs, TEXT("WordModel"), Models.Words, GGameUserSettingsIni);
 	GConfig->SetInt(Prefs, TEXT("VoiceModel"), Models.Voice, GGameUserSettingsIni);
@@ -529,6 +534,23 @@ void ACrossfadePawn::PreviewSelected()
 	PreviewSwears = Models.Filter() && Clean.IsEmpty() ? FCrossfadeWords::KnownSwears(Selected, Models.Words) : std::vector<crossfade::Span>();
 	UE_LOG(LogCrossfade, Display, TEXT("Preview: %s, %d quiet spots"), Clean.IsEmpty() ? TEXT("original") : TEXT("clean copy"), int32(PreviewSwears.size()));
 	Audio->Preview(!Clean.IsEmpty() ? Clean : Selected.IsEmpty() ? FString() : FCrossfadeAudio::MusicFolder() / Selected, false, Selected.IsEmpty() ? 1 : FCrossfadeAudio::GainOf(Selected));
+}
+
+/** From the menu, a song's own screen, or a pause. Done goes back to wherever that was. */
+void ACrossfadePawn::OpenSettings()
+{
+	bDeleting = bStartWhenReady = false;
+	bSettings = true;
+	if (Mode == EMode::Paused) bModelPage = false;
+}
+
+void ACrossfadePawn::CloseSettings()
+{
+	bSettings = false;
+	// Lyrics, swear words and karaoke are worked into a song as it loads, so load it again.
+	if (Mode != EMode::Loading || !Track || TrackModels == Models) return;
+	DropTrack();
+	Load();
 }
 
 void ACrossfadePawn::DropTrack()
@@ -776,6 +798,7 @@ void ACrossfadePawn::Start()
 		UE_LOG(LogCrossfade, Display, TEXT("%s"), *Moments);
 	}
 	PlayCount++;
+	bSettings = false;
 	bTuning = bTuneDirty = bTuneChanged = false;
 	Feedback = TEXT("B / Y  TO TUNE");
 	FeedbackUntil = Options.StartAt + 5;
@@ -797,6 +820,7 @@ void ACrossfadePawn::Start()
 void ACrossfadePawn::Pause()
 {
 	if (Mode != EMode::Playing) return;
+	bSettings = false;
 	PausedAt = FMath::Max(0.0, Audio->SongTimeAt(FCrossfadeAudio::HostNow()));
 	CloseConsole();
 	Audio->Stop();
@@ -911,7 +935,7 @@ void ACrossfadePawn::ReadInput(float Dt)
 		}
 	bPauseButton = bPressed[PauseButton] || bPressed[MenuButton];
 	// A and X also select, except where they pause and resume.
-	if (bPressed[PauseButton] && Mode != EMode::Playing && Mode != EMode::Paused) bTrigger = true;
+	if (bPressed[PauseButton] && Mode != EMode::Playing && (Mode != EMode::Paused || bSettings)) bTrigger = true;
 	bBackButton = bPressed[BackButton];
 }
 
@@ -1128,6 +1152,9 @@ void ACrossfadePawn::PressButtons(float Dt)
 		{ EMode::Menu, LeftTrigger, TEXT("SABERS") }, { EMode::Menu, RightTrigger, TEXT("SABERS") }, { EMode::Menu, LeftTrigger, TEXT("SABERS") },
 		// Go back while the song loads, then change and restore a modifier.
 		{ EMode::Menu, RightTrigger, TEXT("PLAY") }, { EMode::Loading, BackButton, nullptr, 0.1f }, { EMode::Menu, RightTrigger, TEXT("PLAY") },
+		// Settings open here too. Changing what the models do loads the song again.
+		{ EMode::Loading, RightTrigger, TEXT("Settings"), 3 }, { EMode::Loading, RightTrigger, TEXT("Lyrics") }, { EMode::Loading, RightTrigger, TEXT("Done") },
+		{ EMode::Loading, RightTrigger, TEXT("Settings"), 3 }, { EMode::Loading, RightTrigger, TEXT("Lyrics") }, { EMode::Loading, BackButton, nullptr },
 		{ EMode::Loading, RightTrigger, TEXT("Arrows") }, { EMode::Loading, LeftTrigger, TEXT("Block speed") }, { EMode::Loading, RightTrigger, TEXT("More") },
 		{ EMode::Loading, RightTrigger, TEXT("Bombs") }, { EMode::Loading, LeftTrigger, TEXT("Energy") }, { EMode::Loading, RightTrigger, TEXT("More") },
 		{ EMode::Loading, RightTrigger, TEXT("Bleeps") }, { EMode::Loading, LeftTrigger, TEXT("More") },
@@ -1139,7 +1166,9 @@ void ACrossfadePawn::PressButtons(float Dt)
 		{ EMode::Loading, RightTrigger, TEXT("Song speed") }, { EMode::Loading, RightTrigger, TEXT("Start from") }, { EMode::Loading, RightTrigger, TEXT("PLAY") },
 		{ EMode::Playing, PauseButton, nullptr, 4 }, { EMode::Paused, BackButton, nullptr }, { EMode::Menu, RightTrigger, TEXT("PLAY") },
 		{ EMode::Loading, RightTrigger, TEXT("PLAY") },
-		{ EMode::Playing, PauseButton, nullptr }, { EMode::Paused, PauseButton, nullptr },
+		// And from a pause, where A selects and Menu goes back.
+		{ EMode::Playing, PauseButton, nullptr }, { EMode::Paused, RightTrigger, TEXT("Settings") }, { EMode::Paused, RightTrigger, TEXT("Look") }, { EMode::Paused, PauseButton, TEXT("Combo world") },
+		{ EMode::Paused, RightTrigger, TEXT("Combo world") }, { EMode::Paused, RightTrigger, TEXT("Combo world") }, { EMode::Paused, MenuButton, nullptr }, { EMode::Paused, PauseButton, nullptr },
 		// Open the desk over the running song, slide every knob, then put them back.
 		{ EMode::Playing, BackButton, nullptr }, { EMode::Playing, RightTrigger, TEXT(">Timing") }, { EMode::Playing, LeftTrigger, TEXT("<Blocks") }, { EMode::Playing, RightTrigger, TEXT(">Offbeats") },
 		{ EMode::Playing, RightTrigger, TEXT(">Count") }, { EMode::Playing, RightTrigger, TEXT(">Follow") }, { EMode::Playing, RightTrigger, TEXT(">Ticks") }, { EMode::Playing, BackButton, nullptr },
@@ -1153,12 +1182,17 @@ void ACrossfadePawn::PressButtons(float Dt)
 		{ EMode::Menu, RightTrigger, TEXT("Relearn") }, { EMode::Menu, RightTrigger, TEXT("Relearn") }, { EMode::Menu, RightTrigger, TEXT("PLAY") },
 		{ EMode::Loading, RightTrigger, TEXT("PLAY") }, { EMode::Playing, PauseButton, nullptr, 8 }, { EMode::Paused, BackButton, nullptr },
 		// Put the settings back.
-		{ EMode::Menu, RightTrigger, TEXT("Settings") }, { EMode::Menu, RightTrigger, TEXT("Karaoke") }, { EMode::Menu, RightTrigger, TEXT("Swear words") },
+		{ EMode::Menu, RightTrigger, TEXT("Settings") }, { EMode::Menu, RightTrigger, TEXT("Sound") }, { EMode::Menu, RightTrigger, TEXT("Models") }, { EMode::Menu, RightTrigger, TEXT("Karaoke") }, { EMode::Menu, RightTrigger, TEXT("Swear words") },
 		{ EMode::Menu, RightTrigger, TEXT("Swear words") }, { EMode::Menu, RightTrigger, TEXT("Voice model") }, { EMode::Menu, RightTrigger, TEXT("Voice model") },
 		{ EMode::Menu, RightTrigger, TEXT("Lyrics") }, { EMode::Menu, RightTrigger, TEXT("Word model") }, { EMode::Menu, RightTrigger, TEXT("Word model") },
 		{ EMode::Menu, RightTrigger, TEXT("Done") }, { EMode::Menu, RightTrigger, TEXT("Quit") } };
 	if (TestStep >= int32(UE_ARRAY_COUNT(Steps))) return;
 	const FStep& Step = Steps[TestStep];
+	// Where the models can't run, nothing that needs them can be pressed.
+	const bool bModels = FCrossfadeWords::HasWordModel(1) && FCrossfadeWords::HasVoiceModel();
+	if (!bModels && Step.Label)
+		for (const TCHAR* Needs : { TEXT("Lyrics"), TEXT("Swear words"), TEXT("Karaoke"), TEXT("Word model"), TEXT("Voice model"), TEXT("Bleeps") })
+			if (!FCString::Strcmp(Step.Label, Needs)) { TestStep++; TestAge = 0; return; }
 	if (TestAge == 0 && Mode != Step.Wanted) return;
 	TestAge += Dt;
 	const bool bTaps = Step.Label && Step.Wait == 25;
@@ -1183,7 +1217,7 @@ void ACrossfadePawn::PressButtons(float Dt)
 	if (!bFound && TestAge < Step.Wait) TestAge = FMath::Min(TestAge, 0.5f);
 #if !UE_BUILD_SHIPPING && !PLATFORM_ANDROID
 	// Pictures of each modifier while it is pointed at.
-	if ((Mode == EMode::Loading || Mode == EMode::Tapping || bTuning || bSettings) && Step.Wait > 1 && TestAge > 0.9f && TestAge - Dt <= 0.9f && FParse::Param(FCommandLine::Get(), TEXT("CrossfadeButtonShots")))
+	if ((Mode == EMode::Loading || Mode == EMode::Tapping || bTuning || bSettings || Mode == EMode::Paused) && Step.Wait > 1 && TestAge > 0.9f && TestAge - Dt <= 0.9f && FParse::Param(FCommandLine::Get(), TEXT("CrossfadeButtonShots")))
 		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("button%d.png"), TestStep), true, false);
 #endif
 	APlayerController* Player = Cast<APlayerController>(GetController());
@@ -1292,6 +1326,7 @@ void ACrossfadePawn::Tick(float Dt)
 			else
 			{
 				Track = MoveTemp(Loaded);
+				TrackModels = Models;
 				if (Models.IsWorking()) Words = MakeUnique<FCrossfadeWords>(Track, Models);
 				Audio->Cue(TEXT("Ready"), .35f);
 				if (bStartWhenReady) Start();
@@ -1349,8 +1384,9 @@ void ACrossfadePawn::Tick(float Dt)
 	}
 	else
 	{
-		if (bBackButton) Audio->Cue(TEXT("Back"), .5f);
-		if (bBackButton && bSearching)
+		if (bBackButton || (bSettings && bPauseButton && !bTrigger)) Audio->Cue(TEXT("Back"), .5f);
+		if (bSettings && (bBackButton || bPauseButton) && !bTrigger) CloseSettings();
+		else if (bBackButton && bSearching)
 		{
 			if (Choice != INDEX_NONE && !bDownloading) Choice = INDEX_NONE;
 			else ToggleSearch();
@@ -1370,8 +1406,7 @@ void ACrossfadePawn::Tick(float Dt)
 		}
 		else if (bBackButton && bBrowsing) OpenBrowser(false);
 		else if (bBackButton && bDeleting) bDeleting = false;
-		else if (bBackButton && bSettings) bSettings = false;
-		else if (bPauseButton && Mode == EMode::Paused) Resume();
+		else if (bPauseButton && Mode == EMode::Paused && !bSettings) Resume();
 		else if (bBackButton && (Mode == EMode::Paused || Mode == EMode::Results)) Home();
 		else if (bTrigger)
 		{
@@ -1447,8 +1482,8 @@ void ACrossfadePawn::Tick(float Dt)
 	for (int32 I = 0; I < 3; I++) Arena[I]->SetScalarParameterValue(TEXT("Clock"), Mode == EMode::Playing || Mode == EMode::Paused ? Time : GetWorld()->GetTimeSeconds());
 	for (int32 I = 0; I < 3; I++) Arena[I]->SetScalarParameterValue(TEXT("Pulse"), FMath::Max(Pulse, 1.5f * Throb));
 
-	// The world comes toward the player, faster during a streak. It changes speed gently, for comfort.
-	const float Wanted = Mode == EMode::Playing ? 3.4f + 1.3f * Swell + 1.5f * Heat + 2.2f * Blaze + 1.5f * BuildUp : Mode == EMode::Paused ? 0 : .8f;
+	// The world comes toward the player, faster during a streak if the player asked for that. It changes speed gently, for comfort.
+	const float Wanted = Mode == EMode::Playing ? 3.4f + 1.3f * Swell + .6f * Heat + 3.1f * Rush + 1.5f * BuildUp : Mode == EMode::Paused ? 0 : .8f;
 	Going = FMath::FInterpTo(Going, Wanted, Dt, Mode == EMode::Paused ? 4 : .8f);
 	Travelled = FMath::Fmod(Travelled + Going * Dt, FCrossfadeMesh::Stretch);
 	Arena[1]->SetScalarParameterValue(TEXT("Travel"), Travelled);
@@ -1921,7 +1956,7 @@ void ACrossfadePawn::DrawPlaybackActions(bool bResults)
 {
 	auto& C = Menu;
 	const FLinearColor Glass(FColor(9, 7, 31, 247));
-	const int XPlay = bResults ? 392 : 308;
+	const int XPlay = bResults ? 392 : 236;
 	const int YPlay = bResults ? 624 : 610;
 	const double D = C.Hover(XPlay-132,YPlay-93,264,186) ? 260 : 240;
 	const FString LabelPlay = bResults ? TEXT("Play again") : TEXT("Resume");
@@ -1937,9 +1972,10 @@ void ACrossfadePawn::DrawPlaybackActions(bool bResults)
 		C.Text(Label, X, 677, 27, White);
 		C.Target(Label, X, 616, 168, 192, MoveTemp(Run));
 	};
-	if (!bResults) Action(554, TEXT("Restart"), TEXT("Restart"), [this] { Start(); });
-	Action(bResults ? 655 : 780, TEXT("Songs"), TEXT("Songs"), [this] { Home(); });
-	Action(bResults ? 875 : 1006, TEXT("Quit"), TEXT("Power"), [this] { Quit(); });
+	if (!bResults) Action(468, TEXT("Restart"), TEXT("Restart"), [this] { Start(); });
+	if (!bResults) Action(667, TEXT("Settings"), TEXT("Gear"), [this] { OpenSettings(); });
+	Action(bResults ? 655 : 866, TEXT("Songs"), TEXT("Songs"), [this] { Home(); });
+	Action(bResults ? 875 : 1065, TEXT("Quit"), TEXT("Power"), [this] { Quit(); });
 	C.Box(328, 735, 624, 50, Glass, 25);
 	C.Text(bResults ? TEXT("B / Y    Return to songs") : TEXT("A / X    Resume          B / Y    Return to songs"), 640, 760, 24, Muted);
 }
@@ -2038,13 +2074,13 @@ void ACrossfadePawn::DrawMenu()
 	const double W = MenuPixels.X;
 	C.Logo = bBrowsing && !bBusy ? nullptr : Brand.Get();
 	C.bCompactLogo = bSearching;
-	if (Mode == EMode::Paused)
+	if (Mode == EMode::Paused && !bSettings)
 	{
 		DrawPause();
 		MenuPanel->Show(C);
 		return;
 	}
-	if (!bBrowse)
+	if (!bBrowse && !bSettings)
 	{
 		DrawResults();
 		MenuPanel->Show(C);
@@ -2057,7 +2093,7 @@ void ACrossfadePawn::DrawMenu()
 		MenuPanel->Show(C);
 		return;
 	}
-	if (!bBusy)
+	if (!bBusy || bSettings)
 	{
 		if (!Brand && !bBrowsing) C.Text(TEXT("CROSSFADE"), W / 2, 77, 92, Ice);
 		if (bSettings && bLookPage) DrawLooks();

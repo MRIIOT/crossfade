@@ -20,6 +20,7 @@ struct FCrossfadeModels
 	bool bKaraoke = false;
 	bool bGentle = false; // Work slowly, so that whatever is on screen stays smooth
 
+	bool operator==(const FCrossfadeModels&) const = default;
 	bool HasLyrics() const { return Words && bLyrics; }
 	int32 Filter() const { return !Words ? 0 : Swears == 1 && !Voice ? 2 : Swears; }
 	/** Whether hiding swear words needs the voice on its own. */

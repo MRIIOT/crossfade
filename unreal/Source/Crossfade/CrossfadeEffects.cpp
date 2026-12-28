@@ -14,6 +14,15 @@ namespace
 {
 const FLinearColor Danger(1, .16f, .26f), Barrier(1, .24f, .62f), White(.95f, .97f, 1);
 FVector ToWorld(const crossfade::Vec& P) { return ::ToWorld(P.X, P.Y, P.Z); }
+// What color each world turns as a combo grows. Only the hue counts: nothing gets brighter or darker.
+// The opposite of a world's own color would only turn it gray, so none of these is.
+const FLinearColor Tones[ACrossfadePawn::WorldCount][crossfade::Game::Stages] = {
+	{ { 1.f, .30f, .95f }, { .30f, .45f, 1.f }, { .12f, .85f, .90f }, { 1.f, .60f, .18f } },   // Nightfall: magenta, ultraviolet, teal, a sun
+	{ { .10f, .80f, 1.f }, { 1.f, .20f, .70f }, { .55f, .28f, 1.f }, { 1.f, .48f, .12f } },    // Neon City: cyan, pink, violet, amber
+	{ { .15f, 1.f, .55f }, { .15f, .60f, 1.f }, { .50f, .30f, 1.f }, { .95f, .22f, 1.f } },    // Aurora: green, ice, violet, magenta
+	{ { .10f, .50f, 1.f }, { .42f, .25f, 1.f }, { .90f, .20f, 1.f }, { .10f, 1.f, .60f } },    // Deep Reef: sapphire, violet, orchid, emerald
+	{ { 1.f, .40f, .40f }, { 1.f, .28f, .75f }, { .60f, .28f, 1.f }, { 1.f, .70f, .25f } },    // Sky Temple: coral, rose, dusk, gold
+};
 }
 
 void ACrossfadePawn::Rumble(int32 Hand, float Strength, float Seconds, float Hz)
@@ -65,6 +74,9 @@ void ACrossfadePawn::ResetEffects()
 {
 	Lights.Clear();
 	for (TArray<FPose>& Each : Trace) Each.Reset();
+	Shows.Reset();
+	ComboStage = 0;
+	Vivid = Rush = 0;
 	EdgeFlash = Heat = Blaze = Sweep = Bang = Reward = Glory = Chorus = Throb = 0;
 	Swell = .5f;
 	PeakAt = -100;
@@ -203,7 +215,7 @@ void ACrossfadePawn::React(const crossfade::Event& Event, double Time)
 		if (Now > LastMultiplier)
 		{
 			Audio->Cue(TEXT("Boost"), .4f);
-			Surge(.4f + .15f * Now);
+			if (ComboWorld) Surge(.4f + .15f * Now);
 			for (int32 Side = 0; Side < 2; Side++) if (bTracked[Side]) Lights.Burst(ToWorld(Blades[Side].Tip), 14, 220, Neon[Side], .5f);
 		}
 		LastMultiplier = Now;
@@ -217,8 +229,143 @@ void ACrossfadePawn::React(const crossfade::Event& Event, double Time)
 		else Audio->Cue(*FString::Printf(TEXT("%sDouble1"), HitSets[HitSound]), .35f + .3f * Strength, 0, 0, .85f, Event.Note.Time);
 		Feedback = FString::Printf(TEXT("%d STREAK"), Game->Combo);
 		FeedbackUntil = Time + 1;
-		Surge(.5f + .5f * Strength);
-		Bang = 1;
+		if (ComboWorld)
+		{
+			Surge(.5f + .5f * Strength);
+			Bang = 1;
+		}
+	}
+}
+
+/** Start the thing this world does when there is something to celebrate, ahead and to one side of the lanes. */
+void ACrossfadePawn::Celebrate(double Time, double Side, float Size)
+{
+	static int32 Turn = 0;
+	const FLinearColor Colors[] = { Neon[0], Neon[1], Barrier, FLinearColor(1, .75f, .25f) };
+	const FLinearColor Color = Colors[++Turn % 4];
+	// Where each belongs: comets come down far off, lasers start above the street, curtains and jellyfish rise, and suns hang in the sky.
+	const struct { double Near, Wide, From, To, High; } Spots[] = { { 6, 11, 22, 30, 14 }, { 2.4, 3.6, 15, 22, 3.5 }, { 6, 10, 15, 22, .8 }, { 4.5, 7.5, 11, 16, -.6 }, { 4.5, 9, 24, 32, 8 } };
+	const auto& Spot = Spots[Place];
+	const double Out = FMath::FRandRange(Spot.Near, Spot.Wide), Far = FMath::FRandRange(Spot.From, Spot.To);
+	if (Shows.Num() >= 7) Shows.RemoveAt(0);
+	Shows.Add({ ::ToWorld(Side * Out, Spot.High + FMath::FRandRange(0., 1.5), -Far), Color, Time, Size, Turn });
+	const FVector At = Shows.Last().At;
+	if (Place == 2) // Snow is thrown up, and glitters as it settles.
+		for (int32 I = 0; I < 14; I++) Lights.Spark(At + FVector(0, FMath::FRandRange(-350.f, 350.f), -150), FVector(0, FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(250.f, 700.f)), I % 3 ? FLinearColor(.75f, .92f, 1) : Color, FMath::FRandRange(.9f, 1.8f), 12, 160);
+	if (Place == 3) // Bubbles
+		for (int32 I = 0; I < 16; I++) Lights.Spark(At + FMath::VRand() * 160, FVector(0, FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(120.f, 420.f)), FLinearColor(.45f, .85f, .95f), FMath::FRandRange(1.f, 2.2f), 14, -170);
+	if (Place == 4) // Petals
+		for (int32 I = 0; I < 22; I++)
+		{
+			const double A = UE_DOUBLE_TWO_PI * I / 22;
+			Lights.Spark(At, FVector(0, FMath::Cos(A), FMath::Sin(A)) * FMath::FRandRange(350.f, 650.f), I % 2 ? FLinearColor(1, .62f, .72f) : FLinearColor(1, .82f, .45f), FMath::FRandRange(1.2f, 2.2f), 24, 90);
+		}
+}
+
+void ACrossfadePawn::DrawShows(double Time)
+{
+	const double Lives[] = { 1.7, 1.5, 2.6, 3.2, 2.2 };
+	Shows.RemoveAll([&](const FShow& S) { return Time - S.Born > Lives[Place] || Time < S.Born - .1; });
+	for (const FShow& S : Shows)
+	{
+		const double Age = FMath::Max(0., Time - S.Born), T = Age / Lives[Place], Side = S.At.Y < 0 ? -1 : 1;
+		// Quick to arrive and slow to leave. The light's own curve makes this fall faster than it looks here.
+		const float Fade = FMath::Min(1., Age * 7) * FMath::Pow(1 - T, .55);
+		auto Wobble = [&](int32 I) { return FMath::Frac(FMath::Sin((S.Turn * 7 + I) * 12.9898) * 43758.5453); };
+		if (Place == 0)
+		{
+			// Nightfall: comets fall past the planet, side by side.
+			for (int32 I = 0; I < 5; I++)
+			{
+				const double Late = Age - .12 * I;
+				if (Late < 0) continue;
+				const FVector Way = FVector(.15, Side * (.55 + .1 * Wobble(I)), -.62).GetSafeNormal();
+				const FVector Head = S.At + FVector(300 * (Wobble(I + 9) - .5), Side * -350 + 420 * (I - 2), 260 * Wobble(I + 5)) + Way * (1250 * Late);
+				FVector Tail[7];
+				for (int32 J = 0; J < 7; J++) Tail[J] = Head - Way * (J * FMath::Min(130., 320 * Late + 6));
+				const float Lit = FMath::Min(1., Late * 6) * FMath::Clamp((Lives[0] - Age) * 1.8, 0., 1.);
+				Lights.Band(Tail, 110 * S.Size, S.Color * Lit);
+				Lights.Band(MakeArrayView(Tail, 5), 48 * S.Size, FMath::Lerp(S.Color, White, .7f) * Lit);
+				Lights.Glow(Head, 330 * S.Size, FMath::Lerp(S.Color, White, .35f) * Lit);
+			}
+		}
+		else if (Place == 1)
+		{
+			// Neon City: a fan of lasers opens from a rooftop, under a hologram that unfolds.
+			const double Open = 1 - FMath::Exp(-Age * 5);
+			for (int32 I = 0; I < 7; I++)
+			{
+				const double A = (I - 3) * .20 * Open - Side * .15 + .10 * FMath::Sin(Age * 3);
+				Lights.Line(S.At, S.At + FVector(300, 2600 * FMath::Sin(A), 2600 * FMath::Cos(A)), 60, (I % 2 ? S.Color : Neon[S.Turn % 2]) * Fade);
+			}
+			Lights.Glow(S.At, 420, S.Color * Fade);
+			for (int32 K = 0; K < 3; K++)
+			{
+				const double R = (130 + 120 * K) * S.Size * Open, Spin = (K % 2 ? -1 : 1) * Age * .8;
+				auto Corner = [&](int32 I) { const double A = Spin + UE_DOUBLE_TWO_PI * I / 6; return S.At + FVector(-150, R * FMath::Cos(A), 420 + R * FMath::Sin(A)); };
+				for (int32 I = 0; I < 6; I++) Lights.Line(Corner(I), Corner(I + 1), 46, FMath::Lerp(S.Color, White, K ? .1f : .5f) * Fade);
+			}
+		}
+		else if (Place == 2)
+		{
+			// Aurora: a curtain of light unrolls from the snow.
+			constexpr int32 Folds = 14;
+			const FLinearColor Low = FMath::Lerp(FLinearColor(.25f, 1, .60f), S.Color, .35f) * (.9f * Fade), Tip = S.Color * (.62f * Fade);
+			const double Tall = 1150 * S.Size * (1 - FMath::Exp(-Age * 3)), Wide = 700 * S.Size * (1 - FMath::Exp(-Age * 4));
+			auto Foot = [&](int32 I)
+			{
+				const double U = 2. * I / Folds - 1;
+				return S.At + FVector(110 * FMath::Sin(U * 5 + Age * 2.2 + S.Turn), U * Wide, 60 * FMath::Sin(U * 3.4 - Age * 1.6));
+			};
+			for (int32 I = 0; I < Folds; I++)
+			{
+				const FVector A = Foot(I), B = Foot(I + 1);
+				auto Up = [&](int32 J, double Part) { return FVector(0, 0, Tall * Part * (.72 + .28 * FMath::Sin(J * 1.9 + Age * 3))); };
+				auto Edge = [&](int32 J) { return float(FMath::Sin(UE_DOUBLE_PI * J / Folds)); };
+				const FLinearColor None(0, 0, 0);
+				Lights.Sheet(A - FVector(0, 0, 70), B - FVector(0, 0, 70), B, A, None, None, Low * Edge(I + 1), Low * Edge(I));
+				Lights.Sheet(A, B, B + Up(I + 1, .45), A + Up(I, .45), Low * Edge(I), Low * Edge(I + 1), Tip * Edge(I + 1), Tip * Edge(I));
+				Lights.Sheet(A + Up(I, .45), B + Up(I + 1, .45), B + Up(I + 1, 1), A + Up(I, 1), Tip * Edge(I), Tip * Edge(I + 1), None, None);
+			}
+		}
+		else if (Place == 3)
+		{
+			// Deep Reef: a glowing jellyfish swims up, pushing with its bell.
+			const double Push = FMath::Sin(Age * 5.5), R = 190 * S.Size * (1 + .16 * Push), Tall = 170 * S.Size * (1 - .14 * Push);
+			const FVector Rim = S.At + FVector(0, 40 * FMath::Sin(Age * 1.3 + S.Turn), 260 * Age - 26 * Push);
+			const FLinearColor Skin = FMath::Lerp(S.Color, FLinearColor(.35f, .95f, 1), .3f) * Fade;
+			auto Bell = [&](int32 I, double Up) { const double A = UE_DOUBLE_TWO_PI * I / 10, W = R * FMath::Cos(Up * UE_DOUBLE_HALF_PI); return Rim + FVector(W * FMath::Cos(A), W * FMath::Sin(A), Tall * FMath::Sin(Up * UE_DOUBLE_HALF_PI)); };
+			for (int32 I = 0; I < 10; I++)
+			{
+				for (int32 J = 0; J < 3; J++) Lights.Line(Bell(I, J / 3.), Bell(I, (J + 1) / 3.), 34, Skin * .85f);
+				Lights.Line(Bell(I, 0), Bell(I + 1, 0), 44, FMath::Lerp(Skin, White * Fade, .3f));
+			}
+			Lights.Glow(Rim + FVector(0, 0, Tall * .45), R * 3.4, Skin * .8f);
+			for (int32 I = 0; I < 5; I++)
+			{
+				const double A = UE_DOUBLE_TWO_PI * I / 5 + S.Turn;
+				FVector Arm[6];
+				for (int32 J = 0; J < 6; J++)
+					Arm[J] = Rim + FVector(R * .55 * FMath::Cos(A), R * .55 * FMath::Sin(A) + 6 * J * FMath::Sin(Age * 4 - J * .9 + I), -J * 78 * S.Size);
+				Lights.Band(Arm, 38, Skin);
+			}
+		}
+		else
+		{
+			// Sky Temple: a sun opens behind the columns, and its rays turn slowly.
+			const double R = 330 * S.Size * (1 - FMath::Exp(-Age * 5));
+			const FLinearColor Gold = FMath::Lerp(FLinearColor(1, .72f, .28f), S.Color, .25f);
+			auto At = [&](double A, double Far) { return S.At + FVector(0, Far * FMath::Cos(A), Far * FMath::Sin(A)); };
+			for (int32 I = 0; I < 16; I++)
+			{
+				const double A = UE_DOUBLE_TWO_PI * I / 16 + Age * .35 * Side;
+				Lights.Line(At(A, R * 1.15), At(A, R * (I % 2 ? 1.7 : 2.5)), I % 2 ? 60 : 95, Gold * Fade);
+			}
+			for (int32 I = 0; I < 24; I++)
+				for (const double Each : { .72, 1. })
+					Lights.Line(At(UE_DOUBLE_TWO_PI * I / 24, R * Each), At(UE_DOUBLE_TWO_PI * (I + 1) / 24, R * Each), Each < 1 ? 44 : 75, FMath::Lerp(Gold, White, Each < 1 ? .5f : .1f) * Fade);
+			Lights.Glow(S.At, R * 3.4, Gold * (.85f * Fade));
+		}
 	}
 }
 
@@ -227,6 +374,10 @@ void ACrossfadePawn::DrawEffects(double Time, float Dt)
 	const FVector Eye = Camera->GetComponentLocation();
 	Lights.Begin(Eye);
 	const bool bPlaying = Mode == EMode::Playing && Game;
+#if !UE_BUILD_SHIPPING
+	// -CrossfadeCombo=100 films a world as it looks after that many in a row, whatever the demo misses.
+	if (int32 Held = 0; bDemo && bPlaying && FParse::Value(*DemoOptions, TEXT("CrossfadeCombo="), Held)) Game->Combo = FMath::Max(Game->Combo, Held);
+#endif
 	float Charge = 0, Drop = 0, Dark = 0;
 	// The world is quiet in a calm verse and wide open in a chorus, whoever is playing.
 	const bool bMood = bPlaying && Game->Mood.Points.size();
@@ -244,12 +395,25 @@ void ACrossfadePawn::DrawEffects(double Time, float Dt)
 		for (int32 I = 0; I < 3; I++) Lights.Ring(::ToWorld(0, 1, -14), FVector::RightVector, FVector::UpVector, 900 + I * 420, 1.3f, 46, I == 1 ? Barrier : Neon[I / 2]);
 	}
 	if (Mode != EMode::Paused) Glory = FMath::Clamp(1 - float(Time - PeakAt - 6) / 5, 0.f, 1.f) * (bPlaying && Time >= PeakAt);
-	// The world warms up over a streak, and cools quickly when it ends.
-	const float Hot = bPlaying ? FMath::Max(FMath::Clamp(Game->Combo / 40.f, 0.f, 1.f) * (.65f + .35f * Swell) + .22f * Swell, .9f * Glory) : Mode == EMode::Paused ? Heat : 0;
+	// The world warms up over a streak, and cools quickly when it ends. The player may have asked it not to.
+	const int32 Kept = bPlaying && ComboWorld ? Game->Combo : 0;
+	const float Hot = bPlaying ? FMath::Max(FMath::Clamp(Kept / 40.f, 0.f, 1.f) * (.65f + .35f * Swell) + .22f * Swell, .9f * Glory) : Mode == EMode::Paused ? Heat : 0;
 	Heat = FMath::FInterpTo(Heat, FMath::Min(1.f, Hot), Dt, Hot > Heat ? 2.5f : 4.f);
 	// A long one goes on building: 25 in a row starts it, and 100 is as far as it goes.
-	const float Wild = bPlaying ? FMath::Max(FMath::Clamp((Game->Combo - 25) / 75.f, 0.f, 1.f) * (.6f + .4f * Swell), .85f * Glory) : Mode == EMode::Paused ? Blaze : 0;
+	const float Wild = bPlaying ? FMath::Max(FMath::Clamp((Kept - 25) / 75.f, 0.f, 1.f) * (.6f + .4f * Swell), .85f * Glory) : Mode == EMode::Paused ? Blaze : 0;
 	Blaze = FMath::FInterpTo(Blaze, Wild, Dt, Wild > Blaze ? 1.5f : 3.f);
+	// Color never gets in the way of the blocks, so a combo always brings that. More motion is only for those who want it.
+	Rush = Mode == EMode::Paused ? Rush : ComboWorld == 2 ? Blaze : FMath::Min(Blaze, Glory);
+	if (bPlaying)
+	{
+		const int32 Now = crossfade::Game::StageOf(Kept);
+		if (Now > ComboStage) for (const double Side : { -1., 1. }) Celebrate(Time, Side, .8f + .1f * Now);
+		ComboStage = Now;
+		// Each stage has a color of its own. When a combo ends, the last one fades from where it was.
+		if (ComboStage) Tone = FMath::CInterpTo(Vivid < .02f ? Tones[Place][ComboStage - 1] : Tone, Tones[Place][ComboStage - 1], Dt, 1.6f);
+		Vivid = FMath::FInterpTo(Vivid, ComboStage ? .55f + .45f * ComboStage / crossfade::Game::Stages : 0.f, Dt, ComboStage ? 1.6f : 2.2f);
+	}
+	else if (Mode != EMode::Paused) Vivid = FMath::FInterpTo(Vivid, 0.f, Dt, 2.2f);
 	Sweep = FMath::Max(0.f, Sweep - Dt / 1.1f);
 	Bang = FMath::Max(0.f, Bang - Dt / .7f);
 	// The lights beat in time with a chorus.
@@ -269,7 +433,7 @@ void ACrossfadePawn::DrawEffects(double Time, float Dt)
 			Throb = Chorus * float(FMath::Min(1., .25 + Since / .04) * FMath::Exp(-Since * 5));
 		}
 	}
-	Reward = FMath::FInterpTo(Reward, bPlaying ? FMath::Clamp((Game->Combo - 20) / 30.f, 0.f, 1.f) : 0.f, Dt, 3.f);
+	Reward = FMath::FInterpTo(Reward, bPlaying ? FMath::Clamp((Kept - 20) / 30.f, 0.f, 1.f) : 0.f, Dt, 3.f);
 	int32 Balls = 0;
 	float Touching[2] = {};
 	if (bPlaying)
@@ -302,7 +466,7 @@ void ACrossfadePawn::DrawEffects(double Time, float Dt)
 				{
 					const double Side = J % 2 ? 1 : -1;
 					Lights.Spark(::ToWorld(Side * FMath::FRandRange(1.3, 2.1), -1.45, FMath::FRandRange(-6.5, -1.2)),
-						FVector(FMath::FRandRange(-60.f, 60.f), -Side * FMath::FRandRange(0.f, 130.f), FMath::FRandRange(350.f, 900.f)), J % 5 ? Neon[J % 4 / 2] : White, FMath::FRandRange(.6f, 1.3f), 2.6f, 420);
+						FVector(FMath::FRandRange(-60.f, 60.f), -Side * FMath::FRandRange(0.f, 130.f), FMath::FRandRange(350.f, 900.f)), J % 5 ? Neon[J % 4 / 2] : White, FMath::FRandRange(.6f, 1.3f), 2.6f, Place == 3 ? -60 : 420);
 				}
 			}
 		}
@@ -313,23 +477,14 @@ void ACrossfadePawn::DrawEffects(double Time, float Dt)
 				const FVector Foot = ::ToWorld((I % 2 ? 1 : -1) * 2.0, -1.5, -1.8 - I / 2 * 2.1);
 				Lights.Line(Foot, Foot + FVector(0, 0, 700), 26 + 40 * Drop, (I % 4 < 2 ? Neon[1] : Barrier) * Drop);
 			}
-		// Fireworks go up ahead on the beats after it, higher and wider each time. Under water they are clouds of glowing plankton.
+		// The world answers on the beats after it, from one side and then the other.
 		if (Time >= ShowAt && Time - ShowAt < 6 && Shells < 8)
 		{
 			const std::vector<double>& Beats = Current().Beat.Beats;
 			const int32 Beat_ = int32(std::upper_bound(Beats.begin(), Beats.end(), Time) - std::lower_bound(Beats.begin(), Beats.end(), ShowAt - .05));
 			if (Beat_ > Shells)
 			{
-				const double S = Shells % 2 ? 1 : -1, Far = 19 + 3.5 * (Shells % 3);
-				const FVector Middle = ::ToWorld(S * (5.5 + 1.3 * (Shells % 4)), 5.2 + 1.1 * (Shells % 3), -Far);
-				const FLinearColor Colors[] = { Neon[0], Neon[1], Barrier, FLinearColor(1, .75f, .25f) };
-				const FLinearColor Color = Colors[Shells % 4];
-				for (int32 J = 0; J < 34; J++)
-				{
-					// Spread evenly over a ball
-					const double Up = 1 - 2 * (J + .5) / 34, Round = J * 2.39996, Wide = FMath::Sqrt(1 - Up * Up);
-					Lights.Spark(Middle, FVector(FMath::Cos(Round) * Wide, FMath::Sin(Round) * Wide, Up) * FMath::FRandRange(330.f, 400.f), J % 4 ? Color : White, FMath::FRandRange(.9f, 1.4f), 9, Place == 3 ? -60 : 190);
-				}
+				Celebrate(Time, Shells % 2 ? 1 : -1, 1 + .06f * Shells);
 				Shells++;
 			}
 		}
@@ -379,23 +534,17 @@ void ACrossfadePawn::DrawEffects(double Time, float Dt)
 				Lights.Spark(::ToWorld((FMath::RandBool() ? 1 : -1) * FMath::FRandRange(1.3f, 3.f), -1.45, -FMath::FRandRange(1.f, 8.f)), FVector(-90, 0, FMath::FRandRange(120.f, 260.f)), Neon[FMath::RandHelper(2)], 1.6f, 2.f, -40);
 		}
 
-		// ---- A long streak: light streams past, and fireworks go up over the plain on the beat
-		if (Blaze > .02f)
+		// ---- A long streak: light streams past, and the world joins in on the beat
+		if (Rush > .02f)
 		{
-			if (FMath::FRand() < Dt * 40 * Blaze)
-				Lights.Spark(::ToWorld((FMath::RandBool() ? 1 : -1) * FMath::FRandRange(2.2f, 6.f), FMath::FRandRange(-1.2f, 4.5f), -32), FVector(-3600 - 1400 * Blaze, 0, 0), FMath::Lerp(Neon[FMath::RandHelper(2)], White, .3f), .85f, 5, 0);
+			if (FMath::FRand() < Dt * 40 * Rush)
+				Lights.Spark(::ToWorld((FMath::RandBool() ? 1 : -1) * FMath::FRandRange(2.2f, 6.f), FMath::FRandRange(-1.2f, 4.5f), -32), FVector(-3600 - 1400 * Rush, 0, 0), FMath::Lerp(Neon[FMath::RandHelper(2)], White, .3f), .85f, 5, 0);
 			const auto& Beats = Current().Beat.Beats;
-			const int32 Every = Blaze > .6f ? 1 : Blaze > .25f ? 2 : 4;
+			const int32 Every = Rush > .6f ? 2 : Rush > .25f ? 4 : 8;
 			if (Beats.size() && Beat % Every == 0 && Beats[Beat] <= Time && Beats[Beat] > Fired + .01)
 			{
 				Fired = Beats[Beat];
-				const double Side = Beat / Every % 2 ? 1 : -1;
-				const FVector Sky = ::ToWorld(Side * FMath::FRandRange(5.f, 10.f), FMath::FRandRange(5.f, 8.f), -FMath::FRandRange(12.f, 18.f));
-				const FLinearColor Burning = Beat / Every % 3 == 0 ? Barrier : Neon[Beat / Every % 3 - 1];
-				for (int32 I = 0; I < 34 + int32(30 * Blaze); I++)
-					Lights.Spark(Sky, FMath::VRand() * FMath::FRandRange(500.f, 1150.f), I % 4 ? Burning : White, FMath::FRandRange(.7f, 1.4f), 24, 260);
-				for (int32 I = 0; I < 5; I++) Lights.Spark(Sky + FMath::VRand() * 20, FMath::VRand() * 30, FMath::Lerp(Burning, White, .5f), .3f, 90, 0);
-				Lights.Ring(Sky, FVector::RightVector, FVector::UpVector, 700, .6f, 30, Burning);
+				Celebrate(Time, Beat / Every % 2 ? 1 : -1, .7f + .3f * Rush);
 			}
 		}
 
@@ -718,6 +867,7 @@ void ACrossfadePawn::DrawEffects(double Time, float Dt)
 			Lights.Quad(At(-Wide, Z), At(Wide, Z), At(Wide, Z + Tall), At(-Wide, Z + Tall), (I % 3 ? Neon[I % 2] : Barrier) * (.5f * Fade));
 		}
 	}
+	DrawShows(Time);
 	Lights.End(Dt);
 	MostLights = FMath::Max(MostLights, Lights.Count());
 
@@ -732,6 +882,8 @@ void ACrossfadePawn::DrawEffects(double Time, float Dt)
 		Arena[I]->SetScalarParameterValue(TEXT("Heat"), Heat);
 		Arena[I]->SetScalarParameterValue(TEXT("Sweep"), Sweep);
 		Arena[I]->SetScalarParameterValue(TEXT("Blaze"), Blaze);
+		Arena[I]->SetScalarParameterValue(TEXT("Vivid"), Vivid);
+		Arena[I]->SetVectorParameterValue(TEXT("Tone"), Tone * (1 / FMath::Max(.1f, .3f * Tone.R + .59f * Tone.G + .11f * Tone.B)));
 		if (I < 2) BeamSkins[I]->SetScalarParameterValue(TEXT("Clock"), FMath::Fmod(Time, 600.));
 		if (I < 2) BeamSkins[I]->SetScalarParameterValue(TEXT("Heat"), FMath::Max(Heat, Bang));
 		if (I < 2) BeamSkins[I]->SetVectorParameterValue(TEXT("Tint"), BladeTint[I] * (1 + 1.2f * Charge + .8f * Drop + .5f * Heat + 1.0f * Touched[I]));

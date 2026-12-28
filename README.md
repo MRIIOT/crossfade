@@ -43,6 +43,8 @@ For lyrics, the swear filter and karaoke, run `pwsh tools/get-models.ps1` (Windo
 | A, X or the left Menu button | Pause and resume. A and X also select in menus |
 | B or Y | Back out of search, cancel a transfer, open or close the tuning desk during a song, or return to the library from pause or results |
 
+Open **Settings** from the song list, a song's own screen or a pause. Everything but **Voice & words** can change in the middle of a song. Those options are worked in as a song loads, so choose them before you play.
+
 Select **Quit** from the song list, pause or results screen to close the game.
 
 ### Reading the HUD
@@ -85,7 +87,7 @@ The modifiers screen can change any of these for the chosen difficulty:
 | Bombs | Touching one costs energy and your streak | No bombs |
 | Energy | Misses, bombs and walls drain the meter under the combo dial. Each further miss in a row costs less, and hits refill it. The song ends when it is empty | Every song plays to its end |
 | Trails | Long sounds join two blocks with a ribbon. Touch it with any part of the blade for extra points. A bead shows where the saber belongs, and its ring closes as you get near | Blocks only |
-| The drop | Fewer blocks as the music builds, the lights go out, then both sabers and fireworks as it lands. If the lyrics are known, it lands where a chorus begins | Blocks follow the music as usual |
+| The drop | Fewer blocks as the music builds, the lights go out, then both sabers and a show from the world around you as it lands. If the lyrics are known, it lands where a chorus begins | Blocks follow the music as usual |
 | Bleeps | A `#!` block lands as each hidden swear word is cut. Slash it with both sabers for a bonus. Needs **Swear words** on and a learned song | Swear words are hidden without a block |
 
 **Practice** plays a song at 80% or 60% speed without changing its pitch, or starts a quarter, half or three quarters of the way in. It lasts until you choose another song, and its scores aren't kept.
@@ -94,7 +96,17 @@ The game remembers your choices for each difficulty, and keeps a separate best s
 
 Settings, World & colors, shows a picture of each world. Pick one to play every song there, or Random for a different one each time.
 
-The world follows the song: darker and slower in calm parts, brighter and faster in loud ones. It holds back most for the song's biggest moment, which lights up everything once. A streak adds to that.
+The world follows the song: darker and slower in calm parts, brighter and faster in loud ones. It holds back most for the song's biggest moment, which lights up everything once.
+
+A combo adds to that. At 20, 40, 70 and 100 hits in a row the whole world turns a new color, and it fades back when the combo ends. **Settings > World & Colors > Combo world** decides how much happens:
+
+| Combo world | What a combo does |
+|---|---|
+| Off | Nothing. The world follows only the song |
+| Vibrant | New colors at each stage |
+| Intense | New colors, more speed and a bigger show |
+
+Each world celebrates in its own way at drops and new stages: comets in Nightfall, lasers and holograms in Neon City, curtains of light in Aurora, glowing jellyfish in Deep Reef and golden suns in Sky Temple.
 
 With swing scoring, each cut earns up to 100 points: 40 for timing, 40 for the swing and 20 for passing through the centre. Turn the blade 60 degrees on its way to the block for a full swing. A perfect cut has at least 85 points and lands within 60 ms of the beat. A great one has 65 and lands within 110 ms. Arrows allow 70 degrees either way. After two wrong swings in a row, that hand may cut in any direction for half points until it follows an arrow again, so one slip doesn't put every swing after it out of step. The multiplier increases every eight hits up to 4×. A miss resets the streak. Accuracy counts hits divided by judged blocks.
 
