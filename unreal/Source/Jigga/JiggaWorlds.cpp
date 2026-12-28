@@ -1,6 +1,8 @@
 // The worlds: what stands around the player and beside the way. Nightfall's mountains are in JiggaMeshes.cpp.
 #include "JiggaMeshes.h"
 #include "Algo/Reverse.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 namespace
 {
@@ -13,6 +15,8 @@ namespace
 		Hedge = 12, Car = 13, Beacon = 14,
 		// In every world, specks that fall or rise: how fast in the first texture coordinate, and from where in the second.
 		Drift = 19,
+		// Aurora: the coat of a deer.
+		Fur = 8,
 		// Things that glide about and beat their wings.
 		Glider = 13,
 		// Deep Reef. What sways says how far in its first texture coordinate, and when in its second.
@@ -21,6 +25,42 @@ namespace
 		Marble = 3, Grass = 4, Fluted = 6, Carved = 8, Gold = 10, Cloud = 12, Fall = 14, Leaf = 16, Cloth = 18 };
 	const FVector2D None(0, 0);
 	constexpr double Ground = -1.6, Lot = 3.75, Storey = 2.5;
+
+	/** An animal or a tree from make_models.py. X is ahead, Y to the side and Z up, in metres. */
+	struct FModel
+	{
+		struct FCorner { FVector3f At; int8 Normal[3]; uint8 Part, Tint[3], Sway, Light, Unused[3]; };
+		static_assert(sizeof(FCorner) == 24);
+		TArray<FCorner> Corners;
+		TArray<uint16> Order;
+
+		static const FModel* Find(const TCHAR* Name)
+		{
+			static const TMap<FString, FModel> All = []
+			{
+				TMap<FString, FModel> Out;
+				TArray<uint8> In;
+				struct { char Mark[4]; uint32 Count; } Head{};
+				struct { char Name[16]; uint32 Corners, Order; } Each{};
+				int64 At = 0;
+				auto Take = [&](void* To, int64 Size) { if (At + Size > In.Num()) return false; FMemory::Memcpy(To, In.GetData() + At, Size); At += Size; return true; };
+				FFileHelper::LoadFileToArray(In, *(FPaths::ProjectContentDir() / TEXT("Models/Models.bin")));
+				if (Take(&Head, sizeof Head) && !FMemory::Memcmp(Head.Mark, "JGM1", 4))
+					for (uint32 I = 0; I < Head.Count && Take(&Each, sizeof Each) && Each.Corners < 65536 && Each.Order < 1000000; I++)
+					{
+						FModel Next;
+						Next.Corners.SetNumUninitialized(Each.Corners);
+						Next.Order.SetNumUninitialized(Each.Order);
+						if (!Take(Next.Corners.GetData(), int64(Each.Corners) * sizeof(FCorner)) || !Take(Next.Order.GetData(), int64(Each.Order) * 2)) break;
+						Each.Name[15] = 0;
+						Out.Add(ANSI_TO_TCHAR(Each.Name), MoveTemp(Next));
+					}
+				if (Out.IsEmpty()) UE_LOG(LogTemp, Error, TEXT("Missing Content/Models/Models.bin"));
+				return Out;
+			}();
+			return All.Find(Name);
+		}
+	};
 
 	struct FBuilder
 	{
@@ -289,6 +329,28 @@ namespace
 			Mesh.UVs.Add(UV);
 			Mesh.Colors.Add(Out);
 		}
+		/**
+		 * Place a model. Tint colours its first part, and its other parts keep their own. Stuff is for each part, the last one for the rest.
+		 * Sway multiplies how far each corner moves, and When says when. A carved model has no colours of its own.
+		 */
+		void Model(const TCHAR* Name, const FVector& Foot, const FVector& Ahead, double Size, const FLinearColor& Tint, std::initializer_list<uint8> Stuff, const FVector2D& Sway = FVector2D(1, 0), bool bCarved = false)
+		{
+			const FModel* From = FModel::Find(Name);
+			if (!From) return;
+			const FVector X = Ahead.GetSafeNormal(), Y = FVector::CrossProduct(FVector::UpVector, X).GetSafeNormal(), Z = FVector::CrossProduct(X, Y);
+			const int32 First = Mesh.Points.Num();
+			for (const FModel::FCorner& Each : From->Corners)
+			{
+				const FVector N(Each.Normal[0] / 127., Each.Normal[1] / 127., Each.Normal[2] / 127.);
+				const FLinearColor Own = bCarved ? Tint : FLinearColor(FColor(Each.Tint[0], Each.Tint[1], Each.Tint[2])) * (Each.Part ? FLinearColor::White : Tint);
+				const uint8 Kind = Stuff.begin()[FMath::Min<int32>(Each.Part, int32(Stuff.size()) - 1)];
+				Soft(Foot + (X * Each.At.X + Y * Each.At.Y + Z * Each.At.Z) * Size * 100, X * N.X + Y * N.Y + Z * N.Z, FVector2D(Sway.X * Each.Sway / 255., Sway.Y), Own * (Kind == Light ? 1.f : Each.Light / 255.f), Kind);
+			}
+			// Soft adds a triangle for every three corners. A model has its own order, which shares them.
+			Mesh.Triangles.SetNum(Mesh.Triangles.Num() - From->Corners.Num());
+			for (const uint16 I : From->Order) Mesh.Triangles.Add(First + I);
+		}
+		FVector Heading(double Turn) const { return FVector(FMath::Cos(Turn), FMath::Sin(Turn), 0); }
 		/** A grid of points, smooth where it bends. Around says that its last column meets the first. */
 		void Skin(int32 Rows, int32 Columns, bool bAround, bool bFlip, const FLinearColor& Tint, uint8 Stuff, TFunctionRef<FVector(int32, int32)> At, TFunctionRef<FVector2D(int32, int32)> UV)
 		{
@@ -443,28 +505,16 @@ namespace
 				Branch(To, (Way + FVector(FMath::Cos(A), FMath::Sin(A), .25) * Lean).GetSafeNormal(), Long * Rand(.62, .85), Thick * .72, Forks - 1, Tint);
 			}
 		}
-		void Weeds(const FVector& Foot, double Tall, double Wide, const FLinearColor& Tint)
+		void Weeds(const FVector& Foot, double Tall, const FLinearColor& Tint)
 		{
-			// A stalk with a blade to each side in turn.
-			const double When = Rand(0, 6.28), Turn = Rand(0, 6.28), Lean = Rand(-.12, .12);
-			auto Spine = [&](double U) { return Foot + FVector(Lean * U * Tall * 100 + 9 * FMath::Sin(U * 5 + Turn), 12 * FMath::Sin(U * 4 + Turn * 2), U * Tall * 100); };
-			const int32 Joints = FMath::Max(2, FMath::RoundToInt(Tall * .95));
-			TArray<FVector> Line;
-			TArray<double> Thick;
-			for (int32 I = 0; I <= Joints; I++) { Line.Add(Spine(double(I) / Joints)); Thick.Add(.034 * (1.25 - double(I) / Joints)); }
-			Tube(Line, Thick, 3, Tint * .9f, Weed, 0, FVector2D(Tall, When));
-			const int32 Blades = FMath::RoundToInt(3 + Tall * 2.6);
-			for (int32 I = 1; I <= Blades; I++)
-			{
-				const double U = double(I) / Blades, A = Turn + I * 2.5, Size = Wide * (1.1 - .6 * U);
-				const FVector Root = Spine(U), Out(FMath::Cos(A), FMath::Sin(A), 0), Edge(-Out.Y, Out.X, 0);
-				const FVector Middle = Root + Out * Size * 45 + FVector(0, 0, Size * 40), Tip = Root + Out * Size * 100 + FVector(0, 0, Size * Rand(20, 80));
-				const FVector2D Sway(U * Tall, When), More((U + .05) * Tall, When);
-				const FVector N = FVector::CrossProduct(Middle - Root, Edge).GetSafeNormal();
-				const FLinearColor Leaf_ = Tint * Rand(.8, 1.2);
-				Soft(Root, N, Sway, Leaf_, Weed); Soft(Middle + Edge * Size * 20, N, More, Leaf_, Weed); Soft(Middle - Edge * Size * 20, N, More, Leaf_, Weed);
-				Soft(Tip, N, More, Leaf_ * 1.3f, Weed); Soft(Middle - Edge * Size * 20, N, More, Leaf_, Weed); Soft(Middle + Edge * Size * 20, N, More, Leaf_, Weed);
-			}
+			const double Turn = Rand(0, 6.28);
+			const TCHAR* Kinds[] = { TEXT("Kelp0"), TEXT("Kelp1") };
+			Model(Tall > 2 ? Kinds[Random.RandRange(0, 1)] : TEXT("Tuft"), Foot, Heading(Turn), Tall, Tint * Rand(.85, 1.2), { Weed }, FVector2D(Tall, Rand(0, 6.28)));
+		}
+		void Boulder(const FVector& Foot, double Size, const FLinearColor& Tint, uint8 Stuff)
+		{
+			const TCHAR* Kinds[] = { TEXT("Rock0"), TEXT("Rock1"), TEXT("Rock2") };
+			Model(Kinds[Random.RandRange(0, 2)], Foot, Heading(Rand(0, 6.28)), Size, Tint, { Stuff });
 		}
 		void Jellyfish(const FVector& At, double Size, const FLinearColor& Tint)
 		{
@@ -487,37 +537,6 @@ namespace
 				Tube(Line, Thick, 3, Tint, Jelly, 0, FVector2D(1.5, When));
 			}
 		}
-		void Swimmer(const FVector& At, double Size, double Heading, const FLinearColor& Tint)
-		{
-			const FVector Ahead(FMath::Cos(Heading), FMath::Sin(Heading), 0), Side(-Ahead.Y, Ahead.X, 0), Up(0, 0, 1);
-			const double When = Rand(0, 6.28);
-			// How far along the body, which bends most at the tail.
-			auto Of = [&](double X, double Y, double Z) { return At + (Ahead * X + Side * Y + Up * Z) * Size * 100; };
-			auto Put = [&](const FVector& A, double Ua, const FVector& B, double Ub, const FVector& C, double Uc, const FLinearColor& Color)
-			{
-				FVector N = FVector::CrossProduct(B - A, C - A).GetSafeNormal();
-				if (FVector::DotProduct(N, A - At) < 0) N = -N;
-				Soft(A, N, FVector2D(Ua, When), Color, Fish); Soft(B, N, FVector2D(Ub, When), Color, Fish); Soft(C, N, FVector2D(Uc, When), Color, Fish);
-			};
-			const FVector Nose = Of(.5, 0, 0), Tail = Of(-.42, 0, 0), Top = Of(.08, 0, .24), Low = Of(.08, 0, -.22);
-			for (const double S : { -1., 1. })
-			{
-				const FVector Flank = Of(.12, .10 * S, 0);
-				Put(Nose, 0, Top, .2, Flank, .2, Tint); Put(Nose, 0, Low, .2, Flank, .2, Tint * 1.5f);
-				Put(Tail, .7, Top, .2, Flank, .2, Tint); Put(Tail, .7, Low, .2, Flank, .2, Tint * 1.5f);
-			}
-			Put(Tail, .7, Of(-.72, 0, .22), 1, Of(-.60, 0, 0), .9, Tint * 1.2f); Put(Tail, .7, Of(-.72, 0, -.22), 1, Of(-.60, 0, 0), .9, Tint * 1.2f);
-			Put(Of(.16, 0, .20), .2, Of(-.14, 0, .36), .4, Of(-.20, 0, .13), .4, Tint * 1.2f);
-		}
-
-		/** A turtle or a ray: a body with a pair of wings that beat. */
-		void Wings(const FVector& At, const FVector& Ahead, double Span, double Chord, double Sweep, const FLinearColor& Tint, double When)
-		{
-			const FVector Side = FVector::CrossProduct(FVector::UpVector, Ahead).GetSafeNormal();
-			for (const double S : { -1., 1. })
-				Skin(5, 3, false, S > 0, Tint, Glider, [&](int32 I, int32 J) { const double U = I / 5., C = Chord * FMath::Pow(1 - U, .8) + .02; return At + (Side * S * Span * U + Ahead * (C * (.5 - J / 3.) - Sweep * U * U)) * 100 + FVector(0, 0, 5 * FMath::Sin(J * 1.047) * (1 - U)); }, [&](int32 I, int32) { return FVector2D(Span * FMath::Square(I / 5.), When); });
-		}
-
 		// --- Sky Temple ---
 
 		/** A fluted column on a square foot, with a gilded band and a carved head. */
@@ -547,21 +566,9 @@ namespace
 		}
 		void Blossom(const FVector& Foot, double Tall, const FLinearColor& Tint, bool bNear = false)
 		{
+			const TCHAR* Kinds[] = { TEXT("Tree0"), TEXT("Tree1") };
 			const double Turn = Rand(0, 6.28);
-			const FVector Fork = Foot + FVector(Rand(-14, 14), Rand(-14, 14), Tall * 44);
-			Tube({ Foot, FMath::Lerp(Foot, Fork, .5) + FVector(7, -5, 0) * Tall, Fork }, { .065 * Tall, .042 * Tall, .036 * Tall }, bNear ? 6 : 4, Hex(0x6a4a48), Rock);
-			for (int32 I = 0; I < 5; I++)
-			{
-				const double A = Turn + I * 1.2566, Out = I == 4 ? 0 : Tall * 25;
-				const FVector To = Fork + FVector(FMath::Cos(A) * Out, FMath::Sin(A) * Out, Tall * Rand(16, 32) + (I == 4 ? Tall * 18 : 0));
-				if (bNear) Tube({ Fork, To }, { .026 * Tall, .012 * Tall }, 4, Hex(0x6a4a48), Rock);
-				if (!bNear) Lump(To, FVector(.26, .26, .18) * Tall * Rand(.85, 1.15), 4, 6, .30, 2.6, Tint * Rand(.86, 1.14), Leaf, FVector2D(.2, A));
-				else for (int32 J = 0; J < 2; J++)
-				{
-					const double C = A + J * 2.6;
-					Lump(To + FVector(FMath::Cos(C) * 11, FMath::Sin(C) * 11, J * 5.5) * Tall, FVector(.21, .21, .15) * Tall * Rand(.85, 1.15), 4, 7, .22, 3, Tint * Rand(.86, 1.14) * (.82f + .14f * J), Leaf, FVector2D(.2, A));
-				}
-			}
+			Model(bNear ? Kinds[Random.RandRange(0, 1)] : TEXT("TreeFar"), Foot, Heading(Turn), Tall * Rand(.9, 1.1), Tint, { Leaf, Rock }, FVector2D(1, Turn));
 		}
 		/** An island in the air: turf on top, and rock that tapers below it. */
 		void Island(const FVector& Top, double Wide, double Deep, double Mist)
@@ -745,20 +752,16 @@ FJiggaMesh FJiggaMesh::Street()
 			B.Rod(ToWorld(X + S * .55, 2.36, Z), ToWorld(X + S * .55, 2.29, Z), .13, .07, 10, Hex(0xffdca8), Light);
 			const double T = Z - 3.6;
 			B.Box(X - .2, X + .2, Base, Base + .38, T - .2, T + .2, Hex(0x5c628e), Plain);
-			B.Rod(ToWorld(X, Base + .36, T), ToWorld(X + .03, Base + .95, T), .035, .025, 5, Hex(0x4a3544), Plain);
-			// A round crown of leaves, with a string of small lamps in it.
-			const FVector Crown = ToWorld(X + .03, Base + 1.22, T);
-			for (int32 J = 0; J < 5; J++)
+			// A small tree, with a string of lamps in it.
+			B.Model(I % 2 ? TEXT("Tree0") : TEXT("Tree1"), ToWorld(X, Base + .34, T), B.Heading(I * 2.1 + Way), 1.75, Hex(I % 2 ? 0x4aa870 : 0x5ab87c), { Hedge, Plain });
+			for (int32 J = 0; J < 11; J++)
 			{
-				const double A = J * 1.571;
-				B.Lump(Crown + (J < 4 ? FVector(FMath::Cos(A) * 17, FMath::Sin(A) * 15, -5 + 7 * (J % 2)) : FVector(0, 0, 21)), FVector(.25, .23, .22), 5, 8, .30, 3.2, Hex(J % 2 ? 0x3f9a62 : 0x4fb070) * B.Rand(.85, 1.1), Hedge);
-			}
-			for (int32 J = 0; J < 9; J++)
-			{
-				const double A = J * .74, E = -.25 + J * .13;
-				const FVector At = Crown + FVector(-FMath::Abs(FMath::Cos(A)) * FMath::Cos(E) * 40, FMath::Sin(A) * FMath::Cos(E) * 38, FMath::Sin(E) * 40), Half(0, 1.7, 0), Up(0, 0, 1.7);
+				const double A = J * .74, E = -.35 + J * .11;
+				const FVector At = ToWorld(X, Base + 1.86, T) + FVector(-FMath::Abs(FMath::Cos(A)) * FMath::Cos(E) * 74, FMath::Sin(A) * FMath::Cos(E) * 72, FMath::Sin(E) * 40), Half(0, 1.7, 0), Up(0, 0, 1.7);
 				B.Lamp(At - Half, At - Up, At + Half, At + Up, 0xffd890);
 			}
+			// Scooters lean by the kerb.
+			if (I % 2 == Way) B.Model(TEXT("Scooter"), ToWorld(S * 3.2, Base, Z - .95), FVector(I < 2 ? .9 : -.85, S * .45, 0), .92, Hex(I < 2 ? (Way ? 0x40c8b8 : 0xe8506a) : (Way ? 0xf0b848 : 0x6a8cf0)), { Plain, Metal, Light });
 			if (I % 2 != Way)
 			{
 				// A small table under a parasol, with two stools.
@@ -959,23 +962,9 @@ FJiggaMesh FJiggaMesh::Valley()
 	{
 		const double S = I % 2 ? 1 : -1, X = 6.4 + 17 * FMath::Pow(B.Rand(), 1.3), Z = -Stretch * (I + B.Rand()) / 46, Tall = B.Rand(2.4, 4.6) * (X > 12 ? 1.35 : 1), Base = Bank(S, X, Z) - .1;
 		B.Far = FMath::Clamp(float(X - 8) / 60, 0.f, .3f);
-		B.Rod(ToWorld(S * X, Base, Z), ToWorld(S * X, Base + Tall * .3, Z), .05 * Tall, .035 * Tall, 6, Hex(0x5a4a58), Wood);
-		constexpr int32 Tiers = 6, Points = 9;
-		const double LeanX = B.Rand(-.1, .1), LeanZ = B.Rand(-.1, .1);
-		for (int32 J = 0; J < Tiers; J++)
-		{
-			const double U = double(J) / Tiers, R = Tall * .27 * (1 - .86 * U), Low = Base + Tall * (.14 + .72 * U), High = Low + Tall * .27, Turn = B.Rand() * 6;
-			const FVector Top = ToWorld(S * X + LeanX * U, High, Z + LeanZ * U), Middle = ToWorld(S * X, Low, Z);
-			for (int32 P = 0; P < Points; P++)
-			{
-				// Boughs droop at their ends, with gaps between them.
-				auto Bough = [&](double Q, bool bEnd) { const double A = Turn + UE_DOUBLE_TWO_PI * Q / Points, Reach = R * (bEnd ? 1 + .16 * FMath::Sin(P * 5. + J) : .60); return Middle + ToWorld(FMath::Cos(A) * Reach, bEnd ? -.07 * Tall * (1 - U) : .03 * Tall, FMath::Sin(A) * Reach); };
-				const FVector A = Bough(P, false), C = Bough(P + .5, true), D = Bough(P + 1, false);
-				const FLinearColor Green = Hex(0x3f9088) * B.Rand(.8, 1.15);
-				B.Face(A, C, Top, Middle - FVector(0, 0, 30), Green, Needles, .5f, FVector2D(.4, 0), FVector2D(1, 0), FVector2D(0, 0));
-				B.Face(C, D, Top, Middle - FVector(0, 0, 30), Green, Needles, .5f, FVector2D(1, 0), FVector2D(.4, 0), FVector2D(0, 0));
-			}
-		}
+		const double Turn = B.Rand(0, 6.28);
+		const TCHAR* Kinds[] = { TEXT("Pine0"), TEXT("Pine1") };
+		B.Model(X > 11 ? TEXT("PineFar") : Kinds[I / 2 % 2], ToWorld(S * X, Base, Z), B.Heading(Turn), Tall * 1.12, FLinearColor::White * B.Rand(.85, 1.2), { Needles, Wood });
 	}
 	B.Far = 0;
 
@@ -1026,25 +1015,12 @@ FJiggaMesh FJiggaMesh::Valley()
 			B.Rod(Hook - FVector(0, 0, 13), Hook - FVector(0, 0, 33), .085, .075, 6, Hex(0xffb050), Light, false);
 			B.Rod(Hook - FVector(0, 0, 33), Hook - FVector(0, 0, 37), .10, .08, 6, Iron, Wood, false);
 		}
-	// Two deer watch from the edge of the wood.
-	for (int32 K = 0; K < 2; K++)
+	// Deer at the edge of the wood: a stag that watches, and others that feed.
 	{
-		const double S = K ? -1 : 1, X = K ? 6.1 : 5.6, Z = K ? -13.6 : -4.4;
-		const FVector Foot = ToWorld(S * X, Bank(S, X, Z), Z), Ahead = FVector(K ? -.35 : -.6, -S * .85, 0).GetSafeNormal(), Side(-Ahead.Y, Ahead.X, 0), Up(0, 0, 1);
-		auto Of = [&](double A, double C, double H) { return Foot + (Ahead * A + Side * C + Up * H) * 100; };
-		const FLinearColor Coat = Hex(0xa8866c), Pale = Hex(0xd8c8b4);
-		B.Tube({ Of(-.52, 0, .98), Of(-.42, 0, 1.02), Of(0, 0, .97), Of(.34, 0, 1.02), Of(.50, 0, 1.12) }, { .05, .19, .20, .21, .10 }, 8, Coat, Wood);
-		B.Tube({ Of(.36, 0, 1.08), Of(.56, 0, 1.34), Of(.66, 0, 1.56) }, { .15, .10, .075 }, 6, Pale, Wood);
-		B.Tube({ Of(.56, 0, 1.60), Of(.68, 0, 1.62), Of(.92, 0, 1.52), Of(.95, 0, 1.51) }, { .05, .085, .045, .01 }, 6, Coat, Wood);
-		for (const double C : { -.10, .10 })
-		{
-			B.Tube({ Of(.34, C, .92), Of(.36, C, .48), Of(.34, C, -.05) }, { .07, .038, .032 }, 5, Coat, Wood);
-			B.Tube({ Of(-.38, C, .96), Of(-.46, C, .50), Of(-.40, C, -.05) }, { .10, .042, .032 }, 5, Coat, Wood);
-			const FVector A = Of(.62, C * .5, 1.68), D = Of(.44, C * 2.2, 1.98), E = Of(.60, C * 3.4, 2.32);
-			B.Tube({ A, D, E }, { .022, .018, .006 }, 4, Pale, Wood);
-			B.Rod(D, D + (Ahead * 24 + Up * 20), .016, .004, 4, Pale, Wood);
-			B.Rod(FMath::Lerp(D, E, .5), FMath::Lerp(D, E, .5) + (Ahead * 18 + Up * 20), .013, .004, 4, Pale, Wood);
-		}
+		struct { const TCHAR* Name; double S, X, Z, Turn, Size; } Herd[] = {
+			{ TEXT("Stag"), 1, 4.15, -3.65, 3.75, 1.1 }, { TEXT("Doe"), 1, 5.9, -5.0, 3.3, 1 }, { TEXT("Graze"), 1, 4.0, -7.4, 4.3, .96 },
+			{ TEXT("Graze"), -1, 4.0, -11.1, 1.2, 1 }, { TEXT("Doe"), -1, 4.2, -14.9, 2.4, .97 } };
+		for (const auto& Each : Herd) B.Model(Each.Name, ToWorld(Each.S * Each.X, Bank(Each.S, Each.X, Each.Z) - .02, Each.Z), B.Heading(Each.Turn), Each.Size, FLinearColor::White, { Fur });
 	}
 	B.Specks(320, .032, .032, .05, .11, 0xe8f8ff, 0xbfe4f4);
 	return Mesh;
@@ -1110,8 +1086,8 @@ FJiggaMesh FJiggaMesh::Reef()
 		{
 			// A garden every five metres: boulders with corals of several kinds on and around them.
 			const double Z = -2.5 - 5 * I + (S > 0 ? 1.2 : -.6), X = 4.3 + B.Rand(0, .7);
-			B.Lump(Foot(S, X + .5, Z) + FVector(0, 0, 22), FVector(1.05, .90, .62) * B.Rand(.8, 1.15), 7, 11, .8, 1.7, Stone, Rock);
-			if (I % 2) B.Lump(Foot(S, X + 1.6, Z - 1.2) + FVector(0, 0, 45), FVector(1.2, 1.1, 1.25) * B.Rand(.85, 1.1), 7, 11, .8, 1.6, Stone * .9f, Rock);
+			B.Boulder(Foot(S, X + .5, Z) - FVector(0, 0, 12), B.Rand(.95, 1.15), Stone, Rock);
+			if (I % 2) B.Boulder(Foot(S, X + 1.8, Z - 1.2) + FVector(0, 0, 10), B.Rand(1.3, 1.6), Stone * .9f, Rock);
 			const FVector Crown = Foot(S, X + .4, Z) + FVector(0, 0, 66);
 			switch ((I + (S > 0 ? 2 : 0)) % 4)
 			{
@@ -1128,12 +1104,7 @@ FJiggaMesh FJiggaMesh::Reef()
 			case 2:
 			{
 				// Sponges: a stand of open pipes.
-				const FLinearColor Tint = Hue();
-				for (int32 J = 0; J < 6; J++)
-				{
-					const double A = J * 2.4, Out = J ? 24 + 4. * J : 0, H = B.Rand(.55, 1.35) * (J ? .85 : 1.25), R = B.Rand(.10, .16);
-					B.Turned(Crown + FVector(FMath::Cos(A) * Out, FMath::Sin(A) * Out, -30), { { R * .62, 0 }, { R * .92, H * .5 }, { R * 1.28, H }, { R * .95, H + .03 }, { R * .6, H * .72 } }, 9, Tint * B.Rand(.85, 1.15), Coral);
-				}
+				B.Model(TEXT("Sponge"), Crown - FVector(0, 0, 26), B.Heading(B.Rand(0, 6.28)), 1.15, Hue(), { Coral });
 				break;
 			}
 			default:
@@ -1163,8 +1134,8 @@ FJiggaMesh FJiggaMesh::Reef()
 				}
 			}
 			// Kelp behind, taller than the player can see at once.
-			for (int32 J = 0; J < 3; J++) { const double Kx = 6.6 + B.Rand(0, 5), Kz = Z + B.Rand(-2.4, 2.4); B.Weeds(Foot(S, Kx, Kz), B.Rand(4.5, 8.5), B.Rand(.75, 1.05), Hex(J % 2 ? 0x6fae3e : 0xa0a83c)); }
-			for (int32 J = 0; J < 4; J++) B.Weeds(Foot(S, 3. + B.Rand(0, 1.6), Z + B.Rand(-2.4, 2.4)), B.Rand(.5, 1.1), .36, Hex(0x4fb070));
+			for (int32 J = 0; J < 3; J++) { const double Kx = 6.6 + B.Rand(0, 5), Kz = Z + B.Rand(-2.4, 2.4); B.Weeds(Foot(S, Kx, Kz), B.Rand(4.5, 8.5), Hex(J % 2 ? 0x6fae3e : 0xa0a83c)); }
+			for (int32 J = 0; J < 4; J++) B.Weeds(Foot(S, 3. + B.Rand(0, 1.6), Z + B.Rand(-2.4, 2.4)), B.Rand(.4, .85), Hex(0x4fb070));
 		}
 
 	// The ribs of a whale that came down long ago make a passage over the way.
@@ -1220,23 +1191,16 @@ FJiggaMesh FJiggaMesh::Reef()
 		const double S = K % 2 ? 1 : -1, Heading = K % 2 ? 2.6 : .5;
 		const FVector Middle = ToWorld(S * B.Rand(3.6, 7), B.Rand(1, 3.8), -3 - 6 * K);
 		const FLinearColor Tint = Hex(K % 3 == 0 ? 0xffc83a : K % 3 == 1 ? 0x5ac8ff : 0xff7a4a);
-		for (int32 I = 0; I < 15; I++) B.Swimmer(Middle + FVector(B.Rand(-130, 130), B.Rand(-75, 75), B.Rand(-55, 55)), B.Rand(.20, .32), Heading + B.Rand(-.2, .2), Tint * B.Rand(.85, 1.15));
+		for (int32 I = 0; I < 15; I++) B.Model(TEXT("Fish"), Middle + FVector(B.Rand(-130, 130), B.Rand(-75, 75), B.Rand(-55, 55)), B.Heading(Heading + B.Rand(-.2, .2)), B.Rand(.22, .34), Tint * B.Rand(.85, 1.15), { Fish }, FVector2D(1, B.Rand(0, 6.28)));
 	}
 	// A turtle on one side, and a ray on the other.
 	{
 		const FVector At = ToWorld(-4.6, 1.7, -10.5), Ahead = FVector(-.75, .66, .06).GetSafeNormal();
-		const FVector2D When(0, 1);
-		B.Lump(At, FVector(.62, .56, .23), 7, 12, .04, 2, Hex(0x9a8a4a), Glider, When);
-		B.Lump(At + Ahead * 72 + FVector(0, 0, 3), FVector(.18, .15, .13), 5, 8, 0, 1, Hex(0xa8b868), Glider, When);
-		B.Wings(At + Ahead * 34, Ahead, .98, .36, .50, Hex(0x8fa858), 1);
-		B.Wings(At - Ahead * 46, Ahead, .42, .24, .30, Hex(0x8fa858), 1);
+		B.Model(TEXT("Turtle"), At, Ahead, 1.1, FLinearColor::White, { Glider }, FVector2D(1.1, 1));
 	}
 	{
 		const FVector At = ToWorld(5.6, 4.6, -19), Ahead = FVector(-.9, -.4, 0).GetSafeNormal();
-		B.Lump(At, FVector(.62, .34, .15), 6, 10, 0, 1, Hex(0x5a7aa8), Glider, FVector2D(0, 4));
-		B.Wings(At, Ahead, 1.7, 1.25, .45, Hex(0x5a7aa8), 4);
-		B.Rod(At - Ahead * 55, At - Ahead * 190, .035, .008, 4, Hex(0x4a6a98), Glider);
-		for (int32 J = 1; J <= 24; J++) Mesh.UVs[Mesh.UVs.Num() - J] = FVector2D(0, 4);
+		B.Model(TEXT("Ray"), At, Ahead, 1.75, FLinearColor::White, { Glider }, FVector2D(1.9, 4));
 	}
 	// Bubbles rise in strings.
 	for (int32 K = 0; K < 8; K++)
@@ -1351,7 +1315,7 @@ FJiggaMesh FJiggaMesh::Temple()
 			const FVector Urn = ToWorld(S * 3.68, Base, Tz);
 			B.Turned(Urn, { { .16, 0 }, { .16, .05 }, { .08, .11 }, { .25, .34 }, { .27, .48 }, { .21, .58 }, { .28, .65 }, { 0, .60 } }, 12, White, Marble);
 			B.Turned(Urn, { { .255, .335 }, { .287, .42 }, { .275, .475 } }, 12, Hex(0xffc85a), Gold);
-			if (I % 2) for (int32 J = 0; J < 5; J++) B.Lump(Urn + FVector(0, 0, 70 + 17 * J), FVector(.21, .21, .15) * (1.15 - .19 * J), 5, 8, .3, 3, Hex(0x5f9048), Leaf);
+			if (I % 2) B.Model(TEXT("Cypress"), Urn + FVector(0, 0, 55), B.Heading(I), 1.5, Hex(0x6a9c50), { Leaf, Rock });
 			else B.Blossom(Urn + FVector(0, 0, 55), 1.25, Hex(0xffa8c6), true);
 		}
 
@@ -1413,6 +1377,15 @@ FJiggaMesh FJiggaMesh::Temple()
 		B.Lump(Crown, FVector(.24, .30, .30), 8, 14, 0, 1, Hex(0xffc85a), Gold);
 		for (int32 I = 0; I < 12; I++) { const double A = I * UE_DOUBLE_TWO_PI / 12; const FVector Way(0, FMath::Cos(A), FMath::Sin(A)); B.Rod(Crown + Way * 84, Crown + Way * (I % 2 ? 112 : 136), .055, 0, 6, Hex(0xffc85a), Gold); }
 	}
+	// Stags of marble and gold stand on either side of each gate.
+	for (int32 K = 0; K < 2; K++) for (const double S : { -1., 1. })
+	{
+		const double X = S * 3.72, Z = -7.5 - 15 * K + 1.5, Base = Ground + .28;
+		B.Box(X - .30, X + .30, Base, Base + .12, Z - .72, Z + .72, Pale, Marble);
+		B.Box(X - .24, X + .24, Base + .12, Base + .62, Z - .64, Z + .64, White, Marble);
+		B.Box(X - .29, X + .29, Base + .62, Base + .72, Z - .70, Z + .70, Hex(0xffc85a), Gold);
+		B.Model(TEXT("Stag"), ToWorld(X, Base + .72, Z), FVector(-1, 0, 0), .80, White * 1.1f, { Marble, Gold }, None, true);
+	}
 	// Petals fall, and doves fly in small flocks.
 	B.Specks(170, .05, .035, .035, .075, 0xffb0cc, 0xffe0ea);
 	for (int32 K = 0; K < 3; K++)
@@ -1422,8 +1395,7 @@ FJiggaMesh FJiggaMesh::Temple()
 		{
 			const FVector At = Middle + FVector(B.Rand(-130, 130), B.Rand(-110, 110), B.Rand(-50, 50));
 			const double When = K * 2 + I * .37;
-			B.Lump(At, FVector(.07, .15, .055), 3, 6, 0, 1, Hex(0xfff4ec), Glider, FVector2D(0, When));
-			B.Wings(At, Ahead, .36, .17, .12, Hex(0xfff4ec), When);
+			B.Model(TEXT("Dove"), At, Ahead, .85, Hex(0xfff4ec), { Glider }, FVector2D(.45, When));
 		}
 	}
 	return Mesh;
@@ -1435,7 +1407,7 @@ FJiggaMesh FJiggaMesh::Relics()
 	FNature B(Mesh, 77, 0xff8a52, 0x7a2f78);
 	const FLinearColor Glass = Hex(0x2b1b5c), Iron = Hex(0x3a2870), Stone = Hex(0x44286a);
 	const uint32 Gems[] = { 0x36c8f0, 0xc84ae0, 0x7a4cf0, 0xff5a9a };
-	auto Boulder = [&](const FVector& At, const FVector& Radii) { B.Lump(At, Radii, 6, 9, .9, 1.7, Stone * B.Rand(.8, 1.2), Plain); };
+	auto Boulder = [&](const FVector& At, const FVector& Radii) { B.Boulder(At - FVector(0, 0, Radii.Z * 30), Radii.X * 1.2, Stone * B.Rand(.8, 1.2), Plain); };
 	auto Cluster = [&](const FVector& Foot, double S, int32 Count, double Tall, uint32 Color)
 	{
 		for (int32 J = 0; J < Count; J++)

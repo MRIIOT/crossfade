@@ -816,11 +816,11 @@ void FJiggaAudio::Render(int16* Out, int32 Frames, int64 FirstFrame)
 		}
 		const int64 Count = Song->Ready;
 		// Only what has been left out needs a fade. A song's own beginning and end stay as they are.
-		const double In = bFade && Song->Music.From > 0 ? Song->Music.From : -1e9, Out = bFade && Song->Music.To < Song->Duration - .01 ? Song->Music.To : 1e9;
+		const double Starts = bFade && Song->Music.From > 0 ? Song->Music.From : -1e9, Ends = bFade && Song->Music.To < Song->Duration - .01 ? Song->Music.To : 1e9;
 		auto Level = [&](int64 Frame)
 		{
 			const double Time = double(Frame) / Rate;
-			return float(FMath::Square(FMath::Clamp(1 - (In - Time) / FJiggaTrack::FadeIn, 0., 1.)) * FMath::Clamp((Out - Time) / 1.2, 0., 1.));
+			return float(FMath::Square(FMath::Clamp(1 - (Starts - Time) / FJiggaTrack::FadeIn, 0., 1.)) * FMath::Clamp((Ends - Time) / 1.2, 0., 1.));
 		};
 		const float Before = Level(NextFrame), Step = (Level(NextFrame + Frames) - Before) / FMath::Max(1, Frames);
 		if (Clicks.size())

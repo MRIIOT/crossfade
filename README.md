@@ -116,7 +116,7 @@ With swing scoring, each cut earns up to 100 points: 40 for timing, 40 for the s
 
 Songs must be at least five seconds long. The headset can load MP3, M4A, MP4, AAC, WAV, FLAC, OGG, Opus and WebM files, depending on its codecs. **Pulse training** is a one-minute practice track that needs no music.
 
-The game finds the beat of new songs while the menu is open, or when you first load one, and saves it. After that a song only needs its first few seconds decoded before it can start. It targets 80–160 beats per minute, may use half or double time, and follows swing and small tempo changes. Quiet or rhythmically ambiguous music can give imperfect results. The game corrects for the headset's own audio delay. With Bluetooth headphones, raise **Beat delay** if blocks arrive before the sound.
+The game finds the beat of new songs while the menu is open, or when you first load one, and saves it. After that a song only needs its first few seconds decoded before it can start. It also finds where the music itself starts and stops, and leaves out 4 to 60 seconds of talking or silence at either end, as music videos often have. It targets 80–160 beats per minute, may use half or double time, and follows swing and small tempo changes. Quiet or rhythmically ambiguous music can give imperfect results. The game corrects for the headset's own audio delay. With Bluetooth headphones, raise **Beat delay** if blocks arrive before the sound.
 
 If one song's blocks feel off, play it, turn to **Practice** on the modifiers screen and select **Tap the beat**. Pull the trigger on 16 beats. The game moves the blocks onto your beat or corrects the tempo, then ticks along so you can hear whether it is right. It remembers this for the song. **Automatic** goes back to the beat it found.
 
@@ -145,7 +145,9 @@ The hits (`Hit`, `Clean` and `Double`) are mixed by `python tools/make-cuts.py` 
 
 ## Textures
 
-`python tools/make-textures.py` paints `unreal/Art/Surface.png`: metal panels in red, rock in green and engraved lines in blue. `python tools/make-worlds.py` paints the walls, rooms, shops, signs and street of Neon City and the ice and snow of Aurora, the coral, sand and sunlight of Deep Reef, and the marble and carvings of Sky Temple (on a Mac, because it draws the letters with AppKit). Run `unreal/Scripts/make_content.py` in the editor afterwards. The models of all five worlds are in `JiggaWorlds.cpp`, apart from the mountains of Nightfall in `JiggaMeshes.cpp`.
+`python tools/make-textures.py` paints `unreal/Art/Surface.png`: metal panels in red, rock in green and engraved lines in blue. `python tools/make-worlds.py` paints the walls, rooms, shops, signs and street of Neon City and the ice and snow of Aurora, the coral, sand and sunlight of Deep Reef, and the marble and carvings of Sky Temple (on a Mac, because it draws the letters with AppKit). Run `unreal/Scripts/make_content.py` in the editor afterwards. The worlds are laid out in `JiggaWorlds.cpp`, apart from the mountains of Nightfall in `JiggaMeshes.cpp`.
+
+The deer, trees, sea animals, kelp, stones, doves and scooters are shaped by a Blender script, which writes `unreal/Content/Models/Models.bin`: `blender -b --factory-startup -P unreal/Scripts/make_models.py -- preview.png`. The picture shows every model. Name some after it to show only those.
 
 [The running list](docs/roadmap.md) shows what is built and what might come next.
 

@@ -607,9 +607,9 @@ float rim = pow(1. - facing, 3.);
 } else if (stuff == 4) {
   // Needles run down each bough, under a load of snow.
   float needles = Texture2DSampleGrad(Ice, IceSampler, float2(atan2(n.y, n.x) * 1.3 + m.z * .1, m.z * .35 + UV.x * .4), fx * .6, fy * .6).b;
-  col = c * (.22 + .45 * needles) * (.55 + .6 * UV.x);
-  float snow = smoothstep(.30, .52, UV.x * .62 + .55 * (needles - .6) + .25 * n.z);
-  col = lerp(col, float3(.40, .60, .80) * (.38 + .60 * needles), snow * .88);
+  col = c * (.30 + .60 * needles) * (.60 + .6 * UV.x);
+  float snow = smoothstep(.44, .62, UV.x * .52 + .60 * (needles - .6) + .30 * n.z);
+  col = lerp(col, float3(.40, .60, .80) * (.38 + .60 * needles), snow * .85);
   col += aurora * (.05 + .18 * rim) * (.5 + beat);
 } else if (stuff == 5) {
   // Mountains: streaks of snow between ribs of rock.
@@ -620,6 +620,12 @@ float rim = pow(1. - facing, 3.);
   col = lerp(c * float3(.20, .30, .44) * (.5 + small.r), c * float3(.58, .76, .94) * (.72 + .35 * small.b), snow);
   col += aurora * (.03 + .10 * saturate(n.z) * (.4 + beat));
   col = lerp(col, float3(.06, .22, .30), saturate(.50 - .10 * m.z) * .75);
+} else if (stuff == 8) {
+  // Short fur, with frost on its back.
+  float hair = t.noise(Noise, NoiseSampler, float2(flat_.x * 60., flat_.y * 160.)) * .5 + t.noise(Noise, NoiseSampler, flat_ * 7.) * .5;
+  col = c * (.66 + .30 * hair) + c * rim * .5;
+  col = lerp(col, float3(.42, .60, .74), smoothstep(.72, .98, n.z + .5 * (hair - .5)) * .30);
+  col += aurora * rim * (.16 + .25 * beat);
 } else {
   float3 bark = Texture2DSampleGrad(Ice, IceSampler, flat_ * float2(.5, 1.6), fx, fy).rgb;
   col = c * (.35 + .8 * bark.r) * (1. - .5 * bark.g) + float3(.40, .24, .10) * exp(-abs(m.z) * 1.2) * .10;
@@ -747,10 +753,9 @@ float3 col;
   float lit = .16 + .85 * rim + .22 * stripe * (1. - facing) + .35 * pow(facing, 6.);
   col = lerp(water, c, saturate(lit)) + c * (.16 + .55 * beat) * (.35 + rim + .4 * stripe * (1. - facing));
 } else if (stuff == 13) {
-  // A turtle's plates, or the skin of a ray.
-  float plate = Texture2DSampleGrad(Reef, ReefSampler, flat_ * .8, fx * .8, fy * .8).b;
-  float2 g = abs(frac(m.xy * 3.6) - .5);
-  col = c * (.40 + .75 * plate) * (.70 + .45 * saturate(n.z + .4)) * (1. - .35 * smoothstep(.40, .49, max(g.x, g.y)) * step(.3, n.z)) + float3(.5, .95, .85) * net * .5 + c * rim * .5;
+  // A turtle or a ray, which bring their own colours.
+  float skin = Texture2DSampleGrad(Reef, ReefSampler, flat_ * .8, fx * .8, fy * .8).b;
+  col = c * (.62 + .55 * skin) + float3(.5, .95, .85) * net * .5 + c * rim * .5;
 } else if (stuff == 14) {
   float scale = t.noise(Noise, NoiseSampler, flat_ * 90.);
   col = c * (.55 + .35 * scale) + float3(.8, 1., .9) * pow(saturate(1. - abs(dot(reflect(-view, n), float3(.5, 0., .86)) - .8) * 4.), 2.) * .5 + c * beat * .35;
