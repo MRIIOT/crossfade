@@ -7,6 +7,7 @@
 #include "HAL/RunnableThread.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #if PLATFORM_ANDROID
 #include <dlfcn.h>
 #include <sys/resource.h>
@@ -496,14 +497,20 @@ void FCrossfadeWords::Learn()
 	ReadFound();
 	FitSoFar();
 	if (HeardTo > 0) Hide();
+	// Decoding and listening together leave too little for a smooth picture, so they take turns: enough of the song
+	// for the first piece, then that piece, so that its words are ready early, then the rest of the song.
+	ON_SCOPE_EXIT { Track->bHold = false; };
+	bool bFirst = true;
 	while (HeardTo < Track->Duration)
 	{
 		Part = Share * float(HeardTo / Track->Duration);
 		while (!bStop && !Track->bWhole && double(Track->Ready) / Track->SampleRate < HeardTo + crossfade::PieceLength) FPlatformProcess::Sleep(0.02f);
-		LetDecode();
+		if (!bFirst) LetDecode();
 		const double Began = FPlatformTime::Seconds(), Was = HeardTo;
 		if (bStop) return;
+		Track->bHold = bFirst;
 		if (!Listen(HeardTo)) { if (!bStop) Fail(TEXT("The word model stopped partway.")); return; }
+		Track->bHold = bFirst = false;
 		SaveWords();
 		FitSoFar();
 		Hide();
@@ -639,7 +646,7 @@ void FCrossfadeWords::TakeIn()
 
 void FCrossfadeWords::LetDecode()
 {
-	while (!bStop && Playhead >= 0 && !Track->bWhole) FPlatformProcess::Sleep(0.05f);
+	while (!bStop && !Track->bWhole) FPlatformProcess::Sleep(0.05f);
 }
 
 bool FCrossfadeWords::WaitForAll()

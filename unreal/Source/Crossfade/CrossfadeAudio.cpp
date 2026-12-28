@@ -511,6 +511,7 @@ void DecodeBehind(std::shared_ptr<FCrossfadeTrack> Track, int32 UsualRate)
 	std::unique_ptr<FResampler> Resampler;
 	int32 Rate = 0;
 	size_t Seen = 0;
+	double Held = 0;
 	auto Advance = [&](const std::vector<int16>& Sound, bool bAll)
 	{
 		if (!Resampler) Resampler = std::make_unique<FResampler>(Rate, FCrossfadeAudio::Rate);
@@ -524,11 +525,17 @@ void DecodeBehind(std::shared_ptr<FCrossfadeTrack> Track, int32 UsualRate)
 		// Once nothing else holds the song, nobody is waiting for the rest.
 		if (Track.use_count() == 1 || IsEngineExitRequested()) return false;
 		if (Sound.size() - Seen >= size_t(Now) / 2) Advance(Sound, false);
+		if (Track->bHold && double(Track->Ready) / FCrossfadeAudio::Rate > Track->Music.From + 15)
+		{
+			const double Began = FPlatformTime::Seconds();
+			while (Track->bHold && Track.use_count() > 1 && !IsEngineExitRequested()) FPlatformProcess::Sleep(0.02f);
+			Held += FPlatformTime::Seconds() - Began;
+		}
 		return true;
 	});
 	if (Track.use_count() == 1) return;
 	if (Error.IsEmpty() && Rate) Advance(Source, true);
-	UE_LOG(LogCrossfadeAudio, Display, TEXT("Decoded '%s' in the background: %.1f of %.1f s in %.1f s"), *Track->Title, double(Track->Ready) / FCrossfadeAudio::Rate, Track->Duration, FPlatformTime::Seconds() - Start);
+	UE_LOG(LogCrossfadeAudio, Display, TEXT("Decoded '%s' in the background: %.1f of %.1f s in %.1f s, %.1f of them waiting"), *Track->Title, double(Track->Ready) / FCrossfadeAudio::Rate, Track->Duration, FPlatformTime::Seconds() - Start, Held);
 #if !UE_BUILD_SHIPPING && !PLATFORM_ANDROID
 	// Pretend to be a long song on a slow headset.
 	float Late = 0;

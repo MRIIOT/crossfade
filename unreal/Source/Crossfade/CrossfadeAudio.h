@@ -18,6 +18,7 @@ struct FCrossfadeTrack
 	/** How many frames have been decoded so far, and whether that is all of them. */
 	std::atomic<int64> Ready{ 0 };
 	std::atomic<bool> bWhole{ false };
+	std::atomic<bool> bHold{ false }; // Decoding the rest waits while this is set, once there is plenty to play
 	void SetWhole() { Ready = int64(Samples.size() / 2); bWhole = true; }
 	double Duration = 0;
 	float Gain = 1; // Makes every song about as loud

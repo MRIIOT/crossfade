@@ -77,7 +77,12 @@ public:
 	}
 	float Progress() const { return FMath::Clamp(Part.load(), 0.f, 1.f); }
 	/** Where the song is playing, in seconds, or below zero if it isn't. */
-	void SetPlayhead(double Time) { Playhead = Time; }
+	void SetPlayhead(double Time)
+	{
+		Playhead = Time;
+		// The song itself always comes first.
+		if (Time >= 0 && double(Track->Ready) / Track->SampleRate < Time + 10) Track->bHold = false;
+	}
 	/** Copies the words once they are known, which can be partway through a play that is for learning. */
 	bool GetWords(std::vector<crossfade::Word>& Out, int32& Version);
 	const FCrossfadeModels Models;
@@ -96,7 +101,7 @@ private:
 	/** Take in what has been decoded, and hide swear words before they can be played. */
 	void TakeIn();
 	bool WaitForAll();
-	/** While a song plays, leave its first seconds to the game and the decoder. */
+	/** Wait for the rest of the song, so that decoding and listening never compete. */
 	void LetDecode();
 	/** The parts of the song to hide. Muting takes a little more on each side, to be safe. */
 	std::vector<crossfade::Span> ToHide() { return Models.Filter() != 2 ? crossfade::SwearWords(Words, PublishedWords()) : crossfade::SwearSpans(Words, PublishedWords()); }
