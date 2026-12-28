@@ -713,6 +713,33 @@ void TestChoruses()
 	Check(FindChoruses(Lines).empty() && FindChoruses({}).empty(), "a song without a chorus has one");
 }
 
+void TestLoudness()
+{
+	for (const int Rate : { 44100, 48000 })
+		for (const double Peak : { 1.0, 0.1 })
+		{
+			// By definition, a full 997 Hz tone on both sides is at 0 LUFS. Silence around it doesn't count.
+			std::vector<int16_t> Tone(size_t(Rate) * 2 * 20);
+			for (int I = 0; I < Rate * 10; I++) Tone[size_t(I) * 2] = Tone[size_t(I) * 2 + 1] = int16_t(32767 * Peak * std::sin(2 * 3.14159265358979 * 997 * I / Rate));
+			const double Heard = Loudness(Tone, Rate);
+			Check(std::abs(Heard - 20 * std::log10(Peak)) < 0.2, "a tone sounds " + std::to_string(Heard) + " LUFS loud");
+		}
+	Check(std::abs(LevelGain(-23) - 4.47) < 0.05 && LevelGain(-10) == 1 && LevelGain(-70) == 1 && LevelGain(-40) < 5.7, "songs aren't levelled");
+	// Boosted peaks stay under the limit, and quiet parts keep all of the boost.
+	std::mt19937 Random(5);
+	std::vector<float> Song(48000 * 4);
+	for (size_t I = 0; I < Song.size(); I++) Song[I] = (I / 48000 == 2 ? 2.4f : 0.5f) * (float(Random() % 2001) / 1000 - 1);
+	Limiter L;
+	float Most = 0, Calm = 1;
+	for (size_t I = 0; I < Song.size(); I++)
+	{
+		const float Gain = L.Next(I + Limiter::Ahead < Song.size() ? std::abs(Song[I + Limiter::Ahead]) : 0);
+		Most = std::max(Most, std::abs(Song[I]) * Gain);
+		if (I < 90000 || I > 180000) Calm = std::min(Calm, Gain);
+	}
+	Check(Most < 0.96f && Calm > 0.97f, "the limiter lets through " + std::to_string(Most) + " and holds back " + std::to_string(Calm));
+}
+
 void TestSpectrum()
 {
 	for (int Rate : {44100, 48000})
@@ -741,6 +768,7 @@ void TestSpectrum()
 
 void Test()
 {
+	TestLoudness();
 	TestChoruses();
 	TestSpectrum();
 	Words();

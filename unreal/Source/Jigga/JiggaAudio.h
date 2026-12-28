@@ -19,6 +19,7 @@ struct FJiggaTrack
 	std::atomic<bool> bWhole{ false };
 	void SetWhole() { Ready = int64(Samples.size() / 2); bWhole = true; }
 	double Duration = 0;
+	float Gain = 1; // Makes every song about as loud
 	/** Where the music begins and ends. A level leaves out any talking or silence around it. */
 	jigga::Extent Music{ 0, 0 };
 	/** Seconds heard before the music, while it fades in. */
@@ -55,12 +56,14 @@ public:
 	static std::shared_ptr<FJiggaTrack> Load(const FString& Path, std::atomic<EStage>& Stage, std::shared_ptr<std::atomic<bool>> Stop = {});
 	/** Whether a song's beat has been saved. */
 	static bool IsKnown(const FString& Id);
+	/** What a song needs to be as loud as the others, or 1 until it has been heard. */
+	static float GainOf(const FString& Id);
 	static void Forget(const FString& Id);
 	static std::shared_ptr<FJiggaTrack> Training();
 	static constexpr const TCHAR* TrainingId = TEXT("training");
 
 	/** Stream a local file via Android. An empty path releases the preview. */
-	void Preview(const FString& Path = FString(), bool bVolumeOnly = false);
+	void Preview(const FString& Path = FString(), bool bVolumeOnly = false, float Gain = 1);
 	float PreviewNod();
 	/** Go quiet at these times in the preview. Call every frame while one plays. */
 	void HushPreview(const std::vector<jigga::Span>& Times);
@@ -93,6 +96,8 @@ public:
 private:
 	double PreviewTime();
 	bool bHushed = false;
+	float PreviewGain = 1;
+	jigga::Limiter Limit;
 	struct FPreview;
 	std::shared_ptr<FPreview> PreviewState;
 	void Open();

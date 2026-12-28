@@ -3,7 +3,6 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
-#include <iterator>
 #include <unordered_map>
 
 namespace jigga
@@ -247,20 +246,27 @@ std::vector<LyricLine> LinesOf(const std::vector<Word>& Words)
 std::vector<Span> FindChoruses(const std::vector<LyricLine>& Lines)
 {
 	const size_t Count = Lines.size();
-	std::vector<std::vector<std::string>> Said(Count);
+	// Each word becomes a number, which is quicker to compare.
+	std::unordered_map<std::string, int> Known;
+	std::vector<std::vector<int>> Said(Count);
 	for (size_t I = 0; I < Count; I++)
 	{
-		for (const std::string& W : Split(Lines[I].Text)) if (const std::string P = Plain(W); !P.empty()) Said[I].push_back(P);
+		for (const std::string& W : Split(Lines[I].Text)) if (const std::string P = Plain(W); !P.empty()) Said[I].push_back(Known.try_emplace(P, int(Known.size())).first->second);
 		std::sort(Said[I].begin(), Said[I].end());
 	}
 	// The same words, give or take a few.
 	std::vector<std::vector<char>> Same(Count, std::vector<char>(Count));
 	for (size_t A = 0; A < Count; A++)
-		for (size_t B = 0; B < Count; B++)
+		for (size_t B = A; B < Count; B++)
 		{
-			std::vector<std::string> Both;
-			std::set_intersection(Said[A].begin(), Said[A].end(), Said[B].begin(), Said[B].end(), std::back_inserter(Both));
-			Same[A][B] = !Both.empty() && 2.0 * double(Both.size()) >= 0.7 * double(Said[A].size() + Said[B].size());
+			size_t Both = 0;
+			for (size_t I = 0, J = 0; I < Said[A].size() && J < Said[B].size();)
+			{
+				if (Said[A][I] == Said[B][J]) { Both++; I++; J++; }
+				else if (Said[A][I] < Said[B][J]) I++;
+				else J++;
+			}
+			Same[A][B] = Same[B][A] = Both && 2.0 * double(Both) >= 0.7 * double(Said[A].size() + Said[B].size());
 		}
 	auto Until = [&](size_t From, size_t Size) { const LyricLine& L = Lines[From + Size - 1]; return L.Start + Sung(L, Said[From + Size - 1].size()); };
 	std::vector<Span> Best;

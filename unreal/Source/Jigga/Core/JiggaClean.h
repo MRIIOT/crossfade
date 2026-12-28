@@ -1,5 +1,6 @@
 #pragma once
 // Finds swear words in what a speech model heard, and hides them in a song.
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -19,6 +20,28 @@ std::vector<std::pair<size_t, size_t>> LyricLines(const std::vector<Word>& Words
 std::vector<Span> SwearSpans(const std::vector<Word>& Words);
 /** Silence interleaved stereo between two times, without a click. */
 void Mute(std::vector<int16_t>& Stereo, int Rate, const Span& Where);
+/** How loud interleaved stereo sounds, in LUFS as in ITU-R BS.1770: most new music is near -8, and an old video can be -23. */
+double Loudness(const std::vector<int16_t>& Stereo, int Rate);
+/** What to multiply a song by so that it's as loud as the others. */
+double LevelGain(double Loudness);
+/** Turns a boosted song down just before each peak, so that none of them are clipped. */
+struct Limiter
+{
+	static constexpr int Ahead = 240; // Samples
+	static constexpr float Most = 0.89f;
+	/** How loud the song will be, Ahead of now. Returns the gain for now. */
+	float Next(float Peak)
+	{
+		const float Needed = Peak > Most ? Most / Peak : 1;
+		if (Needed < Goal) { Goal = Needed; Step = std::max(Step, (Gain - Goal) / Ahead); }
+		if (Needed < 1 && Needed < Goal * 1.05f) Hold = Ahead + 1;
+		if (Hold > 0) { Hold--; Gain = std::max(Goal, Gain - Step); }
+		else { Goal = 1; Step = 0; Gain += (1 - Gain) * 0.00035f; Goal = Gain; }
+		return Gain;
+	}
+	float Gain = 1, Goal = 1, Step = 0;
+	int Hold = 0;
+};
 /** Part of a stereo song as the 16 kHz mono that the speech model needs. */
 std::vector<float> ForListening(const std::vector<int16_t>& Stereo, int Rate, double Start, double End);
 }

@@ -300,15 +300,19 @@ Pacing SongPacing(const Options& Setup, const std::vector<double>& Grid)
 	return Out;
 }
 
-// How loud the song is between two times, against all of it.
-static double Volume(const Options& Setup, double From, double To)
+namespace
 {
-	const auto& Level = Setup.Beat.Heard.Level;
-	double All = 0, Sum = 0;
-	for (float V : Level) All += V;
-	const size_t A = std::min(Level.size(), size_t(std::max(0.0, From) * SoundRate)), B = std::min(Level.size(), size_t(std::max(0.0, To) * SoundRate));
-	for (size_t I = A; I < B; I++) Sum += Level[I];
-	return A < B && All > 0 ? Sum / double(B - A) / (All / double(Level.size())) : 1;
+// How loud the song is between two times, against all of it.
+struct Volume
+{
+	std::vector<double> Sum{ 0 };
+	explicit Volume(const Options& Setup) { for (float V : Setup.Beat.Heard.Level) Sum.push_back(Sum.back() + V); }
+	double At(double From, double To) const
+	{
+		const size_t Last = Sum.size() - 1, A = std::min(Last, size_t(std::max(0.0, From) * SoundRate)), B = std::min(Last, size_t(std::max(0.0, To) * SoundRate));
+		return A < B && Sum[Last] > 0 ? (Sum[B] - Sum[A]) / double(B - A) / (Sum[Last] / double(Last)) : 1;
+	}
+};
 }
 
 std::vector<std::pair<double, double>> SongChoruses(const Options& Setup, const std::vector<double>& Grid)
@@ -317,6 +321,7 @@ std::vector<std::pair<double, double>> SongChoruses(const Options& Setup, const 
 	const std::vector<Bar> Bars = SongBars(Setup, Grid);
 	if (Bars.size() < 8) return Out;
 	const double Long = Bars[1].Time - Bars[0].Time;
+	const Volume Loud(Setup);
 	// The music often arrives before the singer does, or just after the first few words.
 	for (const auto& Sung : Setup.Choruses)
 	{
@@ -325,7 +330,7 @@ std::vector<std::pair<double, double>> SongChoruses(const Options& Setup, const 
 		{
 			const double Off = (Bars[I].Time - Sung.first) / Long;
 			if (Off < -2.4 || Off > 1.4) continue;
-			const double Value = Volume(Setup, Bars[I].Time, Bars[I + 1].End) - Volume(Setup, Bars[I - 2].Time, Bars[I].Time)
+			const double Value = Loud.At(Bars[I].Time, Bars[I + 1].End) - Loud.At(Bars[I - 2].Time, Bars[I].Time)
 				+ 0.4 * std::clamp((Bars[I].Energy + Bars[I + 1].Energy - Bars[I - 1].Energy - Bars[I - 2].Energy) / 2, -1.0, 1.0) - 0.06 * std::abs(Off);
 			if (Value > Best) { Best = Value; At = Bars[I].Time; }
 		}
@@ -339,22 +344,23 @@ std::vector<Drop> FindDrops(const Options& Setup, const std::vector<double>& Gri
 {
 	const std::vector<Bar> Bars = SongBars(Setup, Grid);
 	const auto Choruses = SongChoruses(Setup, Grid);
+	const Volume Loud(Setup);
 	struct Found { size_t Bar; double Rise; };
 	std::vector<Found> All, Picked;
 	for (size_t I = 2; I + 2 < Bars.size(); I++)
 	{
 		const double Before = (Bars[I - 1].Energy + Bars[I - 2].Energy) / 2, After = (Bars[I].Energy + Bars[I + 1].Energy) / 2;
-		const double Loud = Volume(Setup, Bars[I].Time, Bars[I + 1].End), Louder = Loud - Volume(Setup, Bars[I - 2].Time, Bars[I].Time);
+		const double Here = Loud.At(Bars[I].Time, Bars[I + 1].End), Louder = Here - Loud.At(Bars[I - 2].Time, Bars[I].Time);
 		const bool bDrums = After >= 0.95 && After >= 1.3 * Before;
 		bool bStart = false, bInside = Choruses.empty();
 		for (const auto& C : Choruses)
 		{
 			bStart |= std::abs(C.first - Bars[I].Time) < 0.01;
-			bInside |= Bars[I].Time > C.first - 0.01 && Bars[I].Time < C.second;
+			bInside |= Bars[I].Time > C.first - 0.01 && Bars[I].Time < C.second - 8;
 		}
 		// Drums that come back in a quiet part aren't a drop. A chorus that arrives with more behind it is, with or without them.
-		if (bStart && Loud >= 0.9 && Louder + 0.4 * std::min(1.0, After - Before) > 0.08) All.push_back({ I, 10 + Louder + After - Before });
-		else if (bDrums && bInside && Loud >= 0.95) All.push_back({ I, After - Before });
+		if (bStart && Here >= 0.9 && Louder + 0.4 * std::min(1.0, After - Before) > 0.08) All.push_back({ I, 10 + Louder + After - Before });
+		else if (bDrums && bInside && Here >= 0.95) All.push_back({ I, After - Before });
 	}
 	std::stable_sort(All.begin(), All.end(), [](const Found& A, const Found& B) { return A.Rise > B.Rise; });
 	for (const Found& F : All)
@@ -373,11 +379,12 @@ double FindPeak(const Options& Setup, const std::vector<double>& Grid)
 {
 	const std::vector<Bar> Bars = SongBars(Setup, Grid);
 	const std::vector<Drop> Drops = FindDrops(Setup, Grid);
+	const Volume Loud(Setup);
 	// The biggest chorus, which is more often a late one.
 	double Best = 0, At = -1;
 	for (const auto& C : SongChoruses(Setup, Grid))
 	{
-		double Value = Volume(Setup, C.first, std::min(C.second, C.first + 16)) + 0.25 * C.first / Setup.Duration;
+		double Value = Loud.At(C.first, std::min(C.second, C.first + 16)) + 0.25 * C.first / Setup.Duration;
 		double Lands = C.first;
 		for (const Drop& D : Drops) if (D.Time > C.first - 0.01 && D.Time < C.second) { Lands = D.Time; Value += 0.15; break; }
 		if (Value > Best) { Best = Value; At = Lands; }

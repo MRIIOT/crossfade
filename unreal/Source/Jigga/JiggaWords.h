@@ -120,6 +120,7 @@ private:
 	int32 Changes = 0;
 	struct FVersion { std::vector<jigga::LyricLine> Lines; double Longer; };
 	std::vector<FVersion> Versions;
+	std::atomic<bool> bPublished{ false }; // There are real lyrics, so what a model hears would only be worse
 	bool bShowing = false; // Some lyrics are being shown already
 	FString Trouble;
 

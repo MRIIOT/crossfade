@@ -394,14 +394,14 @@ static jigga::Tempo AnalyzeStereo(const std::vector<int16>& PCM, int32 SampleRat
 namespace
 {
 // Change this whenever beat detection does, so that songs are heard again.
-constexpr uint32 BeatVersion = 0x4a420002;
+constexpr uint32 BeatVersion = 0x4a420003;
 
 struct FBeatHead
 {
 	uint32 Version = BeatVersion;
 	int32 SampleRate = 0;
 	int64 FileSize = 0, Frames = 0;
-	double Bpm = 0, Offset = 0, Swing = 0;
+	double Bpm = 0, Offset = 0, Swing = 0, Loudness = -70;
 };
 
 FString TapFile(const FString& Id) { return FPaths::ProjectSavedDir() / TEXT("Taps") / FString::Printf(TEXT("%08x.txt"), GetTypeHash(Id)); }
@@ -437,7 +437,7 @@ template<typename T> bool Take(const TArray<uint8>& In, int64& At, std::vector<T
 	return true;
 }
 
-void SaveBeat(const FJiggaTrack& Track, int32 SampleRate)
+void SaveBeat(const FJiggaTrack& Track, int32 SampleRate, double Loudness)
 {
 	FBeatHead Head;
 	Head.SampleRate = SampleRate;
@@ -446,6 +446,7 @@ void SaveBeat(const FJiggaTrack& Track, int32 SampleRate)
 	Head.Bpm = Track.Found.Bpm;
 	Head.Offset = Track.Found.Offset;
 	Head.Swing = Track.Found.Swing;
+	Head.Loudness = Loudness;
 	TArray<uint8> Out;
 	Out.Append(reinterpret_cast<const uint8*>(&Head), sizeof Head);
 	Put(Out, Track.Found.Beats);
@@ -469,6 +470,7 @@ bool LoadBeat(FJiggaTrack& Track, FBeatHead& Head)
 	Beat.Bpm = Head.Bpm;
 	Beat.Offset = Head.Offset;
 	Beat.Swing = Head.Swing;
+	Track.Gain = float(jigga::LevelGain(Head.Loudness));
 	int64 At = sizeof Head;
 	return Take(In, At, Beat.Beats) && Take(In, At, Beat.Heard.Flux) && Take(In, At, Beat.Heard.Kick) && Take(In, At, Beat.Heard.Snare) && Take(In, At, Beat.Heard.Level) && Take(In, At, Beat.Heard.Voice);
 }
@@ -538,6 +540,13 @@ bool FJiggaAudio::IsKnown(const FString& Id)
 	return File && File->Read(reinterpret_cast<uint8*>(&Head), sizeof Head) && Head.Version == BeatVersion && Head.FileSize == SizeOf(MusicFolder() / Id);
 }
 
+float FJiggaAudio::GainOf(const FString& Id)
+{
+	FBeatHead Head;
+	TUniquePtr<IFileHandle> File(FPlatformFileManager::Get().GetPlatformFile().OpenRead(*BeatFile(Id)));
+	return File && File->Read(reinterpret_cast<uint8*>(&Head), sizeof Head) && Head.Version == BeatVersion ? float(jigga::LevelGain(Head.Loudness)) : 1;
+}
+
 void FJiggaAudio::Forget(const FString& Id)
 {
 	IFileManager::Get().Delete(*BeatFile(Id), false, false, true);
@@ -602,9 +611,11 @@ std::shared_ptr<FJiggaTrack> FJiggaAudio::Load(const FString& Path, std::atomic<
 	Track->SetWhole();
 	UseTaps(*Track);
 	FindMusic(*Track);
-	SaveBeat(*Track, SampleRate);
-	UE_LOG(LogJiggaAudio, Display, TEXT("Loaded '%s': %.1f s, %d Hz, %.2f BPM, swing %.2f, %d beats (decode %.1f s, beats %.1f s)"),
-		*Track->Title, Track->Duration, SampleRate, Track->Beat.Bpm, Track->Beat.Swing, int32(Track->Beat.Beats.size()), Decoded - Start, FPlatformTime::Seconds() - Decoded);
+	const double Loudness = jigga::Loudness(Source, SampleRate);
+	Track->Gain = float(jigga::LevelGain(Loudness));
+	SaveBeat(*Track, SampleRate, Loudness);
+	UE_LOG(LogJiggaAudio, Display, TEXT("Loaded '%s': %.1f s, %.1f LUFS, %d Hz, %.2f BPM, swing %.2f, %d beats (decode %.1f s, beats %.1f s)"),
+		*Track->Title, Track->Duration, Loudness, SampleRate, Track->Beat.Bpm, Track->Beat.Swing, int32(Track->Beat.Beats.size()), Decoded - Start, FPlatformTime::Seconds() - Decoded);
 	return Track;
 }
 
@@ -758,9 +769,9 @@ float FJiggaAudio::PreviewNod()
 	return jigga::PreviewFrame(State.Beats, Time);
 }
 
-void FJiggaAudio::Preview(const FString& Path, bool bVolumeOnly)
+void FJiggaAudio::Preview(const FString& Path, bool bVolumeOnly, float Gain)
 {
-	if (!bVolumeOnly) bHushed = false;
+	if (!bVolumeOnly) { bHushed = false; PreviewGain = Gain; }
 	if (!bVolumeOnly)
 		PreviewState = Path.IsEmpty() ? nullptr : std::make_shared<FPreview>(Path);
 #if PLATFORM_ANDROID
@@ -768,10 +779,10 @@ void FJiggaAudio::Preview(const FString& Path, bool bVolumeOnly)
 	jobject Activity = AndroidJavaEnv::GetGameActivityThis();
 	if (!Env || !Activity) return;
 	FScopedJavaObject<jclass> Class(Env->GetObjectClass(Activity));
-	jmethodID Method = Env->GetMethodID(*Class, "AndroidThunkJava_JiggaPreview", "(Ljava/lang/String;F)V");
+	jmethodID Method = Env->GetMethodID(*Class, "AndroidThunkJava_JiggaPreview", "(Ljava/lang/String;FF)V");
 	if (!Method) { Env->ExceptionClear(); return; }
 	auto Name = FJavaHelper::ToJavaString(Env, Path);
-	Env->CallVoidMethod(Activity, Method, bVolumeOnly ? nullptr : *Name, bHushed ? 0. : double(Volume.load()));
+	Env->CallVoidMethod(Activity, Method, bVolumeOnly ? nullptr : *Name, bHushed ? 0. : double(Volume.load() * FMath::Min(1.f, PreviewGain)), double(FMath::Max(0.f, 20 * FMath::LogX(10.f, FMath::Max(PreviewGain, .01f)))));
 #endif
 }
 
@@ -780,6 +791,7 @@ void FJiggaAudio::Play(std::shared_ptr<FJiggaTrack> Track, double Position, bool
 	std::lock_guard<std::mutex> Guard(Lock);
 	Song = Track;
 	bFade = bFades;
+	Limit = {};
 	// Lead in with a little silence so that the first sound is never clipped.
 	NextFrame = int64((Position - 0.085) * Rate);
 	Resting = Position - 0.085;
@@ -844,8 +856,15 @@ void FJiggaAudio::Render(int16* Out, int32 Frames, int64 FirstFrame)
 			if (DuckWait > 0 && --DuckWait == 0) Ducked = FMath::Max(Ducked, DuckNext);
 			DuckNow += (Ducked - DuckNow) * (Ducked > DuckNow ? .007f : .0006f);
 			Ducked *= .9995f;
+			float Even = Song->Gain;
+			if (Even > 1)
+			{
+				const int64 Soon = NextFrame + jigga::Limiter::Ahead;
+				const int32 Peak = Soon >= 0 && Soon < Count ? FMath::Max(FMath::Abs(int32(Song->Samples[Soon * 2])), FMath::Abs(int32(Song->Samples[Soon * 2 + 1]))) : 0;
+				Even *= Limit.Next(Peak * Even / 32768);
+			}
 			if (NextFrame >= 0 && NextFrame < Count)
-				for (int32 C = 0; C < 2; C++) Mix[I * 2 + C] += Song->Samples[NextFrame * 2 + C] * SongGain * (1 - DuckNow) * (Before + Step * I);
+				for (int32 C = 0; C < 2; C++) Mix[I * 2 + C] += Song->Samples[NextFrame * 2 + C] * SongGain * Even * (1 - DuckNow) * (Before + Step * I);
 		}
 	}
 	const float TuneStart = TuneNow, TuneStep = bTune ? 0 : 1 / (.4f * Rate);
@@ -925,6 +944,7 @@ std::shared_ptr<FJiggaTrack> FJiggaTrack::Slowed(double Factor) const
 	Out->Path = Path;
 	Out->SampleRate = SampleRate;
 	Out->Duration = Duration * Factor;
+	Out->Gain = Gain;
 	Out->Music = { Music.From * Factor, Music.To * Factor };
 	Out->Beat.Bpm = Beat.Bpm / Factor;
 	for (const double Time : Beat.Beats) Out->Beat.Beats.push_back(Time * Factor);

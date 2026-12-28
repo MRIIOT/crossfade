@@ -516,7 +516,7 @@ void AJiggaPawn::PreviewSelected()
 	const FString Clean = Models.Filter() == 1 && !Selected.IsEmpty() ? FJiggaWords::CleanCopy(Selected, Models.Words) : FString();
 	PreviewSwears = Models.Filter() && Clean.IsEmpty() ? FJiggaWords::KnownSwears(Selected, Models.Words) : std::vector<jigga::Span>();
 	UE_LOG(LogJigga, Display, TEXT("Preview: %s, %d quiet spots"), Clean.IsEmpty() ? TEXT("original") : TEXT("clean copy"), int32(PreviewSwears.size()));
-	Audio->Preview(!Clean.IsEmpty() ? Clean : Selected.IsEmpty() ? FString() : FJiggaAudio::MusicFolder() / Selected);
+	Audio->Preview(!Clean.IsEmpty() ? Clean : Selected.IsEmpty() ? FString() : FJiggaAudio::MusicFolder() / Selected, false, Selected.IsEmpty() ? 1 : FJiggaAudio::GainOf(Selected));
 }
 
 void AJiggaPawn::DropTrack()

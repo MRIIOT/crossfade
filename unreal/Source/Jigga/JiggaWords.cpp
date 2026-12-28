@@ -50,6 +50,7 @@ FJiggaWords::FJiggaWords(std::shared_ptr<FJiggaTrack> InTrack, const FJiggaModel
 {
 	bChanges = Models.Filter() || Models.HasKaraoke();
 	if (Models.HasLyrics()) LoadLyrics();
+	bPublished = IFileManager::Get().FileSize(*FoundFile(Track->Id)) > 0;
 	// Published lyrics that already fit don't need the words that were heard.
 	const bool bKnown = (Models.HasLyrics() || Models.Filter()) && LoadWords();
 	bLearning = !bKnown && (Models.Filter() || (Models.HasLyrics() && Lyrics.empty()));
@@ -68,7 +69,9 @@ bool FJiggaWords::GetWords(std::vector<jigga::Word>& Out, int32& Version)
 	// What a model has heard isn't safe to read until it has finished.
 	if ((bLearning && !bDone && Lyrics.empty()) || Version == Changes) return false;
 	Version = Changes;
-	Out = Lyrics.size() ? Lyrics : Words;
+	if (Lyrics.size()) Out = Lyrics;
+	else if (bPublished) Out.clear();
+	else Out = Words;
 	return true;
 }
 
@@ -186,13 +189,13 @@ FString FJiggaWords::FoundFile(const FString& Id)
 bool FJiggaWords::IsFitted(const FString& Id)
 {
 	TArray<FString> Files;
-	IFileManager::Get().FindFiles(Files, *(FPaths::ProjectSavedDir() / TEXT("Words") / FString::Printf(TEXT("%08x_*_lyrics_v1.txt"), GetTypeHash(Id))), true, false);
+	IFileManager::Get().FindFiles(Files, *(FPaths::ProjectSavedDir() / TEXT("Words") / FString::Printf(TEXT("%08x_*_lyrics_v2.txt"), GetTypeHash(Id))), true, false);
 	return Files.Num() > 0;
 }
 
 FString FJiggaWords::LyricFile() const
 {
-	return FPaths::ProjectSavedDir() / TEXT("Words") / FString::Printf(TEXT("%08x_%lld_lyrics_v1.txt"), GetTypeHash(Track->Id), int64(Track->Samples.size() / 2));
+	return FPaths::ProjectSavedDir() / TEXT("Words") / FString::Printf(TEXT("%08x_%lld_lyrics_v2.txt"), GetTypeHash(Track->Id), int64(Track->Samples.size() / 2));
 }
 
 /** Returns whether the song's lyrics have been fitted, even if none did. */
@@ -256,7 +259,9 @@ template <typename F> void EachVersion(const FString& File, F&& Take)
 void FJiggaWords::ReadFound()
 {
 	if (Versions.size()) return;
-	EachVersion(FoundFile(Track->Id), [&](double Length, std::vector<jigga::LyricLine> Lines) { if (FMath::Abs(Length - Track->Duration) < 15) Versions.push_back({ MoveTemp(Lines), Length - Track->Duration }); });
+	EachVersion(FoundFile(Track->Id), [&](double Length, std::vector<jigga::LyricLine> Lines) { if (const double Longer = Length - Track->Duration; Longer > -15 && Longer < 90) Versions.push_back({ MoveTemp(Lines), Longer }); });
+	// A video is often shorter than the album. Those of the right length come first.
+	std::stable_sort(Versions.begin(), Versions.end(), [](const FVersion& A, const FVersion& B) { return A.Longer < 15 && B.Longer >= 15; });
 }
 
 std::vector<std::pair<double, double>> FJiggaWords::Choruses(const FString& Id, double Duration)
@@ -264,7 +269,7 @@ std::vector<std::pair<double, double>> FJiggaWords::Choruses(const FString& Id, 
 	std::vector<jigga::LyricLine> Lines;
 	const FString Folder = FPaths::ProjectSavedDir() / TEXT("Words");
 	TArray<FString> Files;
-	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*_lyrics_v1.txt"), GetTypeHash(Id))), true, false);
+	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*_lyrics_v2.txt"), GetTypeHash(Id))), true, false);
 	if (Files.Num())
 	{
 		std::vector<jigga::Word> Read;
@@ -293,6 +298,7 @@ void FJiggaWords::FitSoFar()
 	{
 		bool bSure = false;
 		jigga::LyricFit This = jigga::FitSoFar(Each.Lines, Words, HeardTo, Each.Longer, bSure);
+		if (Each.Longer >= 15 && ((Chosen && Chosen->Longer < 15) || This.Score < 1)) continue;
 		if (bSure && (!Chosen || This.Total() > Best.Total())) { Best = MoveTemp(This); Chosen = &Each; }
 	}
 	if (!Chosen) return;
@@ -308,23 +314,29 @@ void FJiggaWords::Fit()
 {
 	if (!Models.HasLyrics() || LoadLyrics()) return;
 	ReadFound();
+	bPublished = Versions.size() || IFileManager::Get().FileSize(*FoundFile(Track->Id)) > 0;
 	if (!FPaths::FileExists(FoundFile(Track->Id))) return;
 	const double Began = FPlatformTime::Seconds();
 	jigga::LyricFit Best;
 	const std::vector<jigga::LyricLine>* Chosen = nullptr;
+	bool bCut = false; // The song leaves out part of the chosen version
 	std::vector<float> Starts;
 	for (int32 Try = 0; Try < 2 && !Chosen && Versions.size(); Try++)
 	{
 		// Listening for the voice takes much longer, so only do it when the words weren't enough.
 		// Once the song is being changed, its own sound is no longer there to listen to.
 		if (Try && bChanges && !bLearning) return;
+		// The voice alone says too little about a version that is much too long.
+		if (Try && Versions[0].Longer >= 15) break;
 		if (Try && !FindVoice(Starts)) { if (bStop) return; break; }
 		for (const FVersion& Version : Versions)
 		{
 			const std::vector<jigga::LyricLine>& Each = Version.Lines;
 			if (bStop) return;
 			jigga::LyricFit This = jigga::FitLyrics(Each, Words, Starts, Track->Duration);
-			if (This.IsSure() && (!Chosen || This.Total() > Best.Total())) { Best = MoveTemp(This); Chosen = &Each; }
+			// One that is much too long has to fit very well, and only counts if no other does.
+			if (Version.Longer >= 15 && (Try || Chosen || This.Score < 1)) { if (Chosen && !bCut) break; if (Try || This.Score < 1) continue; }
+			if (This.IsSure() && (!Chosen || This.Total() > Best.Total())) { Best = MoveTemp(This); Chosen = &Each; bCut = Version.Longer >= 15; }
 		}
 	}
 	std::vector<jigga::Word> Made;

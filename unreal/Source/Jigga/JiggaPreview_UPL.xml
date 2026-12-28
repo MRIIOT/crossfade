@@ -26,7 +26,23 @@
         return start < 0 ? -1 : android.os.SystemClock.elapsedRealtime() - start;
     }
 
+    private float jiggaBoostDb = 0;
+    private android.media.audiofx.LoudnessEnhancer jiggaLouder;
+
+    /** A quiet song can't be turned up past its own level without help. */
+    private void jiggaBoost(android.media.MediaPlayer player) {
+        if (jiggaBoostDb < 0.5f) return;
+        try {
+            jiggaLouder = new android.media.audiofx.LoudnessEnhancer(player.getAudioSessionId());
+            jiggaLouder.setTargetGain(Math.round(jiggaBoostDb * 100));
+            jiggaLouder.setEnabled(true);
+        } catch (RuntimeException e) {
+            android.util.Log.w("JiggaPreview", "Cannot make this preview louder", e);
+        }
+    }
+
     private void jiggaRelease() {
+        if (jiggaLouder != null) { jiggaLouder.release(); jiggaLouder = null; }
         jiggaClock.removeCallbacks(jiggaSample);
         jiggaStartMs = -1;
         if (jiggaPreview != null) {
@@ -44,6 +60,7 @@
             player.setOnPreparedListener(p -> {
                 if (p != jiggaPreview) return;
                 p.setVolume(jiggaVolume, jiggaVolume);
+                jiggaBoost(p);
                 p.start();
                 jiggaSample.run();
                 android.util.Log.i("JiggaPreview", "Preview started");
@@ -62,7 +79,7 @@
         }
     }
 
-    public void AndroidThunkJava_JiggaPreview(String path, float volume) {
+    public void AndroidThunkJava_JiggaPreview(String path, float volume, float boost) {
         runOnUiThread(() -> {
             jiggaVolume = volume;
             if (path == null) {
@@ -70,6 +87,7 @@
                 return;
             }
             jiggaPath = path;
+            jiggaBoostDb = boost;
             jiggaOpen();
         });
     }
@@ -82,6 +100,6 @@
         <insert>if (jiggaPaused) { jiggaPaused = false; jiggaOpen(); }</insert>
     </gameActivityOnResumeAdditions>
     <proguardAdditions>
-        <insert>-keepclassmembers class com.epicgames.unreal.GameActivity { public void AndroidThunkJava_JiggaPreview(java.lang.String,float); public long AndroidThunkJava_JiggaPreviewMs(); }</insert>
+        <insert>-keepclassmembers class com.epicgames.unreal.GameActivity { public void AndroidThunkJava_JiggaPreview(java.lang.String,float,float); public long AndroidThunkJava_JiggaPreviewMs(); }</insert>
     </proguardAdditions>
 </root>
