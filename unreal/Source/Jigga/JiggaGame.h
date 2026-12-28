@@ -201,7 +201,8 @@ private:
 	double LastCutTime = -100; // Of the last block cut, to notice both of a pair
 	FVector LastCutAt;
 	FLinearColor EdgeColor;
-	double DropAt = -100;
+	double DropAt = -100, ShowAt = -100; // The last drop, and when its fireworks began
+	int32 Shells = 0;
 	int32 BuiltFor = -1, LastMultiplier = 1, MostLights = 0, LastOver = -1;
 	bool bLowEnergy = false;
 	int32 Page = 0, PracticeSpeed = 0, PracticeStart = 0, SlowIndex = 0, SlowJob = 0;

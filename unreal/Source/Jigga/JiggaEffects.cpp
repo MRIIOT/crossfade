@@ -71,7 +71,7 @@ void AJiggaPawn::ResetEffects()
 	Fired = -100;
 	LastCutTime = -100;
 	for (FBuzz& Each : Buzz) Each = {};
-	DropAt = GlitchAt = -100;
+	DropAt = ShowAt = GlitchAt = -100;
 	LastBleep = 0;
 	BuiltFor = -1;
 	LastMultiplier = 1;
@@ -209,7 +209,7 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 	const FVector Eye = Camera->GetComponentLocation();
 	Lights.Begin(Eye);
 	const bool bPlaying = Mode == EMode::Playing && Game;
-	float Charge = 0, Drop = 0;
+	float Charge = 0, Drop = 0, Dark = 0;
 	// The world is quiet in a calm verse and wide open in a chorus, whoever is playing.
 	const bool bMood = bPlaying && Game->Mood.Points.size();
 	if (Mode != EMode::Paused) Swell = FMath::FInterpTo(Swell, bMood ? float(Game->Mood.At(Time + .4)) : .5f, Dt, 1.6f);
@@ -220,6 +220,9 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 		PeakAt = Game->Peak;
 		Surge(1);
 		Bang = 1;
+		if (Time - DropAt > 4) DropAt = Game->Peak;
+		ShowAt = Time;
+		Shells = 0;
 		for (int32 I = 0; I < 3; I++) Lights.Ring(::ToWorld(0, 1, -14), FVector::RightVector, FVector::UpVector, 900 + I * 420, 1.3f, 46, I == 1 ? Barrier : Neon[I / 2]);
 	}
 	if (Mode != EMode::Paused) Glory = FMath::Clamp(1 - float(Time - PeakAt - 6) / 5, 0.f, 1.f) * (bPlaying && Time >= PeakAt);
@@ -246,10 +249,13 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 				BuiltFor = I;
 				Audio->Cue(TEXT("Build"), .4f, 3 - Left);
 			}
+			// The lights go out just before it lands.
+			if (Left > 0 && Left < .5) Dark = FMath::Min(1., (.5 - Left) / .3);
 			if (Left > 0 && Time > D.From) Charge = FMath::Square((Time - D.From) / (D.Time - D.From));
 			if (Left <= 0 && Left > -.25 && DropAt < D.Time)
 			{
-				DropAt = D.Time;
+				DropAt = ShowAt = D.Time;
+				Shells = 0;
 				Audio->Cue(TEXT("Drop"), .7f);
 				EdgeFlash = .45f;
 				Sweep = 1;
@@ -272,6 +278,26 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 				const FVector Foot = ::ToWorld((I % 2 ? 1 : -1) * 2.0, -1.5, -1.8 - I / 2 * 2.1);
 				Lights.Line(Foot, Foot + FVector(0, 0, 700), 26 + 40 * Drop, (I % 4 < 2 ? Neon[1] : Barrier) * Drop);
 			}
+		// Fireworks go up ahead on the beats after it, higher and wider each time. Under water they are clouds of glowing plankton.
+		if (Time >= ShowAt && Time - ShowAt < 6 && Shells < 8)
+		{
+			const std::vector<double>& Beats = Current().Beat.Beats;
+			const int32 Beat_ = int32(std::upper_bound(Beats.begin(), Beats.end(), Time) - std::lower_bound(Beats.begin(), Beats.end(), ShowAt - .05));
+			if (Beat_ > Shells)
+			{
+				const double S = Shells % 2 ? 1 : -1, Far = 19 + 3.5 * (Shells % 3);
+				const FVector Middle = ::ToWorld(S * (5.5 + 1.3 * (Shells % 4)), 5.2 + 1.1 * (Shells % 3), -Far);
+				const FLinearColor Colors[] = { Neon[0], Neon[1], Barrier, FLinearColor(1, .75f, .25f) };
+				const FLinearColor Color = Colors[Shells % 4];
+				for (int32 J = 0; J < 34; J++)
+				{
+					// Spread evenly over a ball
+					const double Up = 1 - 2 * (J + .5) / 34, Round = J * 2.39996, Wide = FMath::Sqrt(1 - Up * Up);
+					Lights.Spark(Middle, FVector(FMath::Cos(Round) * Wide, FMath::Sin(Round) * Wide, Up) * FMath::FRandRange(330.f, 400.f), J % 4 ? Color : White, FMath::FRandRange(.9f, 1.4f), 9, Place == 3 ? -60 : 190);
+				}
+				Shells++;
+			}
+		}
 		for (int32 H = 0; H < 2; H++) if (Charge > .05f && bTracked[H]) { Humming[H] = .6f * Charge; HummingHz[H] = 0; }
 
 		// ---- Gates of light come down the track and pass on the first beat of each bar
@@ -667,7 +693,7 @@ void AJiggaPawn::DrawEffects(double Time, float Dt)
 		// Brighter in a chorus, though never so much that blocks get lost, least of all against snow.
 		// It holds its breath just before the biggest moment.
 		const float Hush = ToPeak > 0 && ToPeak < 3 ? 1 - float(ToPeak) / 3 : 0;
-		Arena[I]->SetScalarParameterValue(TEXT("Lift"), bMood ? (Swell < .5f ? .62f : Place == 2 || Place == 4 ? .12f : .26f) * (Swell - .5f) + (Place == 2 || Place == 4 ? .02f : .07f) * Glory - .16f * Hush * (1 - Charge) : 0);
+		Arena[I]->SetScalarParameterValue(TEXT("Lift"), bMood ? (Swell < .5f ? .62f : Place == 2 || Place == 4 ? .12f : .26f) * (Swell - .5f) + (Place == 2 || Place == 4 ? .02f : .07f) * Glory - .16f * Hush * (1 - Charge) - .42f * Dark : -.42f * Dark);
 		Arena[I]->SetScalarParameterValue(TEXT("Heat"), Heat);
 		Arena[I]->SetScalarParameterValue(TEXT("Sweep"), Sweep);
 		Arena[I]->SetScalarParameterValue(TEXT("Blaze"), Blaze);

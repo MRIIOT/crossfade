@@ -90,7 +90,7 @@ The modifiers screen can change any of these for the chosen difficulty:
 | Bombs | Touching one costs energy and your streak | No bombs |
 | Energy | Misses, bombs and walls drain the meter under the combo dial. Each further miss in a row costs less, and hits refill it. The song ends when it is empty | Every song plays to its end |
 | Trails | Long sounds join two blocks with a ribbon. Touch it with any part of the blade for extra points. A bead shows where the saber belongs, and its ring closes as you get near | Blocks only |
-| The drop | Fewer blocks as the music builds, then both sabers as it lands | Blocks follow the music as usual |
+| The drop | Fewer blocks as the music builds, the lights go out, then both sabers and fireworks as it lands | Blocks follow the music as usual |
 | Memory | Some phrases come back with only a glimpse of their blocks. Play them again from memory | Every block stays in sight |
 | Bleeps | A `#!` block lands as each hidden swear word is cut. Slash it with both sabers for a bonus. Needs **Swear words** on and a learned song | Swear words are hidden without a block |
 

@@ -3,6 +3,7 @@
 Run once, and again after editing a shader:
 UnrealEditor-Cmd.exe Jigga.uproject -run=pythonscript -AllowCommandletRendering -script=Scripts/make_content.py
 """
+import math
 import os
 import random
 import struct
@@ -287,9 +288,36 @@ return t.finish(c);
 
 
 # Specks in the air start again at the other end once they have crossed nine metres of height.
+# Deer in the order JiggaWorlds.cpp puts them in: side, X, Z, heading, size, and whether it grazes.
+HERD = ((1, 4.15, -3.65, 3.75, 1.1, 0), (1, 5.9, -5.0, 3.3, 1., 0), (-1, 4.0, -11.1, 1.2, 1., 1))
+
+
+def necks():
+    """Where each deer's neck leaves its shoulders, and the way it faces."""
+    places, ways = [], []
+    for s, x, z, turn, size, graze in HERD:
+        w = math.tau / 30
+        rise = min(1, max(0, (x - 2.5 - .25 * math.sin(3 * w * z + s)) / 5))
+        waves = .30 * math.sin(2 * w * z + s * 1.7 + x * .5) + .22 * math.sin(5 * w * z + x * 1.1 + s) + .10 * math.sin(11 * w * z - x * 1.9)
+        bank = -1.6 - .12 + rise * rise * (3 - 2 * rise) * (1.15 + waves) + .045 * max(0, x - 7)
+        out, up = .32 * size, (.98 if graze else 1.05) * size
+        places.append(f'float4({(-z + out * math.cos(turn)) * 100:.1f}, {(s * x + out * math.sin(turn)) * 100:.1f}, {(bank - .02 + up) * 100:.1f}, {graze}.)')
+        ways.append(f'float2({math.cos(turn):.4f}, {math.sin(turn):.4f})')
+    return ', '.join(places), ', '.join(ways)
+
+
+# A drop sends a wave through the ground, out from the player and away. The way itself stays level.
+RIPPLE = '''
+{
+  float out_ = 1. - sqrt(saturate(Drop));
+  float gap = (length(A.xy) * .01 - 3. - out_ * 62.) / 5.;
+  o.z += 60. * exp(-gap * gap) * saturate(Drop * 6.) * smoothstep(260., 640., abs(P.y));
+}'''
+
+
 def drift(way, sway):
     return f'''
-if (stuff == 19) o = float3({sway} * sin(Clock * 1.3 + UV.y * 40.), {sway} * sin(Clock * .9 + UV.y * 70.), (frac(UV.y + {way} * Clock * UV.x) - UV.y) * 900.);
+if (stuff == 19) o = float3({sway} * sin(Clock * 1.3 + UV.y * 40.), {sway} * sin(Clock * .9 + UV.y * 70.), (frac(UV.y + {way} * Clock * UV.x) - UV.y) * 900.);{RIPPLE}
 return o;
 '''
 
@@ -667,9 +695,27 @@ if (stuff == 4) {
   o = float3(sin(Clock * .7 + P.x * .004), sin(Clock * .85 + P.x * .005 + P.y * .003), 0.) * high * high * 5. + float3(0., 0., 3. * UV.x * sin(Clock * 1.5 + P.x * .02 + P.y * .017));
 }
 else if (stuff == 8) {
-  float turn = sin(Clock * .53 + UV.y) * sin(Clock * .21 + UV.y * 2.);
-  o = float3(4. * sin(Clock * .37 + UV.y * 3.), 6. * turn, 3. * sin(Clock * .8 + UV.y) + 1.) * UV.x;
-}''' + drift('-1.', '30.')
+  // The neck bends from the shoulders. Those that watch look about, and those that graze look up now and then, or when the drop lands.
+  const float4 necks[3] = { NECKS };
+  const float2 ways[3] = { WAYS };
+  int which = clamp((int)round(UV.y), 0, 2);
+  float3 q = P - necks[which].xyz;
+  float2 way = ways[which];
+  float t = Clock + which * 2.3;
+  float look = sin(t * .9) + .45 * sin(t * 2.3);
+  float raised = max(smoothstep(.05, .55, sin(t * 1.05)), saturate(Drop * 4.));
+  float turn = UV.x * lerp(.75 * clamp(look * 1.3, -1., 1.), .35 * look * raised, necks[which].w);
+  float pitch = UV.x * lerp(.10 * sin(t * 1.7) + .15 * saturate(Drop * 4.), 1.15 * raised + .07 * sin(t * 6.) * (1. - raised), necks[which].w);
+  float2 flat_ = float2(dot(q.xy, way), dot(q.xy, float2(-way.y, way.x)));
+  float s, c;
+  sincos(pitch, s, c);
+  float3 r = float3(flat_.x * c - q.z * s, flat_.y, flat_.x * s + q.z * c);
+  sincos(turn, s, c);
+  r.xy = float2(r.x * c - r.y * s, r.x * s + r.y * c);
+  o = float3(r.x * way.x - r.y * way.y, r.x * way.y + r.y * way.x, r.z) - q;
+  // Weight shifts from leg to leg.
+  o.xy += float2(-way.y, way.x) * 3. * sin(t * .8) * saturate(q.z * .01 + 1.);
+}'''.replace('NECKS', necks()[0]).replace('WAYS', necks()[1]) + drift('-1.', '30.')
 
 # Deep Reef: the bottom of a warm sea, with the sun high above the waves.
 SKY3 = HEAD + '''
@@ -812,10 +858,16 @@ int stuff = (int)round(Lamp * 20.);
 float3 o = 0.;
 if (stuff == 4) o = float3(sin(Clock * .8 + UV.y + P.z * .004), .8 * sin(Clock * .63 + UV.y * 1.7 + P.z * .005), 0.) * pow(max(0., UV.x), 1.2) * 4.2;
 else if (stuff == 12) o = float3(5. * sin(Clock * 1.1 + UV.y - UV.x * 2.) * UV.x, 6. * sin(Clock * .9 + UV.y * 1.3 - UV.x * 2.) * UV.x, 14. * sin(Clock * 1.3 + UV.y - .5 * UV.x));
-else if (stuff == 13) o = float3(150. * sin(Clock * .21 + UV.y), 70. * sin(Clock * .17 + UV.y * 2.), 34. * sin(Clock * .33 + UV.y) + 34. * UV.x * sin(Clock * 1.7 - UV.x * 1.3 + UV.y));
+else if (stuff == 13) {
+  // The turtle and the ray swim in circles, always headed the way they go.
+  float2 q = P.xy - (UV.y > 2.5 ? float2(1900., 640.) : float2(1050., -700.));
+  float s, c;
+  sincos(Clock * (UV.y > 2.5 ? .30 : -.26), s, c);
+  o = float3(q.x * c - q.y * s - q.x, q.x * s + q.y * c - q.y, 34. * sin(Clock * .33 + UV.y) + 34. * UV.x * sin(Clock * 1.7 - UV.x * 1.3 + UV.y));
+}
 else if (stuff == 14) o = float3(26. * sin(Clock * .45 + UV.y * .3), 9. * sin(Clock * .7 + UV.y) + 5. * UV.x * sin(Clock * 10. + UV.y * 3. - UV.x * 2.5), 6. * sin(Clock * .9 + UV.y * 2.));
 else if (stuff == 16) o = float3(4. * sin(Clock * 2. + UV.y), 4. * sin(Clock * 1.7 + UV.y * 2.), 46. * frac(Clock * .8));
-else if (stuff == 18) o = float3(0., 0., 95. * sin(Clock * .7 - UV.x * 1.2) * UV.x + 30. * sin(Clock * .35));
+else if (stuff == 18) o = float3(0., 0., 95. * sin(Clock * .7 - UV.x * 1.2) * UV.x + 30. * sin(Clock * .35));''' + RIPPLE + '''
 return o;
 '''
 
@@ -1005,7 +1057,15 @@ float3 o = 0.;
 if (stuff == 0) o = float3(2.2 * sin(Clock * 9. + UV.y * 5.), 2.2 * sin(Clock * 11. + UV.y * 7.), 5. * sin(Clock * 13. + UV.y * 3.)) * UV.x * 2.;
 else if (stuff == 16) o = float3(sin(Clock * 1.1 + UV.y), sin(Clock * 1.4 + UV.y * 2.), .5 * sin(Clock * 1.7 + UV.y)) * UV.x * 14.;
 else if (stuff == 18) o = float3(-10. * sin(Clock * 2.2 - UV.x * 6. - UV.y * 1.5) - 6., 5. * sin(Clock * 1.3 - UV.x * 4.), 0.) * UV.x;
-else if (stuff == 13) o = float3(260. * sin(Clock * .37 + floor(UV.y * .5) * 2.), 210. * cos(Clock * .31 + floor(UV.y * .5)), 50. * sin(Clock * .5 + UV.y * .8) + 60. * UV.x * sin(Clock * 9. + UV.y * 5.));''' + drift('-1.', '48.')
+else if (stuff == 13) {
+  // Each flock wheels around a place in the sky, so every dove flies the way it points. They beat their wings, then glide.
+  int flock = (int)floor(UV.y * .5 + .01);
+  float2 q = P.xy - (flock == 0 ? float2(700., -1000.) : flock == 1 ? float2(1500., 0.) : float2(2400., 1050.));
+  float s, c;
+  sincos(Clock * (flock == 1 ? -.95 : .95), s, c);
+  float beat = lerp(.12, 1., smoothstep(-.5, .1, sin(Clock * 1.3 + UV.y * 2.1)));
+  o = float3(q.x * c - q.y * s - q.x, q.x * s + q.y * c - q.y, 40. * sin(Clock * .5 + UV.y * .8) + 260. * Drop + UV.x * (24. + 62. * beat * sin(Clock * 13. + UV.y * 5.)));
+}''' + drift('-1.', '48.')
 
 
 
@@ -1181,15 +1241,15 @@ def material(name, code, inputs, additive=False, cover=False, move=None):
         shift.set_editor_property('code', move.strip())
         shift.set_editor_property('output_type', unreal.CustomMaterialOutputType.CMOT_FLOAT3)
         slots = []
-        for key in ('P', 'UV', 'Lamp', 'Clock'):
+        for key in ('P', 'A', 'UV', 'Lamp', 'Clock', 'Drop'):
             slot = unreal.CustomInput()
             slot.set_editor_property('input_name', key)
             slots.append(slot)
         shift.set_editor_property('inputs', slots)
-        for i, (key, kind) in enumerate((('P', unreal.MaterialExpressionLocalPosition), ('UV', unreal.MaterialExpressionTextureCoordinate),
-                                         ('Lamp', unreal.MaterialExpressionVertexColor), ('Clock', unreal.MaterialExpressionScalarParameter))):
+        for i, (key, kind) in enumerate((('P', unreal.MaterialExpressionLocalPosition), ('A', unreal.MaterialExpressionWorldPosition), ('UV', unreal.MaterialExpressionTextureCoordinate),
+                                         ('Lamp', unreal.MaterialExpressionVertexColor), ('Clock', unreal.MaterialExpressionScalarParameter), ('Drop', unreal.MaterialExpressionScalarParameter))):
             source = node(kind, 900 + i * 120)
-            if key == 'Clock':
+            if key in ('Clock', 'Drop'):
                 source.set_editor_property('parameter_name', key)
             assert edit.connect_material_expressions(source, 'A' if key == 'Lamp' else '', shift, key), (name, key)
         assert edit.connect_material_property(shift, '', unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)

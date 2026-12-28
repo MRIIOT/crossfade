@@ -254,6 +254,79 @@ def facades():
     save('Facade.png', np.vstack([np.hstack(full[:2]), np.hstack(full[2:])]))
 
 
+def person(p, x, floor, size, pose, coat, skin=0x5a3a34, hair=0x120d18, light=0xffffff, flip=1):
+    """Somebody standing at x, drawn in meters from the floor up. Size is the picture's height of one meter."""
+    ux, uy = (p.xx + .5 - x) / size * flip, (floor - p.yy - .5) / size
+
+    def limb(points):
+        """A soft shape around a line whose thickness changes: x, height and radius."""
+        d = np.full(ux.shape, 9.)
+        for (ax, ay, ar), (bx, by, br) in zip(points, points[1:]):
+            wx, wy = bx - ax, by - ay
+            t = np.clip(((ux - ax) * wx + (uy - ay) * wy) / max(wx * wx + wy * wy, 1e-9), 0, 1)
+            d = np.minimum(d, np.hypot(ux - ax - wx * t, uy - ay - wy * t) - ar - (br - ar) * t)
+        return d
+
+    def melt(*parts, soft=.035):
+        d = parts[0]
+        for e in parts[1:]:
+            h = np.clip(.5 + .5 * (e - d) / soft, 0, 1)
+            d = e + (d - e) * h - soft * h * (1 - h)
+        return d
+
+    def fill(d, color, shine=.55):
+        """Dark on the side toward the street, with the light of the shop along the top edges."""
+        cover = np.clip(.5 - d * size, 0, 1)[..., None]
+        up = np.clip((np.roll(d, 1, 0) - np.roll(d, -1, 0)) * size * .5, 0, 1)
+        rim = (np.exp(-np.clip(-d, 0, 1) / .018) * (.25 + .75 * up))[..., None]
+        p.color[:] = p.color * (1 - cover) + cover * (rgb(color) * .62 + rgb(light) * shine * rim * .55)
+
+    legs = melt(limb([(-.08, .92, .10), (-.09, .50, .068), (-.10, .05, .05)]), limb([(.08, .92, .10), (.10, .50, .068), (.12, .05, .05)]), soft=.02)
+    side = pose in ('phone', 'cup', 'browse')
+    if side:
+        legs = melt(limb([(-.01, .92, .10), (-.02, .50, .065), (-.05, .05, .045)]), limb([(.01, .92, .10), (.05, .50, .065), (.04, .05, .045)]), soft=.02)
+    if side:                                            # Seen from the side
+        body = melt(limb([(-.01, .97, .108), (-.02, 1.12, .100), (.0, 1.30, .125), (-.01, 1.40, .085)]), soft=.05)
+        neck, head = limb([(.0, 1.42, .052), (.025, 1.54, .050)]), melt(limb([(.02, 1.63, .092), (.045, 1.615, .085)]), limb([(.075, 1.555, .045), (.06, 1.56, .05)]), limb([(.118, 1.60, .014), (.135, 1.585, .010)]), soft=.03)
+        mane = melt(limb([(-.005, 1.66, .098), (.045, 1.70, .070)]), limb([(-.055, 1.60, .062), (-.05, 1.53, .045)]))
+    else:                                               # Seen from behind, or facing
+        body = melt(limb([(-.05, .95, .115), (.05, .95, .115)]), limb([(-.03, 1.12, .105), (.03, 1.12, .105)]), limb([(-.12, 1.37, .075), (.12, 1.37, .075)]), limb([(-.06, 1.26, .11), (.06, 1.26, .11)]), limb([(0, 1.44, .07), (0, 1.40, .10)]), soft=.06)
+        neck, head = limb([(0, 1.42, .055), (0, 1.54, .050)]), melt(limb([(0, 1.645, .083), (0, 1.60, .070)]), limb([(0, 1.56, .045), (0, 1.55, .045)]))
+        mane = limb([(0, 1.665, .092), (0, 1.63, .092)]) if pose != 'long' else melt(limb([(0, 1.665, .095), (0, 1.60, .10)]), limb([(0, 1.58, .10), (0, 1.38, .095)]), limb([(-.05, 1.33, .045), (.05, 1.33, .045)]), soft=.08)
+    shoulder = 0 if side else .165
+    down = lambda s: limb([(s * .17, 1.37, .060), (s * .235, 1.12, .047), (s * .22, .90, .036), (s * .215, .84, .038)])
+    fill(legs, 0x14142a, .25)
+    if pose == 'phone':
+        fill(limb([(-.01, 1.35, .062), (-.03, 1.10, .050), (.17, 1.19, .036)]), coat, .3)
+    fill(neck, skin, .3)
+    fill(body, coat)
+    fill(head, skin)
+    fill(mane, hair)
+    if pose == 'phone':                                 # Reads a phone, which lights the face
+        fill(limb([(0, 1.35, .064), (-.02, 1.10, .050), (.20, 1.24, .036)]), coat, .8); fill(limb([(.20, 1.24, .036), (.24, 1.27, .034)]), skin)
+        fill(limb([(.255, 1.24, .012), (.285, 1.34, .012)]), 0xbfe8ff, 1.5); p.glow(x + .25 * size * flip, floor - 1.32 * size, .05 * size, 0x9fd8ff, .45)
+    elif pose == 'cup':                                 # Drinks something
+        fill(limb([(0, 1.35, .064), (.10, 1.13, .050), (.20, 1.36, .036)]), coat, .8); fill(limb([(.20, 1.36, .036), (.215, 1.42, .034)]), skin); fill(limb([(.215, 1.41, .030), (.22, 1.50, .036)]), 0xf2ead8, 1.)
+    elif pose == 'browse':                              # Reaches for a shelf
+        fill(limb([(0, 1.35, .064), (.20, 1.36, .046), (.40, 1.56, .034)]), coat, .8); fill(limb([(.40, 1.56, .034), (.45, 1.60, .030)]), skin)
+        fill(limb([(-.01, 1.35, .062), (-.05, 1.12, .048), (.02, .92, .036)]), coat, .5)
+    elif pose == 'hip':                                 # One hand on the hip
+        fill(limb([(-.17, 1.37, .060), (-.33, 1.16, .046), (-.17, 1.02, .036)]), coat, .7); fill(down(1), coat, .7)
+    elif pose == 'phones':                              # Listens with headphones on
+        fill(down(-1), coat, .7); fill(limb([(.17, 1.37, .060), (.33, 1.22, .046), (.15, 1.55, .034)]), coat, .8)
+        for s in (-1, 1):
+            fill(limb([(s * .095, 1.66, .026), (s * .095, 1.61, .026)]), color_of(light), 1.)
+        fill(np.abs(np.hypot(ux, uy - 1.65) - .108) - .011 + np.where(uy < 1.65, 9., 0.), color_of(light), 1.)
+    else:                                               # Carries a bag
+        fill(down(-1), coat, .7); fill(down(1), coat, .7)
+        if pose == 'bag':
+            fill(melt(limb([(-.06, 1.31, .075), (.06, 1.31, .075)]), limb([(0, 1.30, .11), (0, 1.12, .12)]), limb([(-.08, 1.07, .07), (.08, 1.07, .07)]), soft=.10), 0x6a2f4a, .6); fill(limb([(-.06, 1.10, .035), (.06, 1.10, .035)]), 0x54243c, .6)
+
+
+def color_of(c):
+    return c if isinstance(c, int) else 0xffffff
+
+
 def rooms():
     out = np.zeros((1024, 1024, 3))
     moods = [(0xffc27a, 0xb8683c), (0xffd9a0, 0xa07850), (0xbfd4ff, 0x5a6aa8), (0xffb0d0, 0x9a4a80), (0xa8f0e0, 0x3a8080), (0xffe2b8, 0x8a7a9a)]
@@ -290,7 +363,7 @@ def rooms():
             for x in (30, 130):
                 p.rect(x, 26, 84, 9, 0xffffff); p.glow(x + 42, 30, 20, light, .5)
         elif kind == 3:         # Somebody at the window, and a plant
-            p.oval(96, 96, 19, 23, dark * .5); p.rect(88, 112, 16, 18, dark * .5); p.oval(96, 184, 42, 62, dark * .5)
+            person(p, 92, 262, 112, 'cup' if i < 8 else 'hip', 0x2c2a52 if i < 8 else 0x3a2440, light=light)
             for a in np.linspace(-1.2, 1.2, 9):
                 for t in np.linspace(0, 1, 26):
                     p.oval(198 + 46 * t * np.sin(a), 176 - 74 * t * np.cos(a) + 22 * t * t, 6 * (1.1 - t), 5, 0x1d4a38)
@@ -329,10 +402,13 @@ def shops():
     names = [('RAMEN', HEAVY, RED), ('VINYL', HEAVY, BLUE), ('NOODLE BAR', HEAVY, GOLD), ('ARCADE', HEAVY, PINK),
              ('CAFE 24', HEAVY, MINT), ('SYNTHS', HEAVY, VIOLET), ('TATTOO', HEAVY, PINK), ('HI-FI', HEAVY, BLUE)]
     words = letters([(n, f, 74, 430, 96, 0) for n, f, _ in names])
+    crowd = [('cup', 0x3a2440, 1), ('hip', 0x24304e, 1), ('browse', 0x1f3350, 1), ('phones', 0x40243a, 1), ('long', 0x4a2a28, 1), ('cup', 0x26304a, -1), ('bag', 0x2a2450, 1), ('phone', 0x3c2038, -1),
+             ('phone', 0x233a3c, 1), ('long', 0x44283c, 1), ('phones', 0x2c2658, 1), ('browse', 0x3a2840, -1), ('hip', 0x3a1e30, 1), ('phone', 0x2a2a44, -1), ('phones', 0x20344a, 1), ('bag', 0x30284c, 1)]
     out = np.zeros((1024, 2048, 3))
     for i, (name, _, color) in enumerate(names):
         p = Paint(512, 512, 0x272a48)
         accent = rgb(color)
+        warm_ = [0xffc070, 0x9fd0ff, 0xffb468, 0xff9ad0, 0xffd9a8, 0xc8a8ff, 0xffa0b8, 0xa8e0ff][i]
         warm = rgb([0xffc070, 0x9fd0ff, 0xffb468, 0xff9ad0, 0xffd9a8, 0xc8a8ff, 0xffa0b8, 0xa8e0ff][i])
         # The board above, with a ledge.
         p.rect(0, 0, 512, 18, 0x4a4f80, .5); p.rect(18, 26, 476, 112, 0x10122a, -.1)
@@ -362,7 +438,8 @@ def shops():
                 p.rect(x, 262, 46, 166, 0x0d0b20); p.rect(x + 6, 276, 34, 40, [0x5affd0, 0xff5aa8, 0x6ab0ff][x // 58 % 3]); p.rect(x + 4, 330, 38, 8, 0xffe070)
         for x in (90, 260):                                 # People inside
             if random.random() < .7:
-                p.oval(x, 318, 15, 18, 0x0c0a18); p.oval(x, 396, 32, 62, 0x0c0a18)
+                pose, coat, flip = crowd[i * 2 + (x > 200)]
+                person(p, x - 8 if x < 200 else x + 38, 512, 134 + 7 * ((i * 5 + x) % 3 - 1), pose, coat, [0x5a3a34, 0x3a2622, 0x6a4a40][(i + x) % 3], [0x120d18, 0x2a1512, 0x1a1a2c][(i * 2 + x // 90) % 3], warm_, flip)
         for x in (136, 246):
             p.rect(x, 172, 7, 262, 0x343a66, .1)
         p.rect(26, 172, 330, 7, 0x4a5186, .1); p.rect(20, 432, 342, 14, 0x555c94, .4); p.rect(26, 446, 330, 50, 0x1b1d38, .1)

@@ -1018,9 +1018,10 @@ FJiggaMesh FJiggaMesh::Valley()
 	// Deer at the edge of the wood: a stag that watches, and others that feed.
 	{
 		struct { const TCHAR* Name; double S, X, Z, Turn, Size; } Herd[] = {
-			{ TEXT("Stag"), 1, 4.15, -3.65, 3.75, 1.1 }, { TEXT("Doe"), 1, 5.9, -5.0, 3.3, 1 }, { TEXT("Graze"), 1, 4.0, -7.4, 4.3, .96 },
-			{ TEXT("Graze"), -1, 4.0, -11.1, 1.2, 1 }, { TEXT("Doe"), -1, 4.2, -14.9, 2.4, .97 } };
-		for (const auto& Each : Herd) B.Model(Each.Name, ToWorld(Each.S * Each.X, Bank(Each.S, Each.X, Each.Z) - .02, Each.Z), B.Heading(Each.Turn), Each.Size, FLinearColor::White, { Fur }, FVector2D(1, Each.X * 7 + Each.Z));
+			{ TEXT("Stag"), 1, 4.15, -3.65, 3.75, 1.1 }, { TEXT("Doe"), 1, 5.9, -5.0, 3.3, 1 }, { TEXT("Graze"), -1, 4.0, -11.1, 1.2, 1 } };
+		// MOVE2 in make_content.py bends their necks, and has the same list.
+		int32 Which = 0;
+		for (const auto& Each : Herd) B.Model(Each.Name, ToWorld(Each.S * Each.X, Bank(Each.S, Each.X, Each.Z) - .02, Each.Z), B.Heading(Each.Turn), Each.Size, FLinearColor::White, { Fur }, FVector2D(1, Which++));
 	}
 	B.Specks(320, .032, .032, .05, .11, 0xe8f8ff, 0xbfe4f4);
 	return Mesh;
@@ -1195,11 +1196,11 @@ FJiggaMesh FJiggaMesh::Reef()
 	}
 	// A turtle on one side, and a ray on the other.
 	{
-		const FVector At = ToWorld(-4.6, 1.7, -10.5), Ahead = FVector(-.75, .66, .06).GetSafeNormal();
+		const FVector At = ToWorld(-7, 1.7, -10.5) + FVector(0, 230, 0), Ahead = FVector(1, 0, .04).GetSafeNormal(); // Around the middle that MOVE3 knows
 		B.Model(TEXT("Turtle"), At, Ahead, 1.1, FLinearColor::White, { Glider }, FVector2D(1.1, 1));
 	}
 	{
-		const FVector At = ToWorld(5.6, 4.6, -19), Ahead = FVector(-.9, -.4, 0).GetSafeNormal();
+		const FVector At = ToWorld(6.4, 4.6, -19) + FVector(0, -290, 0), Ahead = FVector(1, 0, 0);
 		B.Model(TEXT("Ray"), At, Ahead, 1.75, FLinearColor::White, { Glider }, FVector2D(1.9, 4));
 	}
 	// Bubbles rise in strings.
@@ -1390,10 +1391,13 @@ FJiggaMesh FJiggaMesh::Temple()
 	B.Specks(170, .05, .035, .035, .075, 0xffb0cc, 0xffe0ea);
 	for (int32 K = 0; K < 3; K++)
 	{
-		const FVector Middle = ToWorld((K % 2 ? 1 : -1) * (2.4 + 2.6 * K), 3.4 + 1.2 * K, -5 - 9.5 * K), Ahead = FVector(.35, K % 2 ? -.9 : .9, .12).GetSafeNormal();
+		// Each flock circles a middle that MOVE4 in make_content.py knows, headed along the circle.
+		const FVector Middle[] = { ToWorld(-10, 5.6, -7), ToWorld(0, 11, -15), ToWorld(10.5, 6.6, -24) };
+		const double Way = K == 1 ? -1 : 1;
 		for (int32 I = 0; I < 5; I++)
 		{
-			const FVector At = Middle + FVector(B.Rand(-130, 130), B.Rand(-110, 110), B.Rand(-50, 50));
+			const double Turn = K * 1.9 - Way * (I + 1) / 2 * .24, Out = 430 + (I % 2 ? 1 : -1) * ((I + 1) / 2) * 62 + B.Rand(-15, 15);
+			const FVector At = Middle[K] + FVector(FMath::Cos(Turn) * Out, FMath::Sin(Turn) * Out, B.Rand(-35, 35)), Ahead(-FMath::Sin(Turn) * Way, FMath::Cos(Turn) * Way, 0);
 			const double When = K * 2 + I * .37;
 			B.Model(TEXT("Dove"), At, Ahead, .85, Hex(0xfff4ec), { Glider }, FVector2D(.45, When));
 		}
