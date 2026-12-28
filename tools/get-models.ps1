@@ -32,7 +32,7 @@ if ($Force -or !(Test-Path "$lib\Android\libwhisper.a") -or !(Test-Path "$lib\Wi
     if ($LASTEXITCODE) { throw 'Could not unpack whisper.cpp.' }
     $common = @('-S', "$work\src", '-DBUILD_SHARED_LIBS=OFF', '-DWHISPER_BUILD_TESTS=OFF', '-DWHISPER_BUILD_EXAMPLES=OFF',
         '-DWHISPER_BUILD_SERVER=OFF', '-DGGML_OPENMP=OFF', '-DGGML_NATIVE=OFF', '-DGGML_CCACHE=OFF')
-    # Every Quest that Jigga supports has these ARM instructions.
+    # Every Quest that Crossfade supports has these ARM instructions.
     & $cmake @common -B "$work\android" -G Ninja "-DCMAKE_MAKE_PROGRAM=$ninja" "-DCMAKE_TOOLCHAIN_FILE=$ndk\build\cmake\android.toolchain.cmake" `
         -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release '-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16'
     if (!$LASTEXITCODE) { & $cmake --build "$work\android" -j 8 }

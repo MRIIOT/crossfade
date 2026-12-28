@@ -1,17 +1,31 @@
 #!/bin/bash
-# Makes the app's wide banner and its square icon from a picture of the game and the logo.
-# Usage: tools/make-icon.sh picture.png   (1920x1080, filmed with -JiggaPoster)
-set -e
-cd "$(dirname "$0")/../unreal"
-logo=Content/MenuArt/JiggaLogo.png
-# A soft shadow keeps the logo clear of the sky.
-ffmpeg -v error -y -i "$1" -i $logo -filter_complex "
-[1]format=rgba,crop=2172:480:0:130,scale=1230:-1,split[l][k];
-[k]colorchannelmixer=rr=0:gg=0:bb=0:aa=.85,pad=iw+160:ih+160:80:80:color=black@0,gblur=22[s];
-[0]crop=1600:900:320:150,scale=1920:1080,eq=saturation=1.08[b];
-[b][s]overlay=(W-w)/2:30-70:format=auto[t];[t][l]overlay=(W-w)/2:42:format=auto,scale=1280:720:flags=lanczos" -frames:v 1 -update 1 Art/Icon/banner.png
-ffmpeg -v error -y -i "$1" -i $logo -filter_complex "
-[1]format=rgba,crop=2172:480:0:130,scale=850:-1,split[l][k];
-[k]colorchannelmixer=rr=0:gg=0:bb=0:aa=.85,pad=iw+160:ih+160:80:80:color=black@0,gblur=20[s];
-[0]crop=900:900:742:150,eq=saturation=1.08[b];
-[b][s]overlay=(W-w)/2:30-70:format=auto[t];[t][l]overlay=(W-w)/2:46:format=auto,scale=512:512:flags=lanczos" -frames:v 1 -update 1 Art/Icon/icon.png
+# Regenerate both Quest launcher images from the 1672 x 941 master.
+# Usage: bash tools/make-icon.sh [source.png]
+set -eu
+art="$(dirname "$0")/../unreal/Art"
+logo=${1:-"$art/Crossfade.png"}
+ink=0x01010d
+if [[ $(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$logo") != 1672,941 ]]; then
+    echo "Expected a 1672 x 941 logo. Check the square icon crop before resizing a new master." >&2
+    exit 1
+fi
+
+# Keep the spectrum tips inside the banner's safe area.
+ffmpeg -v error -y -i "$logo" -vf "
+    scale=1184:666:flags=lanczos,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=$ink,setsar=1,format=rgb24" \
+    -frames:v 1 -update 1 "$art/Icon/banner.png"
+
+# Fit the title between full-size halves of the vinyl so it stays legible at
+# launcher scale. Exclude the orange bars peeking through the original type.
+ffmpeg -v error -y -i "$logo" -filter_complex "
+    split=3[top][type][bottom];
+    [top]crop=1024:448:320:0[a];
+    [type]crop=1672:173:0:451,
+        geq=r='if(gt(r(X,Y)-b(X,Y),26),0,r(X,Y))':
+            g='if(gt(r(X,Y)-b(X,Y),26),0,g(X,Y))':
+            b='if(gt(r(X,Y)-b(X,Y),26),0,b(X,Y))',
+        scale=1024:164:flags=lanczos,setsar=1[b];
+    [bottom]crop=1024:314:320:627[c];
+    [a][b][c]vstack=3,pad=1024:1024:0:(oh-ih)/2:color=$ink,
+        scale=512:512:flags=lanczos,setsar=1,format=rgb24" \
+    -frames:v 1 -update 1 "$art/Icon/icon.png"

@@ -1,6 +1,6 @@
 # Running list
 
-What Jigga has, what is being built and what might come next. Update it with
+What CROSSFADE has, what is being built and what might come next. Update it with
 each change. "Tested" means checked on a PC, unless it says headset.
 
 | Element | State | Notes |
@@ -21,12 +21,13 @@ each change. "Tested" means checked on a PC, unless it says headset.
 | Tuning desk | Tested on PC | B opens six knobs over a running song. Each song keeps its own |
 | Worlds | Tested on PC | Nightfall, Neon City, Aurora, Deep Reef and Sky Temple. A new one for each song, or one the player picks |
 | Saber colors | Tested on PC | A color for each saber and its blocks |
-| All songs | Tested on PC | Sort by last played, added, title, artist or genre, and browse by artist or genre |
+| All songs | Tested on PC | Recent puts new downloads and played tracks first. Also sort by date added, title, artist or genre, or browse groups |
 | Ribbons | Tested on PC | Trails run from one block to the saber's next one |
 | Drum patterns | Tested on PC | Blocks follow the song's own drums and its singing, and both sabers take the heaviest beats |
 | Tap the beat | Tested | 16 taps correct a song's beat, and are remembered |
 | Bleeps | Tested | Both sabers slash each hidden swear word. At least 4 s apart, with nothing else around them |
 | Relearn | Tested | Clears a song's words, clean copy, beat and taps, then learns them again |
+| Menu equalizer | Implemented | The ring around the CROSSFADE record follows the audio preview |
 
 ## Still to check on the headset
 
@@ -37,6 +38,7 @@ each change. "Tested" means checked on a PC, unless it says headset.
 - How karaoke and cut words sound
 - Frame rate in each world, and swinging the bigger, wider blocks
 - Tapping the beat by hand, on a song that feels off
+- Equalizer timing when switching previews or waking the headset
 
 ## Ideas
 

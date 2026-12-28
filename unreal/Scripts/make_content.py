@@ -1,7 +1,7 @@
-"""Create Jigga's materials, noise texture and controller mappings.
+"""Create Crossfade's materials, noise texture and controller mappings.
 
 Run once, and again after editing a shader:
-UnrealEditor-Cmd.exe Jigga.uproject -run=pythonscript -AllowCommandletRendering -script=Scripts/make_content.py
+UnrealEditor-Cmd.exe Crossfade.uproject -run=pythonscript -AllowCommandletRendering -script=Scripts/make_content.py
 """
 import os
 import random
@@ -11,7 +11,7 @@ import zlib
 
 import unreal
 
-FOLDER = '/Game/Jigga'
+FOLDER = '/Game/Crossfade'
 tools = unreal.AssetToolsHelpers.get_asset_tools()
 assets = unreal.EditorAssetLibrary
 edit = unreal.MaterialEditingLibrary
@@ -47,7 +47,7 @@ def make_noise():
     source = random.Random(2389)
     rows = b''.join(b'\0' + bytes(source.randrange(256) for _ in range(256)) for _ in range(256))
     chunk = lambda tag, data: struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data))
-    path = os.path.join(tempfile.gettempdir(), 'T_JiggaNoise.png')
+    path = os.path.join(tempfile.gettempdir(), 'T_CrossfadeNoise.png')
     with open(path, 'wb') as out:
         out.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 256, 256, 8, 0, 0, 0, 0))
                   + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
@@ -301,7 +301,7 @@ col += shop * gloss * (.85 + .20 * Pulse) * step(x, 4.);
      'col *= 1. - .6 * side * exp(-abs(x - 2.86) * 14.);'),
 )
 
-# Neon City. What a triangle is made of comes in the vertex alpha: see EStuff in JiggaWorlds.cpp.
+# Neon City. What a triangle is made of comes in the vertex alpha: see EStuff in CrossfadeWorlds.cpp.
 SCENE1 = HEAD + '''
 int stuff = (int)round(Lamp * 20.);
 float3 n = normalize(W);
@@ -440,7 +440,7 @@ col = lerp(col, float3(.34, .32, .56) * (.45 + .75 * top.b), drift * side * clea
     ('col *= .45 + .55 * smoothstep(-2., 3., z);', 'col = float3(.20 * col.r + .10 * col.g + .10 * col.b, .46 * col.r + .42 * col.g + .20 * col.b, .36 * col.r + .20 * col.g + .72 * col.b) * .88;\ncol *= .45 + .55 * smoothstep(-2., 3., z);'),
 )
 
-# Aurora. What a triangle is made of comes in the vertex alpha: see EStuff in JiggaWorlds.cpp.
+# Aurora. What a triangle is made of comes in the vertex alpha: see EStuff in CrossfadeWorlds.cpp.
 SCENE2 = HEAD + '''
 int stuff = (int)round(Lamp * 20.);
 float3 n = normalize(W);
@@ -573,7 +573,7 @@ col = lerp(col + float3(.15, .60, .60) * net * .30 * (1. - fog), ground + col * 
 col *= .45 + .55 * smoothstep(-2., 3., z);'''),
 )
 
-# Deep Reef. What a triangle is made of comes in the vertex alpha: see EStuff in JiggaWorlds.cpp.
+# Deep Reef. What a triangle is made of comes in the vertex alpha: see EStuff in CrossfadeWorlds.cpp.
 SCENE3 = HEAD + '''
 int stuff = (int)round(Lamp * 20.);
 float3 n = normalize(W);
@@ -731,7 +731,7 @@ col = lerp(col, side + col * .16, smoothstep(1.57, 1.62, x));
 col *= .45 + .55 * smoothstep(-2., 3., z);'''),
 )
 
-# Sky Temple. What a triangle is made of comes in the vertex alpha: see EStuff in JiggaWorlds.cpp.
+# Sky Temple. What a triangle is made of comes in the vertex alpha: see EStuff in CrossfadeWorlds.cpp.
 SCENE4 = HEAD + '''
 int stuff = (int)round(Lamp * 20.);
 float3 n = normalize(W);
@@ -1014,11 +1014,11 @@ def material(name, code, inputs, additive=False, cover=False, move=None):
         assert edit.connect_material_property(shift, '', unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
     edit.recompile_material(made)
     assets.save_loaded_asset(made)
-    unreal.log(f'Jigga: made {name}')
+    unreal.log(f'Crossfade: made {name}')
 
 
 def make_input():
-    context = fresh('IMC_Jigga', unreal.InputMappingContext, unreal.InputMappingContext_Factory())
+    context = fresh('IMC_Crossfade', unreal.InputMappingContext, unreal.InputMappingContext_Factory())
     context.unmap_all()
     for name, keys in {
         'IA_TriggerLeft': ['OculusTouch_Left_Trigger_Click'],
@@ -1041,7 +1041,7 @@ def make_input():
             assert mapping.get_editor_property('action') == action, key_name
     # map_key does not always mark a preloaded context dirty.
     assert assets.save_loaded_asset(context, only_if_is_dirty=False)
-    unreal.log('Jigga: made controller mappings')
+    unreal.log('Crossfade: made controller mappings')
 
 
 make_input()
@@ -1065,4 +1065,4 @@ material('M_Glow', GLOW, ['UV', 'Tint'], additive=True)
 material('M_Beam', BEAM, ['UV', 'Tint', 'Noise', 'Clock', 'Heat'], additive=True)
 material('M_Flat', 'return Tint.rgb;', ['Tint'], additive=True)
 material('M_Vertex', 'return pow(Color.rgb, 2.2);', ['Color'])
-unreal.log('Jigga: content ready')
+unreal.log('Crossfade: content ready')
