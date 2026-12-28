@@ -103,10 +103,12 @@ A combo adds to that. At 20, 40, 70 and 100 hits in a row the whole world turns 
 | Combo world | What a combo does |
 |---|---|
 | Off | Nothing. The world follows only the song |
-| Vibrant | New colors at each stage |
-| Intense | New colors, more speed and a bigger show |
+| Vibrant | New colors and a great sight overhead at each stage |
+| Intense | All of that, with more speed and a show that keeps going to the beat |
 
-Each world celebrates in its own way at drops and new stages: comets in Nightfall, lasers and holograms in Neon City, curtains of light in Aurora, glowing jellyfish in Deep Reef and golden suns in Sky Temple.
+At each stage the world dims for five seconds while something vast crosses the sky: great comets in Nightfall, a tunnel of neon arches in Neon City, a crown of light in Aurora, a whale in Deep Reef and a phoenix in Sky Temple. Each stage makes it larger.
+
+The worlds also celebrate drops in their own way: comets in Nightfall, lasers and holograms in Neon City, curtains of light in Aurora, glowing jellyfish in Deep Reef and golden suns in Sky Temple.
 
 With swing scoring, each cut earns up to 100 points: 40 for timing, 40 for the swing and 20 for passing through the centre. Turn the blade 60 degrees on its way to the block for a full swing. A perfect cut has at least 85 points and lands within 60 ms of the beat. A great one has 65 and lands within 110 ms. Arrows allow 70 degrees either way. After two wrong swings in a row, that hand may cut in any direction for half points until it follows an arrow again, so one slip doesn't put every swing after it out of step. The multiplier increases every eight hits up to 4×. A miss resets the streak. Accuracy counts hits divided by judged blocks.
 

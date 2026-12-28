@@ -29,7 +29,7 @@
 #include "ProceduralMeshComponent.h"
 #include "UnrealClient.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogCrossfade, Log, All);
+DEFINE_LOG_CATEGORY(LogCrossfade);
 
 FLinearColor BladeTint[2];
 FLinearColor Neon[2] = { FLinearColor(1, .42f, .13f), FLinearColor(.16f, .88f, 1) };
@@ -1566,7 +1566,7 @@ void ACrossfadePawn::Tick(float Dt)
 	// -CrossfadeFilm=seconds takes a picture every so often while a song plays.
 	static float Every = 0;
 	static double Began = 0;
-	static int32 Taken = 0;
+	int32& Taken = Filmed;
 	const bool bMenuFilm = Mode == EMode::Menu && FParse::Param(FCommandLine::Get(), TEXT("CrossfadeOrbit"));
 	if (bDemo && FParse::Value(FCommandLine::Get(), TEXT("CrossfadeFilm="), Every) && Every > 0 && (bMenuFilm || Mode == EMode::Playing || Mode == EMode::Results))
 	{

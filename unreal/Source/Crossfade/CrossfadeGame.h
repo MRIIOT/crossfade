@@ -14,6 +14,8 @@
 #include "CrossfadeMusic.h"
 #include "CrossfadeGame.generated.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogCrossfade, Log, All);
+
 class UCameraComponent;
 class UInputAction;
 class UMaterialInstanceDynamic;
@@ -256,6 +258,10 @@ private:
 	TArray<FShow> Shows;
 	void Celebrate(double Time, double Side, float Size);
 	void DrawShows(double Time);
+	struct { double Born = -100; int32 Stage = 1; bool bFollowed = true; } Wonder; // The great sight each stage of a combo brings
+	float Awe = 0; // How far the world dims for it
+	void DrawWonder(double Time);
+	int32 Filmed = 0; // Pictures a demo has taken
 	double LastCutTime = -100; // Of the last block cut, to notice both of a pair
 	FVector LastCutAt;
 	FLinearColor EdgeColor;
