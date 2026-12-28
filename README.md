@@ -156,7 +156,7 @@ The hits (`Hit`, `Clean` and `Double`) are mixed by `python tools/make-cuts.py` 
 - **Filter**: a quiet slice while a filter sweeps across the song itself (`Core/CrossfadeSweep.h`), up for an upward cut and down for a downward one. Perfect cuts leave a short echo in time with the beat
 - **Original**: a slice with a drum hit (`Drum*.wav`)
 
- The music on the results screen (`Win`, `Record` and `Lose`) comes from ElevenLabs Music, as a pair of files for left and right.
+The music on the results screen (`Win`, `Record` and `Lose`) comes from ElevenLabs Music, as a pair of files for left and right.
 
 ## Textures
 
