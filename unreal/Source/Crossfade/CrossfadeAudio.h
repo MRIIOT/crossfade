@@ -3,7 +3,7 @@
 #include "CoreMinimal.h"
 #include "Core/CrossfadeClean.h"
 #include "Core/CrossfadeCore.h"
-#include "Core/CrossfadeHarmony.h"
+#include "Core/CrossfadeSweep.h"
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -27,7 +27,6 @@ struct FCrossfadeTrack
 	static constexpr double FadeIn = 1.2;
 	double StartsAt() const { return FMath::Max(0., Music.From - FadeIn); }
 	crossfade::Tempo Beat, Found; // The beat to use, and the one found without any taps
-	crossfade::Harmony Harmony; // The notes it plays, in its own time even when slowed
 	/** Correct the beat with taps, and remember them. No taps goes back to what was found. */
 	crossfade::Tapped::EResult Tap(const std::vector<double>& Taps);
 	FString TapFile() const;
@@ -83,8 +82,8 @@ public:
 	static double HostNow();
 	/** Play a file from Content/Sfx, starting From seconds into it. */
 	void Cue(const TCHAR* Name, float Gain = 1, double From = 0, float Pan = 0, float Pitch = 1, double Beat = -1);
-	/** Play a note by its key number, where middle C is 60. Cents tunes it to the song. */
-	void Note(int32 Key, float Cents, bool bBright, float Gain, float Pan = 0, double Beat = -1);
+	/** Sweep a filter across the song, up or down. Echo is the seconds between its echoes, and Send how strong they are. */
+	void Filter(float Strength, float Way, float Send, double Echo, double Beat = -1);
 	/** Make room in the music for a hit, which would be buried in a loud song otherwise. */
 	void Duck(float Depth, double Beat = -1);
 	/** Play a stereo pair of files, NameL and NameR, until it ends or is ended. */
@@ -123,6 +122,8 @@ private:
 	FVoice Voices[32];
 	float Ducked = 0, DuckNow = 0, DuckNext = 0;
 	int64 DuckWait = 0;
+	crossfade::Sweep Swept;
+	struct { float Strength = 0, Way = 0, Send = 0; double Echo = .25; int64 Wait = 0; } NextSweep;
 	/** Samples until this moment of the song, or 0 if it has passed. */
 	int64 Until(double Beat) const;
 	int32 NextVoice = 0;
