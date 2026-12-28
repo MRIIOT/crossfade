@@ -46,7 +46,7 @@ adb push og_sounds/Can-I-Get-A.m4a /sdcard/Android/data/com.jigga.game/files/Mus
 | Trigger | Select |
 | Thumbstick | Scroll through the library. Push farther to scroll faster |
 | A, X or the left Menu button | Pause and resume. A and X also select in menus |
-| B or Y | Back out of search, cancel a transfer, pause during a song, or return to the library from pause or results |
+| B or Y | Back out of search, cancel a transfer, open or close the tuning desk during a song, or return to the library from pause or results |
 
 Select **Quit** from the song list, pause or results screen to close the game.
 
