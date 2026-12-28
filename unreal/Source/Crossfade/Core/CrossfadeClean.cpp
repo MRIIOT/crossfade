@@ -32,6 +32,17 @@ bool IsSwear(const std::string& Text)
 	return false;
 }
 
+bool HasSwear(const std::string& Line)
+{
+	for (size_t At = 0; At < Line.size();)
+	{
+		const size_t End = std::min(Line.find(' ', At), Line.size());
+		if (IsSwear(Line.substr(At, End - At))) return true;
+		At = End + 1;
+	}
+	return false;
+}
+
 bool FixTitle(std::vector<Word>& Words, const std::string& Title)
 {
 	auto Plain = [](const std::string& Text)
@@ -82,6 +93,29 @@ bool FixTitle(std::vector<Word>& Words, const std::string& Title)
 		for (const Slip& Each : Slips)
 			if (Said[S] == Each.Heard && IsSwear(Words[S].Text) && Said[S + 1].size() > 2 && Each.Next.starts_with(Said[S + 1])) Put(S, Each.Right);
 	return Slips.size() > 0;
+}
+
+std::vector<Word> Believed(std::vector<Word> Heard, const std::vector<Word>& Published, bool bClean)
+{
+	auto Swears = [](const Word& W) { return IsSwear(W.Text); };
+	const auto Count = std::count_if(Heard.begin(), Heard.end(), Swears), Printed = std::count_if(Published.begin(), Published.end(), Swears);
+	if (Published.empty() || !Count) return Heard;
+	// Lyrics without any swearing are only trusted if no other version has some, and the model heard little.
+	if (!Printed && (!bClean || Count > 8 || Count * 50 > std::ptrdiff_t(Heard.size()))) return Heard;
+	std::erase_if(Heard, [&](const Word& W)
+	{
+		if (!Swears(W)) return false;
+		// Something else has to be printed for that moment. Shouts are often left out.
+		bool bCovered = false;
+		for (const Word& P : Published)
+		{
+			const double Off = std::abs(P.Start - W.Start);
+			if (Off < 4 && Swears(P)) return false;
+			bCovered |= Off < 0.6;
+		}
+		return bCovered;
+	});
+	return Heard;
 }
 
 std::string Shown(const std::string& Text, bool bClean)

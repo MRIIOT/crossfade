@@ -350,7 +350,7 @@ private:
 	std::shared_ptr<std::atomic<bool>> PrepStop;
 	FString PrepFile;
 	TSet<FString> PrepSkip;
-	TSet<FString> PrepLearned; // Songs whose words are known, so that their files aren't read over and over
+	TSet<FString> PrepLearned; // Songs whose words are known, and whose lyrics are fitted, so that their files aren't read over and over
 	double PrepNext = 0;
 	bool bStartAgain = false;
 	bool bStartWhenReady = false;

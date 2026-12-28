@@ -614,6 +614,21 @@ void Words()
 	auto Kept = [](const char* Title, std::vector<Word> Heard) { const auto Was = Heard; return !FixTitle(Heard, Title) && std::equal(Heard.begin(), Heard.end(), Was.begin(), [](const Word& A, const Word& B) { return A.Text == B.Text; }); };
 	Check(Kept("Can I Get A... [xSCR9wkvvJE].m4a", { { 1, 2, " can" }, { 2, 3, " I" }, { 3, 4, " get" }, { 4, 5, " a" }, { 5, 6, " fuck" }, { 6, 7, " you" } }), "swearing after a title");
 	Check(Kept(RockFile, { { 1, 2, " fuck" }, { 2, 3, " you" }, { 3, 4, " all" } }) && Kept("Fuck You Now", { { 1, 2, " fuck" }, { 2, 3, " you" }, { 3, 4, " now" } }) && Kept("", { { 1, 2, " shit" } }), "real swearing changed");
+	// Lyrics overrule a swear word that they show was something else, but not where they are silent, censored or for another version.
+	std::vector<Word> Heard, Sheet;
+	for (int I = 0; I < 200; I++) { Heard.push_back({ I * 0.5, I * 0.5 + 0.4, " la" }); Sheet.push_back({ I * 0.5 + 0.1, I * 0.5 + 0.4, " la" }); }
+	Heard[40].Text = " shit";
+	Heard[100].Text = " fuck";
+	auto Left = [&](const std::vector<Word>& Print, bool bClean) { int Count = 0; for (const Word& Each : Believed(Heard, Print, bClean)) Count += IsSwear(Each.Text); return Count; };
+	Check(Left({}, true) == 2 && Left(Sheet, true) == 0 && Left(Sheet, false) == 2, "believing lyrics without swearing");
+	std::vector<Word> Rude = Sheet, Gap = Sheet;
+	Rude[102].Text = " f***";
+	Check(Left(Rude, false) == 1, "believing lyrics with swearing");
+	Gap.erase(Gap.begin() + 38, Gap.begin() + 43);
+	Check(Left(Gap, true) == 1, "a swear word that the lyrics leave out");
+	for (int I = 0; I < 10; I++) Heard[size_t(I * 5)].Text = " damn";
+	Check(Left(Sheet, true) == 12 - 1, "censored lyrics believed");
+	Check(HasSwear("what the **** now") && HasSwear("shit") && !HasSwear("a class act") && !HasSwear(""), "swearing in a line");
 	const auto Lines = LyricLines(W);
 	Check(Lines.size() == 2 && Lines[0].second == 4 && Lines[1].first == 4 && Lines[1].second == 6, "lyric lines");
 	// Cutting or reversing the voice stays off the words on either side, and a word that was both heard and published counts once.

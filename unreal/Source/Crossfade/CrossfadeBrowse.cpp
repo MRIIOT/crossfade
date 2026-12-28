@@ -210,7 +210,7 @@ void ACrossfadePawn::LearnGenres()
 void ACrossfadePawn::FindLyrics()
 {
 	const double Now = FPlatformTime::Seconds();
-	if (!Models.HasLyrics() || (Mode != EMode::Menu && Mode != EMode::Loading) || LyricRequest.IsValid() || Now < NextLyrics) return;
+	if (!Models.UsesLyrics() || (Mode != EMode::Menu && Mode != EMode::Loading) || LyricRequest.IsValid() || Now < NextLyrics) return;
 	NextLyrics = Now + 2;
 	auto Wants = [this](const FString& File)
 	{

@@ -727,7 +727,13 @@ void ACrossfadePawn::PrepareWords()
 	auto Wants = [&](const FString& File)
 	{
 		if (File.IsEmpty() || !Songs.Contains(File) || PrepSkip.Contains(File)) return false;
-		return (Models.Filter() && Unheard(File)) || (Models.HasLyrics() && FPaths::FileExists(FCrossfadeWords::FoundFile(File)) && !FCrossfadeWords::IsFitted(File));
+		if (Models.Filter() && Unheard(File)) return true;
+		const bool bVoice = Models.HasLyrics() && Models.Voice;
+		const FString Key = FString::Printf(TEXT("fitted %d %s"), bVoice, *File);
+		if (PrepLearned.Contains(Key) || !FPaths::FileExists(FCrossfadeWords::FoundFile(File))) return false;
+		if (!FCrossfadeWords::IsFitted(File, bVoice)) return true;
+		PrepLearned.Add(Key);
+		return false;
 	};
 	if (PrepWords)
 	{
@@ -735,10 +741,10 @@ void ACrossfadePawn::PrepareWords()
 		if (bFailed || (PrepWords->IsDone() && Wants(PrepFile))) PrepSkip.Add(PrepFile);
 		// The chosen song goes first, unless the player is still looking around.
 		const bool bOther = PrepFile != Selected && Now - PrepChosenAt > 3 && Wants(Selected);
-		if (!bFailed && !bOther && !PrepWords->IsDone() && (Models.HasLyrics() || Models.Filter()) && PrepWords->Models.Words == Models.Words) return;
+		if (!bFailed && !bOther && !PrepWords->IsDone() && Models.UsesLyrics() && PrepWords->Models.Words == Models.Words) return;
 		DropPrepared();
 	}
-	if ((!Models.HasLyrics() && !Models.Filter()) || (PrepRetired.IsValid() && !PrepRetired.IsReady())) return;
+	if (!Models.UsesLyrics() || (PrepRetired.IsValid() && !PrepRetired.IsReady())) return;
 	const FString* Next = Wants(Selected) ? &Selected : Songs.FindByPredicate(Wants);
 	if (!Next) return;
 	PrepFile = *Next;
