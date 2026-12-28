@@ -91,7 +91,6 @@ The modifiers screen can change any of these for the chosen difficulty:
 | Energy | Misses, bombs and walls drain the meter under the combo dial. Each further miss in a row costs less, and hits refill it. The song ends when it is empty | Every song plays to its end |
 | Trails | Long sounds join two blocks with a ribbon. Touch it with any part of the blade for extra points. A bead shows where the saber belongs, and its ring closes as you get near | Blocks only |
 | The drop | Fewer blocks as the music builds, then both sabers as it lands | Blocks follow the music as usual |
-| Memory | Some phrases come back with only a glimpse of their blocks. Play them again from memory | Every block stays in sight |
 | Bleeps | A `#!` block lands as each hidden swear word is cut. Slash it with both sabers for a bonus. Needs **Swear words** on and a learned song | Swear words are hidden without a block |
 
 **Practice** plays a song at 80% or 60% speed without changing its pitch, or starts a quarter, half or three quarters of the way in. It lasts until you choose another song, and its scores aren't kept.

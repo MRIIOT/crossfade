@@ -13,8 +13,7 @@ struct Step
 	double Width = 0, Height = 0;
 	int Cut = AnyWay;
 	double Hold = 0; // Seconds of trail
-	bool bCall = false, bEcho = false;
-	int Row = 0, Slot = 0, Lean = 0;
+	int Lean = 0;
 	bool bDown = false;
 };
 
