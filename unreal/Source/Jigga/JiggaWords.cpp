@@ -399,7 +399,7 @@ uint32 FJiggaWords::Run()
 	// In VR the app has three cores. Threads that wait for each other crawl if there
 	// are more of them than free cores, so use few, and let the game go first.
 	// The models' own threads inherit this.
-	setpriority(PRIO_PROCESS, 0, 5);
+	setpriority(PRIO_PROCESS, 0, 10);
 #endif
 	UE_LOG(LogJiggaWords, Display, TEXT("%s '%s': words %d, known to %.1f of %.1f s, lyrics %d, swears %d, karaoke %d"), bLearning ? TEXT("Learning") : TEXT("Playing"), *Track->Title, Models.Words, HeardTo, Track->Duration,
 		Models.HasLyrics(), Models.Filter(), Models.HasKaraoke());
@@ -439,6 +439,7 @@ void FJiggaWords::Learn()
 	{
 		Part = Share * float(HeardTo / Track->Duration);
 		while (!bStop && !Track->bWhole && double(Track->Ready) / Track->SampleRate < HeardTo + jigga::PieceLength) FPlatformProcess::Sleep(0.02f);
+		LetDecode();
 		const double Began = FPlatformTime::Seconds(), Was = HeardTo;
 		if (bStop) return;
 		if (!Listen(HeardTo)) { if (!bStop) Fail(TEXT("The word model stopped partway.")); return; }
@@ -509,8 +510,9 @@ bool FJiggaWords::OpenVoice()
 		TUniquePtr<IFileHandle> File(FPlatformFileManager::Get().GetPlatformFile().OpenRead(*VoiceModel(I ? TEXT("music.onnx") : TEXT("voice.onnx"))));
 		if (File) { Files[I].resize(File->Size()); if (!File->Read(Files[I].data(), File->Size())) Files[I].clear(); }
 	}
+	// Two threads make the game stutter. Only karaoke, which changes the whole song, can't do without.
 	std::string Error = "a model file is missing";
-	if (Files[0].size() && Files[1].size()) Voice = jigga::Separator::Open(RuntimeApi(), Files[0], Files[1], Models.bGentle ? 1 : 2, Error);
+	if (Files[0].size() && Files[1].size()) Voice = jigga::Separator::Open(RuntimeApi(), Files[0], Files[1], Models.bGentle || !Models.HasKaraoke() ? 1 : 2, Error);
 	if (!Voice)
 	{
 		UE_LOG(LogJiggaWords, Error, TEXT("Voice model: %s"), UTF8_TO_TCHAR(Error.c_str()));
@@ -535,6 +537,8 @@ bool FJiggaWords::Cut(int64 From, int64 To, int64 Fade, std::vector<int16>& Made
 void FJiggaWords::MakeCopy(bool bAlreadyClean)
 {
 	const FString Path = CopyFile(Track->Id, FString::FromInt(Models.Words));
+	// Only the menu needs it, so it can wait until nobody is playing.
+	while (!bStop && Playhead >= 0) FPlatformProcess::Sleep(0.1f);
 	if (bStop || !CleanCopy(Track->Id, Models.Words).IsEmpty()) return;
 	const double Start = FPlatformTime::Seconds();
 	bool bSaved = false;
@@ -570,6 +574,11 @@ void FJiggaWords::TakeIn()
 	Safe = Muted < Spans.size() ? FMath::Clamp<int64>(int64(Spans[Muted].Start * Rate), 0, Ready) : Ready;
 }
 
+void FJiggaWords::LetDecode()
+{
+	while (!bStop && Playhead >= 0 && !Track->bWhole) FPlatformProcess::Sleep(0.05f);
+}
+
 bool FJiggaWords::WaitForAll()
 {
 	while (!bStop && !Track->bWhole) FPlatformProcess::Sleep(0.05f);
@@ -602,6 +611,8 @@ void FJiggaWords::Change()
 	while (Left.Num() && !bStop)
 	{
 		TakeIn();
+		// Swear words are muted by now, so making them sound better can wait for the decoder.
+		if (!Models.HasKaraoke() && Playhead >= 0 && !Track->bWhole) { FPlatformProcess::Sleep(0.02f); continue; }
 		// The next one that the player will reach, or else the first of those behind.
 		const double Now = Playhead;
 		int32 Next = 0;

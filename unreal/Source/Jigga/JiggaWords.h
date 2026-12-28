@@ -91,6 +91,8 @@ private:
 	/** Take in what has been decoded, and mute swear words before they can be played. */
 	void TakeIn();
 	bool WaitForAll();
+	/** While a song plays, leave its first seconds to the game and the decoder. */
+	void LetDecode();
 	/** The words to take swearing from: published ones, if they fit. */
 	std::vector<jigga::Word> PublishedWords();
 	/** While learning, mute the swear words found so far, except where the player is. */

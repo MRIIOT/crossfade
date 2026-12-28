@@ -497,7 +497,7 @@ void FindMusic(FJiggaTrack& Track)
 void DecodeBehind(std::shared_ptr<FJiggaTrack> Track, int32 UsualRate)
 {
 #if PLATFORM_ANDROID
-	setpriority(PRIO_PROCESS, 0, 2);
+	setpriority(PRIO_PROCESS, 0, 8);
 #endif
 	const double Start = FPlatformTime::Seconds();
 	const int64 Frames = Track->Samples.size() / 2;
