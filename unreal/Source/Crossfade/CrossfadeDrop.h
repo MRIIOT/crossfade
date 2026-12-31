@@ -15,11 +15,15 @@ class FSocket;
 class FCrossfadeDrop : public FRunnable
 {
 public:
-	FCrossfadeDrop();
+	explicit FCrossfadeDrop(bool bOpen);
 	virtual ~FCrossfadeDrop() override;
 
-	/** Where to find the page, or empty without Wi-Fi. */
+	/** Where to find the page, or empty while it is off or without Wi-Fi. */
 	FString Address();
+	bool HasNetwork();
+	/** Switch the page on or off. While off, nothing listens, and a song on its way stops where it is. */
+	void Open(bool bOn) { bOpen = bOn; }
+	bool IsOpen() const { return bOpen; }
 	/** Whether songs have arrived that the library doesn't have yet. */
 	bool HasNew() const { return bNew; }
 	/** The files that arrived since the last call, oldest first. They are remembered on disk until then. */
@@ -45,7 +49,7 @@ private:
 	static FString FindAddress();
 
 	FRunnableThread* Thread = nullptr;
-	std::atomic<bool> bStop{ false }, bNew{ false };
+	std::atomic<bool> bStop{ false }, bNew{ false }, bOpen;
 	std::atomic<int32> Port{ 0 };
 	TArray<TFuture<void>> Answers;
 	FCriticalSection Lock; // For everything below

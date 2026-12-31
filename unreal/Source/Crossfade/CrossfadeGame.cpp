@@ -325,7 +325,7 @@ void ACrossfadePawn::BeginPlay()
 
 	FCrossfadeWords::Retime();
 	Music = FCrossfadeSource::Open();
-	SongPage = MakeUnique<FCrossfadeDrop>();
+	SongPage = MakeUnique<FCrossfadeDrop>(bSongPage);
 	Home();
 #if !UE_BUILD_SHIPPING
 	// Development only: plays by itself, to test timing and rendering unattended.
@@ -485,6 +485,7 @@ void ACrossfadePawn::LoadPrefs()
 	Models.Swears = FMath::Clamp(Models.Swears, 0, 3);
 	GConfig->GetBool(Prefs, TEXT("Lyrics"), Models.bLyrics, GGameUserSettingsIni);
 	GConfig->GetBool(Prefs, TEXT("Karaoke"), Models.bKaraoke, GGameUserSettingsIni);
+	GConfig->GetBool(Prefs, TEXT("SongPage"), bSongPage, GGameUserSettingsIni);
 	// A build made without the models can't use them.
 	if (!FCrossfadeWords::HasWordModel(1) || !FCrossfadeWords::HasWordModel(2)) Models.Words = 0;
 	if (!FCrossfadeWords::HasVoiceModel()) Models.Voice = 0;
@@ -511,6 +512,7 @@ void ACrossfadePawn::SavePrefs()
 	GConfig->SetInt(Prefs, TEXT("Swears"), Models.Swears, GGameUserSettingsIni);
 	GConfig->SetBool(Prefs, TEXT("Lyrics"), Models.bLyrics, GGameUserSettingsIni);
 	GConfig->SetBool(Prefs, TEXT("Karaoke"), Models.bKaraoke, GGameUserSettingsIni);
+	GConfig->SetBool(Prefs, TEXT("SongPage"), bSongPage, GGameUserSettingsIni);
 	GConfig->SetFloat(Prefs, TEXT("DelayMs"), DelayMs, GGameUserSettingsIni);
 	GConfig->SetFloat(Prefs, TEXT("Volume"), Audio->Volume, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
@@ -1176,6 +1178,7 @@ void ACrossfadePawn::Press(const FCrossfadeCanvas::FButton& Button)
 	if (Is({ TEXT("DIFFICULTY"), TEXT("SABERS"), TEXT("Block speed"), TEXT("Song speed"), TEXT("Start from"), TEXT("-"), TEXT("+"), TEXT("Word model"), TEXT("Voice model"), TEXT("Swear words"), TEXT("Lyrics"), TEXT("Karaoke") })) Sound = TEXT("Dial");
 	else if (Is({ TEXT("Back"), TEXT("Cancel"), TEXT("Songs"), TEXT("Done"), TEXT("Choose a song"), TEXT("Reset"), TEXT("Automatic") })) Sound = TEXT("Back");
 	else if (Is({ TEXT("Settings"), TEXT("Add Music"), TEXT("More"), TEXT("Models"), TEXT("Sound"), TEXT("Tap the beat"), TEXT("Try again"), TEXT("Skip ahead") }) || (Label == TEXT("PLAY") && Before == EMode::Menu)) Sound = TEXT("Open");
+	else if (Label == TEXT("Song page")) Sound = bSongPage ? TEXT("On") : TEXT("Off");
 	else if (Label == TEXT("Relearn")) Sound = bDeleting ? TEXT("Open") : TEXT("Ready");
 	else if (Label == TEXT("Delete") && !bDeleting) Sound = TEXT("Delete");
 	else if (Label.Len() == 1 || Is({ TEXT("Space"), TEXT("Erase"), TEXT("Clear") })) Sound = TEXT("Hover");
@@ -1236,7 +1239,7 @@ void ACrossfadePawn::PressButtons(float Dt)
 		{ EMode::Menu, RightTrigger, TEXT("Settings") }, { EMode::Menu, RightTrigger, TEXT("Sound") }, { EMode::Menu, RightTrigger, TEXT("Models") }, { EMode::Menu, RightTrigger, TEXT("Karaoke") }, { EMode::Menu, RightTrigger, TEXT("Swear words") },
 		{ EMode::Menu, RightTrigger, TEXT("Swear words") }, { EMode::Menu, RightTrigger, TEXT("Voice model") }, { EMode::Menu, RightTrigger, TEXT("Voice model") },
 		{ EMode::Menu, RightTrigger, TEXT("Lyrics") }, { EMode::Menu, RightTrigger, TEXT("Word model") }, { EMode::Menu, RightTrigger, TEXT("Word model") },
-		{ EMode::Menu, RightTrigger, TEXT("Done") }, { EMode::Menu, RightTrigger, TEXT("Quit") } };
+		{ EMode::Menu, RightTrigger, TEXT("Done") }, { EMode::Menu, RightTrigger, TEXT("Song page") }, { EMode::Menu, LeftTrigger, TEXT("Song page") }, { EMode::Menu, RightTrigger, TEXT("Quit") } };
 	if (TestStep >= int32(UE_ARRAY_COUNT(Steps))) return;
 	const FStep& Step = Steps[TestStep];
 	// Where the models can't run, nothing that needs them can be pressed.
@@ -1311,8 +1314,8 @@ void ACrossfadePawn::PressButtons(float Dt)
 		UE_LOG(LogCrossfade, Display, TEXT("Blocks in '%s' at %.1f s: %d on the way, next in %.1f s, %d hit, %d missed"), *Track->Title, SongTime(), int32(Game->Visible.size()), Next, Game->Hits, Game->Misses);
 	}
 	if (TestAge < Step.Wait + 0.6f) return;
-	UE_LOG(LogCrossfade, Display, TEXT("Button test step %d done: now mode %d, level %d, modifiers changed %d, models %d/%d swears %d lyrics %d karaoke %d"), TestStep, int32(Mode), Level, Changes[Level],
-		Models.Words, Models.Voice, Models.Filter(), Models.HasLyrics(), Models.HasKaraoke());
+	UE_LOG(LogCrossfade, Display, TEXT("Button test step %d done: now mode %d, level %d, modifiers changed %d, models %d/%d swears %d lyrics %d karaoke %d song page %d"), TestStep, int32(Mode), Level, Changes[Level],
+		Models.Words, Models.Voice, Models.Filter(), Models.HasLyrics(), Models.HasKaraoke(), bSongPage);
 	TestStep++;
 	TestAge = 0;
 }
@@ -2126,7 +2129,7 @@ void ACrossfadePawn::DrawMenu()
 	Key += FString::Printf(TEXT("|%d|%d|%d|%d|%d|%d|%d|%d|%d|%s"), bModelPage + 2 * bLookPage, World, Dyed[0], Dyed[1], Models.Words, Models.Voice, Models.Swears, Models.bLyrics, Models.bKaraoke, bBusy && Track ? *Waiting() : TEXT(""));
 	Key += Words && bBusy ? FString::Printf(TEXT("|%d|%d"), Words->IsLearning(), !Words->Problem().IsEmpty()) : FString();
 	Key += FString::Printf(TEXT("|%d|%d|%d|%d|%s"), bBrowsing, SortBy, BrowsePage, GroupPage, *Shelved);
-	if (SongPage) Key += SongPage->Address();
+	if (SongPage) Key += FString::Printf(TEXT("|%d%d%s"), bSongPage, SongPage->HasNetwork(), *SongPage->Address());
 	if (Key == MenuKey) return;
 	MenuKey = Key;
 	FCrossfadeCanvas& C = Menu;

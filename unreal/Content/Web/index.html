@@ -188,7 +188,7 @@ function draw() {
   body.classList.toggle('asleep', away)
   $('link').textContent = away ? 'Can’t reach your Quest' : met ? 'Connected to your Quest' : 'Connecting…'
   $('title').textContent = away ? 'Open CROSSFADE on your Quest' : over ? 'Let go to add them' : left ? `Sending ${left} ${left === 1 ? 'song' : 'songs'}` : 'Drop your songs here'
-  $('hint').textContent = away ? `It may be asleep. ${left ? 'Sending carries on' : 'This page connects'} by itself once the game is open.`
+  $('hint').textContent = away ? `It may be asleep, or the song page may be switched off on the main screen. ${left ? 'Sending carries on' : 'This page connects'} by itself once it’s back.`
     : left ? 'Keep this page open and CROSSFADE running until they’re all across.' : 'They show up in your song list in the headset. MP3, M4A, WAV, FLAC and OGG all work.'
   const hub = left ? Math.floor(part() * 100) + '%' : plus
   if ($('hub').dataset.now !== hub) $('hub').innerHTML = $('hub').dataset.now = hub

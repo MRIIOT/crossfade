@@ -114,7 +114,7 @@ With swing scoring, each cut earns up to 100 points: 40 for timing, 40 for the s
 
 ## Songs
 
-**Drop songs from a PC or phone.** The main screen shows an address such as `http://192.168.1.42:8080`. Open it in a browser on the same Wi-Fi and drop your music files on the page. They appear in the song list by themselves, even while you play. Keep the game open until they are across. If the headset sleeps, sending carries on when the game is back. The page can add and list songs, not delete them, and anyone on your Wi-Fi can use it. To remove a song, select its record in the headset and confirm **Delete**.
+**Drop songs from a PC or phone.** The main screen shows an address such as `http://192.168.1.42:8080`. Open it in a browser on the same Wi-Fi and drop your music files on the page. They appear in the song list by themselves, even while you play. Keep the game open until they are across. If the headset sleeps, sending carries on when the game is back. The page can add and list songs, not delete them, and anyone on your Wi-Fi can use it while it is on. The switch beside the address turns it off, and the game remembers that. To remove a song, select its record in the headset and confirm **Delete**.
 
 In **All songs**, choose **Recent** to put each new or played song at the front. Previewing a song leaves the order unchanged. Other sort options are **Added**, **Title**, **Artist** and **Genre**. Select an artist or genre on the left to see its songs. The thumbstick turns pages. Your choice also orders the records on the main menu. Artists come from the song's name. For genres, the game sends each song's artist and title to Apple's public song search once, while the menu is open.
 

@@ -95,11 +95,28 @@ static constexpr bool bShowAddMusic = false;
 void ACrossfadePawn::DrawAddress(double Y)
 {
 	const FString Address = SongPage ? SongPage->Address() : FString();
-	const FString Lead = Address.IsEmpty() ? TEXT("Connect to Wi-Fi to add songs from your PC") : Songs.IsEmpty() ? bShowAddMusic ? TEXT("or drop songs from your PC at  ") : TEXT("Drop songs from your PC at  ") : TEXT("Add songs from your PC:  ");
-	const double Size = 28, First = SCrossfadePanel::WidthOf(Lead, Size), Second = Address.IsEmpty() ? 0 : SCrossfadePanel::WidthOf(Address, Size), X = 640 - (First + Second) / 2;
-	Menu.Box(X - 36, Y - 29, First + Second + 72, 58, Ink, 29);
+	const bool bNetwork = SongPage && SongPage->HasNetwork();
+	FString Lead = !bSongPage ? TEXT("Song page is off") : !bNetwork ? TEXT("Connect to Wi-Fi to add songs from your PC") : Songs.IsEmpty() ? TEXT("Drop songs from your PC at") : TEXT("Add songs from your PC:");
+	if (bShowAddMusic && bSongPage && bNetwork && Songs.IsEmpty()) Lead = TEXT("or drop songs from your PC at");
+	if (!Address.IsEmpty()) Lead += TEXT("  ");
+	constexpr double Size = 28, Rail = 84, Gap = 26;
+	const double First = SCrossfadePanel::WidthOf(Lead, Size), Second = Address.IsEmpty() ? 0 : SCrossfadePanel::WidthOf(Address, Size);
+	const double Wide = First + Second + Gap + Rail, X = 640 - Wide / 2, At = X + Wide - Rail / 2;
+	Menu.Box(X - 36, Y - 29, Wide + 54, 58, Ink, 29);
 	Menu.Text(Lead, X, Y, Size, Address.IsEmpty() ? Lilac : Snow, 0, 0);
 	if (!Address.IsEmpty()) Menu.Text(Address, X + First, Y, Size, Cyan, 0, 0);
+	// The switch
+	const bool bHover = Menu.Hover(At - 62, Y - 36, 124, 72);
+	Menu.Box(At - Rail / 2, Y - 21, Rail, 42, bHover ? Snow : bSongPage ? Cyan : Lilac, 21);
+	Menu.Box(At - Rail / 2 + 3, Y - 18, Rail - 6, 36, bSongPage ? Violet : Ink, 18);
+	Menu.Box(At + (bSongPage ? 21 : -21) - 14, Y - 14, 28, 28, bSongPage ? Snow : Lilac, 14);
+	Menu.Target(TEXT("Song page"), At, Y, 124, 72, [this]
+	{
+		bSongPage = !bSongPage;
+		if (SongPage) SongPage->Open(bSongPage);
+		SavePrefs();
+		MenuKey.Empty();
+	});
 }
 
 void ACrossfadePawn::DeleteSong()

@@ -104,6 +104,7 @@ private:
 	/** Show songs that were dropped on the web page, without moving what the player is looking at. */
 	void TakeDropped();
 	void DrawAddress(double Y);
+	bool bSongPage = true;
 	void DeleteSong();
 	/** Clear everything learned about the selected song. Its scores stay. */
 	void RelearnSong();

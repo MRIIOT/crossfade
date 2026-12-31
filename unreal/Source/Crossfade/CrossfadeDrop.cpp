@@ -115,7 +115,7 @@ FString ToText(const TSharedRef<FJsonObject>& Json)
 FString Refusal(const TCHAR* Why) { return FString::Printf(TEXT("{\"error\":\"%s\"}"), Why); }
 }
 
-FCrossfadeDrop::FCrossfadeDrop()
+FCrossfadeDrop::FCrossfadeDrop(bool bOn) : bOpen(bOn)
 {
 	// Songs that arrived just before the game last closed
 	bNew = FPaths::FileExists(NewList());
@@ -131,7 +131,13 @@ FCrossfadeDrop::~FCrossfadeDrop()
 FString FCrossfadeDrop::Address()
 {
 	FScopeLock Guard(&Lock);
-	return Host.IsEmpty() || !Port ? FString() : FString::Printf(TEXT("http://%s:%d"), *Host, Port.load());
+	return Host.IsEmpty() || !Port || !bOpen ? FString() : FString::Printf(TEXT("http://%s:%d"), *Host, Port.load());
+}
+
+bool FCrossfadeDrop::HasNetwork()
+{
+	FScopeLock Guard(&Lock);
+	return !Host.IsEmpty();
 }
 
 TArray<FString> FCrossfadeDrop::TakeNew()
@@ -210,6 +216,13 @@ uint32 FCrossfadeDrop::Run()
 			if (Found != Host) UE_LOG(LogCrossfadeDrop, Display, TEXT("Song page: %s"), Found.IsEmpty() ? TEXT("no network") : *FString::Printf(TEXT("%s, port %d"), *Found, Port.load()));
 			Host = Found;
 		}
+		if (!bOpen)
+		{
+			if (Listener) UE_LOG(LogCrossfadeDrop, Display, TEXT("Song page off"));
+			Close();
+			FPlatformProcess::Sleep(0.1f);
+			continue;
+		}
 		for (int32 I = 0; !Listener && I < Ports; I++)
 		{
 			Listener = Net->CreateSocket(NAME_Stream, TEXT("CrossfadeDrop"), FNetworkProtocolTypes::IPv4);
@@ -253,7 +266,7 @@ bool FCrossfadeDrop::Read(FSocket* Socket, FAsked& Asked)
 	double Last = FPlatformTime::Seconds();
 	TArray<uint8> Buffer;
 	Buffer.SetNumUninitialized(64 << 10);
-	while (!bStop)
+	while (!bStop && bOpen)
 	{
 		if (HeadEnd != INDEX_NONE && Data.Num() - HeadEnd >= Asked.Length) break;
 		if (FPlatformTime::Seconds() - Last > Patience) return false;
@@ -294,7 +307,7 @@ bool FCrossfadeDrop::Read(FSocket* Socket, FAsked& Asked)
 		if (Asked.Length < 0 || Asked.Length > PieceLimit) return false;
 		Data.Reserve(HeadEnd + int32(Asked.Length));
 	}
-	if (bStop) return false;
+	if (bStop || !bOpen) return false;
 	Asked.Body.Append(Data.GetData() + HeadEnd, int32(Asked.Length));
 	return true;
 }
