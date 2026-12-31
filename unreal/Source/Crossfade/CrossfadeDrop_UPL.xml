@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The player takes the headset off to drop songs from a PC. Keep it and its Wi-Fi running for a few minutes. -->
+    <androidManifestUpdates>
+        <addPermission android:name="android.permission.WAKE_LOCK"/>
+    </androidManifestUpdates>
+    <gameActivityClassAdditions>
+        <insert><![CDATA[
+    private android.os.PowerManager.WakeLock crossfadeAwake;
+    private android.net.wifi.WifiManager.WifiLock crossfadeWifi;
+    private final android.os.Handler crossfadeSleep = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    public void AndroidThunkJava_CrossfadeStayAwake(final int seconds) {
+        crossfadeSleep.post(new Runnable() { public void run() {
+            try {
+                if (crossfadeAwake == null) {
+                    android.content.Context app = getApplicationContext();
+                    crossfadeAwake = ((android.os.PowerManager) app.getSystemService(POWER_SERVICE))
+                        .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "crossfade:songs");
+                    crossfadeAwake.setReferenceCounted(false);
+                    crossfadeWifi = ((android.net.wifi.WifiManager) app.getSystemService(WIFI_SERVICE))
+                        .createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "crossfade:songs");
+                    crossfadeWifi.setReferenceCounted(false);
+                }
+                crossfadeSleep.removeCallbacksAndMessages(null);
+                crossfadeAwake.acquire(seconds * 1000L);
+                crossfadeWifi.acquire();
+                crossfadeSleep.postDelayed(new Runnable() { public void run() {
+                    if (crossfadeWifi.isHeld()) crossfadeWifi.release();
+                } }, seconds * 1000L);
+            } catch (Exception e) { android.util.Log.w("Crossfade", "Can't stay awake", e); }
+        } });
+    }
+        ]]></insert>
+    </gameActivityClassAdditions>
+    <proguardAdditions>
+        <insert>-keepclassmembers class com.epicgames.unreal.GameActivity { public void AndroidThunkJava_CrossfadeStayAwake(int); }</insert>
+    </proguardAdditions>
+</root>

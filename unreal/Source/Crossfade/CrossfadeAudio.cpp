@@ -335,6 +335,16 @@ bool FCrossfadeAudio::Save(const FString& Path, const std::vector<int16>& Stereo
 #endif
 }
 
+const TSet<FString>& FCrossfadeAudio::Formats()
+{
+#if PLATFORM_ANDROID
+	static const TSet<FString> All = { TEXT("mp3"), TEXT("m4a"), TEXT("mp4"), TEXT("aac"), TEXT("wav"), TEXT("flac"), TEXT("ogg"), TEXT("opus"), TEXT("webm") };
+#else
+	static const TSet<FString> All = { TEXT("wav") };
+#endif
+	return All;
+}
+
 TArray<FString> FCrossfadeAudio::FindSongs()
 {
 	TArray<FString> Files;
@@ -345,12 +355,10 @@ TArray<FString> FCrossfadeAudio::FindSongs()
 		while (const dirent* Entry = readdir(Folder)) Files.Add(UTF8_TO_TCHAR(Entry->d_name));
 		closedir(Folder);
 	}
-	const TSet<FString> Formats = { TEXT("mp3"), TEXT("m4a"), TEXT("mp4"), TEXT("aac"), TEXT("wav"), TEXT("flac"), TEXT("ogg"), TEXT("opus"), TEXT("webm") };
 #else
 	IFileManager::Get().FindFiles(Files, *(MusicFolder() / TEXT("*.wav")), true, false);
-	const TSet<FString> Formats = { TEXT("wav") };
 #endif
-	Files.RemoveAll([&](const FString& F) { return F.StartsWith(TEXT(".")) || !Formats.Contains(FPaths::GetExtension(F).ToLower()); });
+	Files.RemoveAll([&](const FString& F) { return F.StartsWith(TEXT(".")) || !Formats().Contains(FPaths::GetExtension(F).ToLower()); });
 	Files.Sort([](const FString& A, const FString& B) { return TitleOf(A) < TitleOf(B); });
 	return Files;
 }

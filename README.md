@@ -10,7 +10,7 @@ CROSSFADE is a VR rhythm game for Meta Quest, made with Unreal Engine 5.9. It pl
 
 1. [Enable Developer Mode and connect your Quest over USB](docs/quest.md#set-up-the-headset). Allow USB debugging in the headset.
 2. Download the APK from the [latest release](https://github.com/MRIIOT/crossfade/releases/latest). From the download folder, run `adb install -r CROSSFADE-1.3.0-Quest.apk`. You can also [build it from source](#build-from-source).
-3. Open **CROSSFADE** under **Unknown Sources**. The APK contains no songs. Select **+ Add Music** to start your library.
+3. Open **CROSSFADE** under **Unknown Sources**. The APK contains no songs. [Drop songs from your PC](#songs) to start your library.
 
 **Upgrading from the previous name?** Android installs `com.crossfade.game` as a separate app. Your earlier install keeps its music and settings. [Copy your saved tracks](docs/quest.md#bring-your-library-across) before uninstalling it.
 
@@ -41,7 +41,7 @@ For lyrics, the swear filter and karaoke, run `pwsh tools/get-models.ps1` (Windo
 | Trigger | Select |
 | Thumbstick | Scroll through the library. Push farther to scroll faster |
 | A, X or the left Menu button | Pause and resume. A and X also select in menus |
-| B or Y | Back out of search, cancel a transfer, open or close the tuning desk during a song, or return to the library from pause or results |
+| B or Y | Open or close the tuning desk during a song, or return to the library from pause or results |
 
 Open **Settings** from the song list, a song's own screen or a pause. Everything but **Voice & words** can change in the middle of a song. Those options are worked in as a song loads, so choose them before you play.
 
@@ -114,15 +114,11 @@ With swing scoring, each cut earns up to 100 points: 40 for timing, 40 for the s
 
 ## Songs
 
-A fresh library shows **+ Add Music**. Select it, type a song or artist on the controller keyboard, then select a cover to check its title, artist and duration. Choose **Save to Quest** for music you have permission to download. **Back to results** keeps your search. To remove any song, select its record and confirm **Delete**.
+**Drop songs from a PC or phone.** The main screen shows an address such as `http://192.168.1.42:8080`. Open it in a browser on the same Wi-Fi and drop your music files on the page. They appear in the song list by themselves, even while you play. Keep the game open until they are across. If the headset sleeps, sending carries on when the game is back. The page can add and list songs, not delete them, and anyone on your Wi-Fi can use it while it is on. The switch beside the address turns it off, and the game remembers that. To remove a song, select its record in the headset and confirm **Delete**.
 
-In **All songs**, choose **Recent** to put each new download or played song at the front. Previewing a song leaves the order unchanged. Other sort options are **Added**, **Title**, **Artist** and **Genre**. Select an artist or genre on the left to see its songs. The thumbstick turns pages. Your choice also orders the records on the main menu. Artists come from the song's name. For genres, the game sends each song's artist and title to Apple's public song search once, while the menu is open.
+In **All songs**, choose **Recent** to put each new or played song at the front. Previewing a song leaves the order unchanged. Other sort options are **Added**, **Title**, **Artist** and **Genre**. Select an artist or genre on the left to see its songs. The thumbstick turns pages. Your choice also orders the records on the main menu. Artists come from the song's name. For genres, the game sends each song's artist and title to Apple's public song search once, while the menu is open.
 
-| Search | Save to Quest |
-|---|---|
-| ![Search results and keyboard](docs/menu/orbit/search.jpg) | ![Selected song with cover and save button](docs/menu/orbit/ready-to-download.jpg) |
-
-Songs must be at least five seconds long. The Quest library lists saved downloads. The headset can decode MP3, M4A, MP4, AAC, WAV, FLAC, OGG, Opus and WebM files, depending on its codecs.
+Songs must be at least five seconds long. The headset can decode MP3, M4A, MP4, AAC, WAV, FLAC, OGG, Opus and WebM files, depending on its codecs.
 
 The game finds the beat of new songs while the menu is open, or when you first load one, and saves it. After that a song only needs its first few seconds decoded before it can start. It also finds where the music itself starts and stops, and leaves out 4 to 60 seconds of talking or silence at either end, as music videos often have. It targets 80–160 beats per minute, may use half or double time, and follows swing and small tempo changes. Quiet or rhythmically ambiguous music can give imperfect results. The game corrects for the headset's own audio delay. With Bluetooth headphones, raise **Beat delay** if blocks arrive before the sound.
 

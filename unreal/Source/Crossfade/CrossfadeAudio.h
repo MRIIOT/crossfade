@@ -47,6 +47,8 @@ public:
 
 	static FString MusicFolder();
 	static TArray<FString> FindSongs();
+	/** The kinds of file that can be played, in lower case. */
+	static const TSet<FString>& Formats();
 	/** When a song was saved, in seconds since 1970. */
 	static int64 AddedAt(const FString& File);
 	static FString TitleOf(const FString& File);

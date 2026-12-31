@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add songs to CROSSFADE</title>
+<link rel="icon" href="icon.png">
+<style>
+@font-face{font-family:Roboto;font-weight:400;src:url(regular.woff)}
+@font-face{font-family:Roboto;font-weight:700;src:url(bold.woff)}
+:root{color-scheme:dark;--night:#02020c;--ink:#10112e;--line:#2b2c5c;--cyan:#52f4ff;--snow:#f6faff;--lilac:#bec4f1;--pink:#ff42b0;--amber:#ffb03a}
+*{box-sizing:border-box;margin:0}
+body{background:var(--night);color:var(--snow);font:400 17px/1.45 Roboto,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px 24px;flex-wrap:wrap;padding:20px clamp(16px,4vw,56px) 0}
+header img{width:210px;display:block;mix-blend-mode:lighten}
+.link{display:flex;align-items:center;gap:10px;color:var(--lilac)}
+.link i{width:10px;height:10px;border-radius:50%;background:var(--cyan);box-shadow:0 0 12px var(--cyan);flex:none}
+.asleep .link i{background:var(--amber);box-shadow:0 0 12px var(--amber)}
+main{flex:1;width:100%;max-width:1440px;margin:0 auto;padding:12px clamp(16px,4vw,56px) 56px;display:grid;grid-template-columns:minmax(340px,5fr) 7fr;gap:32px clamp(32px,5vw,80px);align-items:start}
+.drop{text-align:center;position:sticky;top:12px}
+.deck{position:relative;width:min(100%,430px);aspect-ratio:1;margin:0 auto;display:block;border:0;background:none;color:inherit;font:inherit;cursor:pointer;border-radius:50%}
+.deck canvas{position:absolute;inset:0;width:100%;height:100%}
+.deck img{position:absolute;inset:13%;width:74%;height:74%;transition:transform .25s}
+.deck span{position:absolute;inset:35%;border-radius:50%;background:var(--ink);border:2px solid var(--lilac);display:grid;place-items:center;font-weight:700;font-size:32px;font-variant-numeric:tabular-nums}
+.deck svg{width:46%}
+.deck:hover span,.over .deck span{border-color:var(--cyan);color:var(--cyan)}
+.over .deck img{transform:scale(1.07)}
+.busy .deck img{animation:spin 1.8s linear infinite}
+@keyframes spin{to{rotate:360deg}}
+h1{font-size:clamp(28px,3vw,38px);line-height:1.15;text-wrap:balance}
+.drop p{color:var(--lilac);max-width:36ch;margin:10px auto 20px;text-wrap:pretty}
+.pick{font:700 18px Roboto,sans-serif;color:var(--snow);background:var(--ink);border:2px solid var(--cyan);border-radius:99px;padding:12px 28px;cursor:pointer}
+.pick:hover{background:var(--cyan);color:var(--night)}
+:focus-visible{outline:3px solid var(--snow);outline-offset:4px}
+.asleep .deck,.asleep .pick{opacity:.4;pointer-events:none}
+h2{font-size:22px;display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding-top:22px;margin-bottom:20px}
+h2 small{font-weight:400;font-size:16px;color:var(--lilac)}
+.notes{list-style:none;padding:0;display:grid;gap:8px}
+.notes li{display:flex;justify-content:space-between;align-items:center;gap:16px;background:#2b0b2b;border-radius:12px;padding:10px 8px 10px 16px;overflow-wrap:anywhere}
+.notes li:last-child{margin-bottom:20px}
+.notes button{border:0;background:none;color:var(--snow);font:700 16px Roboto,sans-serif;padding:8px 12px;cursor:pointer;border-radius:8px;flex:none}
+.notes button:hover{background:#511748}
+.shelf{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:26px 18px}
+.shelf li{text-align:center;min-width:0}
+.disc{position:relative;width:100%;max-width:150px;aspect-ratio:1;margin:0 auto 10px;border-radius:50%;padding:5px;background:conic-gradient(var(--cyan) calc(var(--p,0)*1%),transparent 0)}
+.disc .v{position:relative;width:100%;display:block}
+.disc .w{position:absolute;inset:23%;width:54%;height:54%;border-radius:50%;object-fit:cover}
+.disc::before{content:"";position:absolute;inset:5px;border-radius:50%;background:var(--ink)}
+.wait .disc img,.send .disc img{filter:brightness(.45)}
+.send .disc{background:conic-gradient(var(--cyan) calc(var(--p,0)*1%),var(--line) 0)}
+.fresh .disc{box-shadow:0 0 26px 2px #52f4ff99;background:var(--cyan)}
+.name{font-weight:700;font-size:16px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.state{font-size:15px;color:var(--lilac);font-variant-numeric:tabular-nums}
+.send .state,.fresh .state{color:var(--cyan)}
+.none{color:var(--lilac);max-width:40ch}
+.edge{position:fixed;inset:0;border:4px solid var(--cyan);box-shadow:inset 0 0 70px #52f4ff66;opacity:0;pointer-events:none;transition:opacity .15s}
+.over .edge{opacity:1}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr)}.drop{position:static}.deck{width:min(78%,320px)}.shelf{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}}
+@media(prefers-reduced-motion:reduce){.busy .deck img{animation:none}.deck img{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <img src="logo.webp" alt="CROSSFADE">
+  <div class="link" role="status"><i></i><span id="link"></span></div>
+</header>
+<main>
+  <section class="drop">
+    <button class="deck" id="deck" aria-label="Choose music files">
+      <canvas id="ring" width="860" height="860"></canvas>
+      <img src="vinyl.webp" alt="">
+      <span id="hub"></span>
+    </button>
+    <h1 id="title"></h1>
+    <p id="hint"></p>
+    <button class="pick" id="pick">Choose files</button>
+    <input type="file" id="files" multiple hidden>
+  </section>
+  <section>
+    <h2><span>On your Quest</span><small id="count"></small></h2>
+    <ul class="notes" id="notes" aria-live="polite"></ul>
+    <ul class="shelf" id="shelf"></ul>
+    <p class="none" id="none" hidden>No songs yet. The first one you drop shows up here and in the headset.</p>
+  </section>
+</main>
+<div class="edge"></div>
+<script>
+const $ = id => document.getElementById(id), body = document.body
+const Piece = 4 << 20
+const plus = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 2h5v7.5H22v5h-7.5V22h-5v-7.5H2v-5h7.5z" fill="currentColor"/></svg>'
+const still = matchMedia('(prefers-reduced-motion:reduce)').matches
+const wait = ms => new Promise(done => setTimeout(done, ms))
+let library = [], kinds = null    // What the Quest has, and can play
+let queue = [], batch = []        // Songs still to send, oldest first, and everything since the last quiet moment
+let fresh = new Set(), over = false, away = false, met = false, sending = false, depth = 0
+
+function note(text) {
+  const li = document.createElement('li'), b = document.createElement('button')
+  li.append(Object.assign(document.createElement('span'), { textContent: text }), b)
+  b.textContent = 'OK'
+  b.onclick = () => li.remove()
+  $('notes').append(li)
+}
+const nameOf = file => file.replace(/\.[^.]*$/, '').replace(/\s*\[[^\]\s]{1,64}\]$/, '')
+function add(files) {
+  if (!queue.length) batch = []
+  for (const file of files) {
+    const dot = file.name.lastIndexOf('.'), kind = file.name.slice(dot + 1).toLowerCase()
+    if (dot < 1 || (kinds && !kinds.includes(kind))) note(`“${file.name}” isn’t a music file CROSSFADE can play.`)
+    else if (!file.size) note(`“${file.name}” is empty.`)
+    else if (library.some(s => s.file === file.name)) note(`“${nameOf(file.name)}” is already on your Quest.`)
+    else if (!queue.some(s => s.file.name === file.name)) {
+      const song = { file, title: nameOf(file.name), size: file.size, sent: 0, state: 'wait' }
+      queue.push(song); batch.push(song)
+    }
+  }
+  draw()
+  send()
+}
+function part() {
+  const total = batch.reduce((n, s) => n + s.size, 0)
+  return total ? batch.reduce((n, s) => n + s.sent, 0) / total : 0
+}
+
+async function look() {
+  try {
+    const reply = await fetch('songs', { signal: AbortSignal.timeout(5000), cache: 'no-store' })
+    if (!reply.ok) throw 0
+    const now = await reply.json()
+    library = now.songs; kinds = now.kinds; away = false; met = true
+    $('files').accept = kinds.map(k => '.' + k).join()
+  } catch { away = true }
+  draw()
+}
+// Fails if the Quest can't be reached. Otherwise gives its answer, even when that is no.
+const post = (song, piece) => new Promise((done, fail) => {
+  const ask = new XMLHttpRequest(), from = song.sent
+  ask.open('POST', `add?name=${encodeURIComponent(song.file.name)}&at=${from}&size=${song.size}`)
+  ask.setRequestHeader('X-Crossfade', '1')
+  let heard = Date.now()
+  const watch = setInterval(() => { if (Date.now() - heard > 20000) ask.abort() }, 1000)
+  ask.upload.onprogress = e => { heard = Date.now(); song.sent = from + Math.min(e.loaded, piece.byteLength); draw() }
+  ask.onloadend = () => {
+    clearInterval(watch)
+    song.sent = from
+    try { done(JSON.parse(ask.responseText)) } catch { fail() }
+  }
+  ask.send(piece)
+})
+const refusals = {
+  have: s => `“${s.title}” is already on your Quest.`,
+  kind: s => `“${s.file.name}” isn’t a music file CROSSFADE can play.`,
+  large: s => `“${s.title}” is over 1 GB, which is too big.`,
+  full: s => `Your Quest is too full for “${s.title}”. Delete something on it, then drop the song again.`,
+  save: s => `Your Quest couldn’t save “${s.title}”. Drop it again to retry.`
+}
+async function send() {
+  if (sending) return
+  sending = true
+  while (queue.length) {
+    const song = queue[0]
+    if (away) { await wait(500); continue }
+    song.state = 'send'
+    draw()
+    let piece, reply
+    try { piece = await song.file.slice(song.sent, song.sent + Piece).arrayBuffer() }
+    catch { note(`Couldn’t read “${song.file.name}”. If it’s a folder, open it and drop the songs inside.`); drop(song); continue }
+    try { reply = await post(song, piece) }
+    catch { await look(); if (!away) await wait(1000); continue }
+    if (reply.error) { note((refusals[reply.error] || (s => `“${s.title}” couldn’t be added.`))(song)); drop(song); continue }
+    song.sent = reply.at
+    if (reply.file) { fresh.add(reply.file); await look(); queue.shift() }
+    draw()
+  }
+  sending = false
+  draw()
+}
+function drop(song) {
+  queue = queue.filter(s => s !== song)
+  batch = batch.filter(s => s !== song)
+  draw()
+}
+
+function draw() {
+  const left = queue.length
+  body.classList.toggle('over', over)
+  body.classList.toggle('busy', left > 0 && !away)
+  body.classList.toggle('asleep', away)
+  $('link').textContent = away ? 'Can’t reach your Quest' : met ? 'Connected to your Quest' : 'Connecting…'
+  $('title').textContent = away ? 'Open CROSSFADE on your Quest' : over ? 'Let go to add them' : left ? `Sending ${left} ${left === 1 ? 'song' : 'songs'}` : 'Drop your songs here'
+  $('hint').textContent = away ? `It may be asleep, or the song page may be switched off on the main screen. ${left ? 'Sending carries on' : 'This page connects'} by itself once it’s back.`
+    : left ? 'Keep this page open and CROSSFADE running until they’re all across.' : 'They show up in your song list in the headset. MP3, M4A, WAV, FLAC and OGG all work.'
+  const hub = left ? Math.floor(part() * 100) + '%' : plus
+  if ($('hub').dataset.now !== hub) $('hub').innerHTML = $('hub').dataset.now = hub
+  $('count').textContent = library.length ? `${library.length} ${library.length === 1 ? 'song' : 'songs'}` : ''
+  const rows = [...queue].reverse().filter(s => !library.some(l => l.file === s.file.name)).concat(library)
+  $('none').hidden = !met || rows.length > 0
+  while ($('shelf').children.length > rows.length) $('shelf').lastChild.remove()
+  rows.forEach((s, i) => {
+    let li = $('shelf').children[i]
+    if (!li) {
+      li = document.createElement('li')
+      li.innerHTML = '<div class="disc"><img class="w" alt=""><img class="v" src="vinyl.webp" alt=""></div><div class="name"></div><div class="state"></div>'
+      $('shelf').append(li)
+    }
+    const p = s.size ? Math.floor(s.sent / s.size * 100) : 0, art = s.cover ? 'cover/' + s.cover : `wave${s.art ?? s.size % 4}.webp`
+    li.className = s.state || (fresh.has(s.file) ? 'fresh' : '')
+    li.firstChild.style.setProperty('--p', p)
+    const w = li.querySelector('.w')
+    if (w.dataset.now !== art) { w.src = w.dataset.now = art; w.onerror = () => { w.onerror = null; w.src = `wave${s.art ?? 0}.webp` } }
+    li.children[1].textContent = li.children[1].title = s.title
+    li.children[2].textContent = s.state === 'wait' ? 'Waiting' : s.state === 'send' ? (away ? 'Paused at ' : 'Sending ') + p + '%' : fresh.has(s.file) ? 'Ready to play' : ''
+  })
+}
+// The logo's equalizer doubles as the progress ring
+const pen = $('ring').getContext('2d')
+const stops = [[0,[150,70,255]],[.2,[235,70,255]],[.3,[255,66,140]],[.38,[255,150,30]],[.62,[255,150,30]],[.7,[82,244,255]],[.9,[60,170,255]],[1,[150,70,255]]]
+function tint(t) {
+  let k = 0; while (t > stops[k + 1][0]) k++
+  const [a, A] = stops[k], [b, B] = stops[k + 1], f = (t - a) / (b - a)
+  return A.map((v, i) => Math.round(v + (B[i] - v) * f)).join()
+}
+function ring(now) {
+  const busy = queue.length > 0, done = part(), n = 132, t = still ? 0 : now / 1000
+  pen.clearRect(0, 0, 860, 860); pen.lineWidth = 7; pen.lineCap = 'round'
+  for (let i = 0; i < n; i++) {
+    const at = i / n, a = at * Math.PI * 2 - Math.PI / 2, lit = !away && (over || !busy || at < done)
+    const beat = .5 + .5 * Math.sin(i * 1.7 + t * 2.1) * Math.sin(i * .61 - t * 1.3)
+    const h = away ? 5 : over ? 24 + 58 * beat : busy ? (lit ? 16 + 48 * beat : 6) : 9 + 26 * beat
+    pen.strokeStyle = `rgba(${tint(at)},${lit ? 1 : .28})`
+    pen.beginPath()
+    pen.moveTo(430 + Math.cos(a) * 334, 430 + Math.sin(a) * 334)
+    pen.lineTo(430 + Math.cos(a) * (334 + h), 430 + Math.sin(a) * (334 + h))
+    pen.stroke()
+  }
+}
+function frame(now) { ring(now); requestAnimationFrame(frame) }
+
+const carriesFiles = e => [...e.dataTransfer?.types ?? []].includes('Files')
+addEventListener('dragenter', e => { if (!carriesFiles(e)) return; e.preventDefault(); depth++; over = !away; draw() })
+addEventListener('dragleave', e => { if (carriesFiles(e) && --depth <= 0) { depth = 0; over = false; draw() } })
+addEventListener('dragover', e => { if (carriesFiles(e)) e.preventDefault() })
+addEventListener('drop', e => { if (!carriesFiles(e)) return; e.preventDefault(); depth = 0; over = false; add(e.dataTransfer.files) })
+addEventListener('beforeunload', e => { if (queue.length) e.preventDefault() })
+$('deck').onclick = $('pick').onclick = () => $('files').click()
+$('files').onchange = e => { add([...e.target.files]); e.target.value = '' }
+draw()
+requestAnimationFrame(frame)
+;(async () => { for (;;) { await look(); await wait(2000) } })()
+</script>
+</body>
+</html>

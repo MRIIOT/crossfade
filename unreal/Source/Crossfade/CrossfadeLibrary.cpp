@@ -37,6 +37,8 @@ FString ShortLabel(const FString& Value, int32 Limit)
 
 void ACrossfadePawn::RefreshLibrary(const FString& NewFile)
 {
+	// Songs dropped on the web page. Take these first, so that every one of them is in the folder by the time it is read.
+	const TArray<FString> Dropped = SongPage ? SongPage->TakeNew() : TArray<FString>();
 	TArray<FString> Files = FCrossfadeAudio::FindSongs();
 	// Keep the source's returned filenames in save order across restarts.
 	TArray<FString> Order;
@@ -46,6 +48,13 @@ void ACrossfadePawn::RefreshLibrary(const FString& NewFile)
 	{
 		Order.Remove(NewFile);
 		Order.Insert(NewFile, 0);
+	}
+	for (const FString& File : Dropped)
+	{
+		if (!Files.Contains(File)) continue;
+		Order.Remove(File);
+		Order.Insert(File, 0);
+		PrepSkip.Remove(File);
 	}
 	// Recover earlier downloads made before the menu kept its own index.
 	for (const FString& File : Files)
@@ -65,6 +74,49 @@ void ACrossfadePawn::RefreshLibrary(const FString& NewFile)
 #endif
 	SortSongs();
 	ClearCovers();
+	if (SongPage) SongPage->Publish(Songs);
+}
+
+void ACrossfadePawn::TakeDropped()
+{
+	const FString First = FirstSong > 0 && Songs.IsValidIndex(FirstSong) ? Songs[FirstSong] : FString();
+	const int32 Had = Songs.Num();
+	RefreshLibrary();
+	if (Songs.Num() == Had) return;
+	FirstSong = FMath::Clamp(First.IsEmpty() ? 0 : Songs.Find(First), 0, FMath::Max(0, Songs.Num() - LibrarySize));
+	MenuKey.Empty();
+	Audio->Cue(TEXT("Saved"), .4f);
+	if (Selected.IsEmpty() && !bSettings) Select(Songs[0]);
+}
+
+// Whether the main screen offers the search. Without it, songs come from the song page.
+static constexpr bool bShowAddMusic = false;
+
+void ACrossfadePawn::DrawAddress(double Y)
+{
+	const FString Address = SongPage ? SongPage->Address() : FString();
+	const bool bNetwork = SongPage && SongPage->HasNetwork();
+	FString Lead = !bSongPage ? TEXT("Song page is off") : !bNetwork ? TEXT("Connect to Wi-Fi to add songs from your PC") : Songs.IsEmpty() ? TEXT("Drop songs from your PC at") : TEXT("Add songs from your PC:");
+	if (bShowAddMusic && bSongPage && bNetwork && Songs.IsEmpty()) Lead = TEXT("or drop songs from your PC at");
+	if (!Address.IsEmpty()) Lead += TEXT("  ");
+	constexpr double Size = 28, Rail = 84, Gap = 26;
+	const double First = SCrossfadePanel::WidthOf(Lead, Size), Second = Address.IsEmpty() ? 0 : SCrossfadePanel::WidthOf(Address, Size);
+	const double Wide = First + Second + Gap + Rail, X = 640 - Wide / 2, At = X + Wide - Rail / 2;
+	Menu.Box(X - 36, Y - 29, Wide + 54, 58, Ink, 29);
+	Menu.Text(Lead, X, Y, Size, Address.IsEmpty() ? Lilac : Snow, 0, 0);
+	if (!Address.IsEmpty()) Menu.Text(Address, X + First, Y, Size, Cyan, 0, 0);
+	// The switch
+	const bool bHover = Menu.Hover(At - 62, Y - 36, 124, 72);
+	Menu.Box(At - Rail / 2, Y - 21, Rail, 42, bHover ? Snow : bSongPage ? Cyan : Lilac, 21);
+	Menu.Box(At - Rail / 2 + 3, Y - 18, Rail - 6, 36, bSongPage ? Violet : Ink, 18);
+	Menu.Box(At + (bSongPage ? 21 : -21) - 14, Y - 14, 28, 28, bSongPage ? Snow : Lilac, 14);
+	Menu.Target(TEXT("Song page"), At, Y, 124, 72, [this]
+	{
+		bSongPage = !bSongPage;
+		if (SongPage) SongPage->Open(bSongPage);
+		SavePrefs();
+		MenuKey.Empty();
+	});
 }
 
 void ACrossfadePawn::DeleteSong()
@@ -379,22 +431,35 @@ void ACrossfadePawn::DrawLibrary()
 	if (Songs.IsEmpty())
 	{
 		// Make the first action easy to hit, including after removing the last song.
-		const bool Hot = C.Hover(430, 267, 420, 300);
-		Record(640, 360, 235, {}, false, Hot);
+		const bool Hot = bShowAddMusic && C.Hover(430, 267, 420, 300);
+		Record(640, 360, 235, bShowAddMusic ? FString() : TEXT("Empty"), false, Hot); // The plus sign belongs to the button
+		if (!bShowAddMusic)
+		{
+			C.Box(488, 488, 304, 68, Ink, 34);
+			C.Text(TEXT("No songs yet"), 640, 522, 38, Snow);
+			DrawAddress(617);
+			if (!Message.IsEmpty()) C.Text(Message, 640, 690, 27, Snow, 940);
+			return;
+		}
 		C.Box(484, 484, 312, 76, Hot ? Snow : Cyan, 38);
 		C.Box(488, 488, 304, 68, Hot ? Violet : Ink, 34);
 		C.Text(TEXT("Add Music"), 640, 522, 38, Snow);
 		C.Target(TEXT("Add Music"), 640, 417, 420, 300, [this] { ToggleSearch(); });
 		C.Box(378, 589, 524, 56, Ink, 28);
 		C.Text(Message.IsEmpty() ? TEXT("Search for a song to get started") : Message, 640, 617, 27, Snow, 490);
+		DrawAddress(690);
 		return;
 	}
+	DrawAddress(834);
 	// Keep search accessible from every scroll position without using a song slot.
-	const bool bAddHover = C.Hover(26, 28, 282, 110);
-	Record(85, 83, 102, {}, false, bAddHover);
-	C.Box(135, 53, 174, 60, Ink, 30);
-	C.Text(TEXT("Add Music"), 221, 83, 28, bAddHover ? Cyan : Snow);
-	C.Target(TEXT("Add Music"), 167, 83, 282, 110, [this] { ToggleSearch(); });
+	if (bShowAddMusic)
+	{
+		const bool bAddHover = C.Hover(26, 28, 282, 110);
+		Record(85, 83, 102, {}, false, bAddHover);
+		C.Box(135, 53, 174, 60, Ink, 30);
+		C.Text(TEXT("Add Music"), 221, 83, 28, bAddHover ? Cyan : Snow);
+		C.Target(TEXT("Add Music"), 167, 83, 282, 110, [this] { ToggleSearch(); });
+	}
 
 	const int32 Count = FMath::Min(LibrarySize, Songs.Num()-FirstSong);
 	for (int32 I = 0; I < Count; I++)
