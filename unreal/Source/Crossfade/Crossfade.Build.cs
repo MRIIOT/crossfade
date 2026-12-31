@@ -10,7 +10,7 @@ public class Crossfade : ModuleRules
 		bUseUnity = false;
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput" });
 		PrivateDependencyModuleNames.AddRange(new string[] {
-			"ImageCore", "Slate", "SlateCore", "UMG", "HeadMountedDisplay", "XRBase", "OpenXRHMD", "ProceduralMeshComponent", "HTTP", "Json" });
+			"ImageCore", "Slate", "SlateCore", "UMG", "HeadMountedDisplay", "XRBase", "OpenXRHMD", "ProceduralMeshComponent", "HTTP", "Json", "Sockets" });
 		RuntimeDependencies.Add("$(ProjectDir)/Art/Crossfade.png", StagedFileType.UFS);
 		// The speech and voice models are optional. tools/get-models.ps1 fetches them.
 		string Libraries = Path.GetFullPath(Path.Combine(ModuleDirectory, "../../ThirdParty"));
@@ -34,6 +34,7 @@ public class Crossfade : ModuleRules
 		{
 			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "CrossfadePreview_UPL.xml"));
 			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "CrossfadeIcon_UPL.xml"));
+			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "CrossfadeDrop_UPL.xml"));
 			if (bSpleeter) AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "CrossfadeModels_UPL.xml"));
 			PublicSystemLibraries.AddRange(new string[] { "aaudio", "mediandk" });
 		}

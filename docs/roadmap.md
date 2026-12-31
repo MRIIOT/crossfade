@@ -27,6 +27,7 @@ each change. "Tested" means checked on a PC, unless it says headset.
 | Worlds | Tested on PC | Nightfall, Neon City, Aurora, Deep Reef and Sky Temple. A new one for each song, or one the player picks |
 | Saber colors | Tested on PC | A color for each saber and its blocks |
 | All songs | Tested on PC | Recent puts new downloads and played tracks first. Also sort by date added, title, artist or genre, or browse groups |
+| Song page | Tested on PC | A web page served by the game. Files dropped on it from a PC or phone appear in the song list |
 | Ribbons | Tested on PC | Trails run from one block to the saber's next one |
 | Drum patterns | Tested on PC | Blocks follow the song's own drums and its singing, and both sabers take the heaviest beats |
 | Tap the beat | Tested | 16 taps correct a song's beat, and are remembered |
@@ -44,6 +45,7 @@ each change. "Tested" means checked on a PC, unless it says headset.
 - Frame rate in each world, and swinging the bigger, wider blocks
 - Tapping the beat by hand, on a song that feels off
 - Equalizer timing when switching previews or waking the headset
+- Dropping songs over Wi-Fi: speed, with the headset off, and frame rate when they arrive during a song
 
 ## Ideas
 
@@ -52,4 +54,3 @@ each change. "Tested" means checked on a PC, unless it says headset.
 - Blocks that land on sung words
 - Listening again after the filter, to catch words it missed
 - Drums that drop out when you miss
-- Songs sent from a PC over Wi-Fi

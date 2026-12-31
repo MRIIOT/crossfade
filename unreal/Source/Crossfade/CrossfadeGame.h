@@ -12,6 +12,7 @@
 #include "CrossfadeLights.h"
 #include "CrossfadePanel.h"
 #include "CrossfadeMusic.h"
+#include "CrossfadeDrop.h"
 #include "CrossfadeGame.generated.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogCrossfade, Log, All);
@@ -100,6 +101,9 @@ private:
 	void DrawHud(double Time);
 
 	void RefreshLibrary(const FString& NewFile = FString());
+	/** Show songs that were dropped on the web page, without moving what the player is looking at. */
+	void TakeDropped();
+	void DrawAddress(double Y);
 	void DeleteSong();
 	/** Clear everything learned about the selected song. Its scores stay. */
 	void RelearnSong();
@@ -304,6 +308,7 @@ private:
 	TFuture<std::shared_ptr<FCrossfadeTrack>> Pending;
 	TUniquePtr<crossfade::Game> Game;
 	TUniquePtr<FCrossfadeSource> Music;
+	TUniquePtr<FCrossfadeDrop> SongPage;
 	TArray<FString> Songs;
 	TMap<FString, FCrossfadeSong> Shelves;
 	TSharedPtr<class IHttpRequest, ESPMode::ThreadSafe> GenreRequest;

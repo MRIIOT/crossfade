@@ -166,7 +166,12 @@ void ACrossfadePawn::BeginPlay()
 	SetActorLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
 	UHeadMountedDisplayFunctionLibrary::SetTrackingOrigin(EHMDTrackingOrigin::Local);
 	FCoreDelegates::VRHeadsetRecenter.AddWeakLambda(this, [this] { bCentered = false; Pause(); });
-	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddWeakLambda(this, [this] { Pause(); });
+	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddWeakLambda(this, [this]
+	{
+		Pause();
+		// The player may be on the way to a PC with the page's address.
+		if (Mode == EMode::Menu && SongPage && !SongPage->Address().IsEmpty()) FCrossfadeDrop::StayAwake(300);
+	});
 
 	const TCHAR* Names[ButtonCount] = { TEXT("IA_TriggerLeft"), TEXT("IA_TriggerRight"), TEXT("IA_Pause"), TEXT("IA_Back"), TEXT("IA_Menu") };
 	for (int32 I = 0; I < ButtonCount; I++)
@@ -299,10 +304,11 @@ void ACrossfadePawn::BeginPlay()
 	if (Brand)
 	{
 		// Extend above the library while keeping its original center at the laser plane origin.
-		constexpr float Top = 160;
-		MenuCard->SetDrawSize(MenuPixels + FVector2D(0, Top));
-		MenuCard->SetPivot(FVector2D(.5, (MenuPixels.Y * .5 + Top) / (MenuPixels.Y + Top)));
-		MenuCard->SetSlateWidget(SNew(SBox).Padding(FMargin(0, Top, 0, 0))[MenuPanel.ToSharedRef()]);
+		// The space below is for the song page's address.
+		constexpr float Top = 160, Bottom = 70;
+		MenuCard->SetDrawSize(MenuPixels + FVector2D(0, Top + Bottom));
+		MenuCard->SetPivot(FVector2D(.5, (MenuPixels.Y * .5 + Top) / (MenuPixels.Y + Top + Bottom)));
+		MenuCard->SetSlateWidget(SNew(SBox).Padding(FMargin(0, Top, 0, Bottom))[MenuPanel.ToSharedRef()]);
 	}
 	HudCard = AddPanel(HudPanel, HudPixels, 2.94, 0.93, 2.70);
 	// Below the score, and above where any block flies.
@@ -319,6 +325,7 @@ void ACrossfadePawn::BeginPlay()
 
 	FCrossfadeWords::Retime();
 	Music = FCrossfadeSource::Open();
+	SongPage = MakeUnique<FCrossfadeDrop>();
 	Home();
 #if !UE_BUILD_SHIPPING
 	// Development only: plays by itself, to test timing and rendering unattended.
@@ -369,6 +376,7 @@ void ACrossfadePawn::EndPlay(const EEndPlayReason::Type Reason)
 {
 	Audio->Preview();
 	Music.Reset();
+	SongPage.Reset();
 	ClearCovers();
 	if (PrepStop) *PrepStop = true;
 	if (PrepPending.IsValid()) PrepPending.Wait();
@@ -1403,6 +1411,8 @@ void ACrossfadePawn::Tick(float Dt)
 	}
 
 	if (Mode == EMode::Menu) Audio->HushPreview(PreviewSwears);
+	SongPage->bGentle = Mode == EMode::Playing;
+	if (Mode == EMode::Menu && SongPage->HasNew() && !bSearching && !bDeleting) TakeDropped();
 	if ((bStartAgain || (Mode == EMode::Loading && bStartWhenReady)) && Track && !SlowPending.IsValid() && Waiting().IsEmpty()) Start();
 	Prepare();
 	if (Words)
@@ -2116,6 +2126,7 @@ void ACrossfadePawn::DrawMenu()
 	Key += FString::Printf(TEXT("|%d|%d|%d|%d|%d|%d|%d|%d|%d|%s"), bModelPage + 2 * bLookPage, World, Dyed[0], Dyed[1], Models.Words, Models.Voice, Models.Swears, Models.bLyrics, Models.bKaraoke, bBusy && Track ? *Waiting() : TEXT(""));
 	Key += Words && bBusy ? FString::Printf(TEXT("|%d|%d"), Words->IsLearning(), !Words->Problem().IsEmpty()) : FString();
 	Key += FString::Printf(TEXT("|%d|%d|%d|%d|%s"), bBrowsing, SortBy, BrowsePage, GroupPage, *Shelved);
+	if (SongPage) Key += SongPage->Address();
 	if (Key == MenuKey) return;
 	MenuKey = Key;
 	FCrossfadeCanvas& C = Menu;

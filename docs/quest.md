@@ -78,6 +78,8 @@ Tap the dial left of **Play** to cycle through **Easy**, **Normal** and **Hard**
 
 The APK contains no music. The build script installs the app without copying any songs. The Quest library shows saved downloads.
 
+To send your own files, open the address on the main screen in a browser on the same Wi-Fi, then drop them on the page. The game must be open. It keeps the headset awake for five minutes after you take it off in the menu, and for as long as songs are arriving. The page is in `unreal/Content/Web` and its server in `CrossfadeDrop.cpp`. A file can be up to 1 GB, and 500 MB of the headset stays free.
+
 Select **Add Music** and use the controller keyboard. Results update after a short pause. Choose a cover, verify the title, then choose **Save to Quest** for music you have permission to download. B/Y backs out or cancels a transfer. In **Recent** order, new downloads appear at the front. Artwork stays available offline once loaded.
 
 To remove any saved song, select its cover, choose **Delete**, then confirm. Uninstalling the app removes the library.
@@ -87,6 +89,7 @@ To make the game learn a song from scratch, select its cover, choose **Relearn**
 ## Troubleshooting
 
 - **Multiple devices**: Run `adb devices` and add `-Serial YOUR_SERIAL` to the build command. The status should be `device`. For `unauthorized`, put on the headset and accept the USB debugging prompt.
+- **The song page doesn't open**: Check that the PC and headset are on the same Wi-Fi and that CROSSFADE is open. Type the address with `http://`. Guest networks often keep devices apart. The address can change when the headset reconnects.
 - **Install fails with a version or signature error**: The app on the headset came from a different build or signing key. Uninstalling it first also deletes its songs.
 
 ## Preview the Orbit screens

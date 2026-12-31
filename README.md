@@ -10,7 +10,7 @@ CROSSFADE is a VR rhythm game for Meta Quest, made with Unreal Engine 5.9. It pl
 
 1. [Enable Developer Mode and connect your Quest over USB](docs/quest.md#set-up-the-headset). Allow USB debugging in the headset.
 2. Download the APK from the [latest release](https://github.com/MRIIOT/crossfade/releases/latest). From the download folder, run `adb install -r CROSSFADE-1.3.0-Quest.apk`. You can also [build it from source](#build-from-source).
-3. Open **CROSSFADE** under **Unknown Sources**. The APK contains no songs. Select **+ Add Music** to start your library.
+3. Open **CROSSFADE** under **Unknown Sources**. The APK contains no songs. Select **+ Add Music** to start your library, or [drop songs from your PC](#songs).
 
 **Upgrading from the previous name?** Android installs `com.crossfade.game` as a separate app. Your earlier install keeps its music and settings. [Copy your saved tracks](docs/quest.md#bring-your-library-across) before uninstalling it.
 
@@ -115,6 +115,8 @@ With swing scoring, each cut earns up to 100 points: 40 for timing, 40 for the s
 ## Songs
 
 A fresh library shows **+ Add Music**. Select it, type a song or artist on the controller keyboard, then select a cover to check its title, artist and duration. Choose **Save to Quest** for music you have permission to download. **Back to results** keeps your search. To remove any song, select its record and confirm **Delete**.
+
+**Drop songs from a PC or phone.** The main screen shows an address such as `http://192.168.1.42:8080`. Open it in a browser on the same Wi-Fi and drop your music files on the page. They appear in the song list by themselves, even while you play. Keep the game open until they are across. If the headset sleeps, sending carries on when the game is back. The page can add and list songs, not delete them, and anyone on your Wi-Fi can use it.
 
 In **All songs**, choose **Recent** to put each new download or played song at the front. Previewing a song leaves the order unchanged. Other sort options are **Added**, **Title**, **Artist** and **Genre**. Select an artist or genre on the left to see its songs. The thumbstick turns pages. Your choice also orders the records on the main menu. Artists come from the song's name. For genres, the game sends each song's artist and title to Apple's public song search once, while the menu is open.
 
