@@ -928,7 +928,7 @@ void ACrossfadePawn::Home()
 		FirstSong = FMath::Clamp(At - 2, 0, FMath::Max(0, Songs.Num() - 6));
 		Select(Songs[At]);
 	}
-	else { Audio->Preview(); Selected.Empty(); Message = TEXT("Search for a song to get started"); }
+	else { Audio->Preview(); Selected.Empty(); Message.Empty(); }
 }
 
 /** The song position the player will hear when this frame reaches their eyes. */

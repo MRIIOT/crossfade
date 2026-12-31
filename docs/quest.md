@@ -50,7 +50,7 @@ On Quest, the library recognizes tracks in its saved download list and files who
 
 [Empty library](menu/orbit/empty.jpg) · [Library](menu/orbit/library.jpg) · [Settings](menu/orbit/settings.jpg) · [Saved song](menu/orbit/selected.jpg) · [Delete confirmation](menu/orbit/delete.jpg) · [Pause](menu/orbit/pause.jpg)
 
-When your library is empty, choose **Add Music** to open search. Orbit shows up to six saved songs at a time. Aim the white center of either laser ring at a record and pull the trigger to preview it. The orange ring follows your left hand and cyan follows your right. Long titles scroll automatically.
+An empty library shows the address to drop songs at. Orbit shows up to six saved songs at a time. Aim the white center of either laser ring at a record and pull the trigger to preview it. The orange ring follows your left hand and cyan follows your right. Long titles scroll automatically.
 
 The [CROSSFADE logo](branding/README.md) shows a live equalizer around its record. Each bar follows a frequency range in the current preview. Switch records to see the ring respond to the new track.
 
@@ -80,7 +80,7 @@ The APK contains no music. The build script installs the app without copying any
 
 To send your own files, open the address on the main screen in a browser on the same Wi-Fi, then drop them on the page. The game must be open. It keeps the headset awake for five minutes after you take it off in the menu, and for as long as songs are arriving. The page is in `unreal/Content/Web` and its server in `CrossfadeDrop.cpp`. A file can be up to 1 GB, and 500 MB of the headset stays free.
 
-Select **Add Music** and use the controller keyboard. Results update after a short pause. Choose a cover, verify the title, then choose **Save to Quest** for music you have permission to download. B/Y backs out or cancels a transfer. In **Recent** order, new downloads appear at the front. Artwork stays available offline once loaded.
+The in-headset search and its **Add Music** button are hidden. `bShowAddMusic` in `CrossfadeLibrary.cpp` brings the button back.
 
 To remove any saved song, select its cover, choose **Delete**, then confirm. Uninstalling the app removes the library.
 

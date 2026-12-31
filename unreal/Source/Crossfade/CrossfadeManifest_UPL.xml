@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- What Meta asks of an app's manifest: https://developers.meta.com/vr/resources/publish-mobile-manifest/
+         Unreal always adds these permissions. The game has no hand tracking, purchases or Google license check. -->
+    <androidManifestUpdates>
+        <addAttribute tag="activity" name="android:excludeFromRecents" value="true"/>
+        <removePermission android:name="com.oculus.permission.HAND_TRACKING"/>
+        <removePermission android:name="com.android.vending.CHECK_LICENSE"/>
+        <removePermission android:name="com.android.vending.BILLING"/>
+        <loopElements tag="uses-feature">
+            <setStringFromAttribute result="Feature" tag="$" name="android:name"/>
+            <setBoolIsEqual result="bHands" arg1="$S(Feature)" arg2="oculus.software.handtracking"/>
+            <if condition="bHands">
+                <true><removeElement tag="$"/></true>
+            </if>
+        </loopElements>
+    </androidManifestUpdates>
+</root>

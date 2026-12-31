@@ -35,6 +35,7 @@ public class Crossfade : ModuleRules
 			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "CrossfadePreview_UPL.xml"));
 			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "CrossfadeIcon_UPL.xml"));
 			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "CrossfadeDrop_UPL.xml"));
+			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "CrossfadeManifest_UPL.xml"));
 			if (bSpleeter) AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "CrossfadeModels_UPL.xml"));
 			PublicSystemLibraries.AddRange(new string[] { "aaudio", "mediandk" });
 		}
