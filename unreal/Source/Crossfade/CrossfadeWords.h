@@ -18,9 +18,13 @@ struct FCrossfadeModels
 	int32 Swears = 1;   // 0 play them, 1 take out the voice, 2 mute everything, 3 play them backwards
 	bool bLyrics = false;
 	bool bKaraoke = false;
+	bool bAhead = false;  // Learn the words now, whatever they are for later
 	bool bGentle = false; // Work slowly, so that whatever is on screen stays smooth
 
+	bool operator==(const FCrossfadeModels&) const = default;
 	bool HasLyrics() const { return Words && bLyrics; }
+	/** Lyrics are worth finding even when they aren't shown: they tell which swear words were misheard, and which were missed. */
+	bool UsesLyrics() const { return HasLyrics() || Filter() || (Words && bAhead); }
 	int32 Filter() const { return !Words ? 0 : Swears == 1 && !Voice ? 2 : Swears; }
 	/** Whether hiding swear words needs the voice on its own. */
 	bool SplitsSwears() const { return Filter() == 1 || (Filter() == 3 && Voice); }
@@ -49,8 +53,10 @@ public:
 	static FString CleanCopy(const FString& Id, const FCrossfadeModels& Models);
 	/** Where published lyrics are kept once they have been found, to be fitted to the song. Empty if there were none. */
 	static FString FoundFile(const FString& Id);
-	/** Whether a song's lyrics have been fitted, even if none did. */
-	static bool IsFitted(const FString& Id);
+	/** Whether a model has heard all of a song. */
+	static bool IsLearned(const FString& Id, int32 Model);
+	/** Whether a song's lyrics have been fitted, even if none did. With bVoice, that has to include trying with the voice. */
+	static bool IsFitted(const FString& Id, bool bVoice);
 	/** When each chorus of a song is sung, if its lyrics have been found. */
 	static std::vector<std::pair<double, double>> Choruses(const FString& Id, double Duration);
 	/** Remove what was saved for a song. */
@@ -76,7 +82,12 @@ public:
 	}
 	float Progress() const { return FMath::Clamp(Part.load(), 0.f, 1.f); }
 	/** Where the song is playing, in seconds, or below zero if it isn't. */
-	void SetPlayhead(double Time) { Playhead = Time; }
+	void SetPlayhead(double Time)
+	{
+		Playhead = Time;
+		// The song itself always comes first.
+		if (Time >= 0 && double(Track->Ready) / Track->SampleRate < Time + 10) Track->bHold = false;
+	}
 	/** Copies the words once they are known, which can be partway through a play that is for learning. */
 	bool GetWords(std::vector<crossfade::Word>& Out, int32& Version);
 	const FCrossfadeModels Models;
@@ -95,10 +106,15 @@ private:
 	/** Take in what has been decoded, and hide swear words before they can be played. */
 	void TakeIn();
 	bool WaitForAll();
-	/** While a song plays, leave its first seconds to the game and the decoder. */
+	/** Wait for the rest of the song, so that decoding and listening never compete. */
 	void LetDecode();
 	/** The parts of the song to hide. Muting takes a little more on each side, to be safe. */
-	std::vector<crossfade::Span> ToHide() { return Models.Filter() != 2 ? crossfade::SwearWords(Words, PublishedWords()) : crossfade::SwearSpans(Words, PublishedWords()); }
+	std::vector<crossfade::Span> ToHide() { return Hidden(Words, PublishedWords(), bClean, Models.Filter() == 2); }
+	static std::vector<crossfade::Span> Hidden(const std::vector<crossfade::Word>& Heard, const std::vector<crossfade::Word>& Published, bool bClean, bool bMute)
+	{
+		const std::vector<crossfade::Word> Said = crossfade::Believed(Heard, Published, bClean);
+		return bMute ? crossfade::SwearSpans(Said, Published) : crossfade::SwearWords(Said, Published);
+	}
 	/** The words to take swearing from: published ones, if they fit. */
 	std::vector<crossfade::Word> PublishedWords();
 	/** While learning, hide the swear words found so far, except where the player is. */
@@ -139,6 +155,7 @@ private:
 	std::mutex Lock;
 	std::vector<crossfade::Word> Words;
 	std::vector<crossfade::Word> Lyrics; // Published ones, once they fit
+	std::atomic<bool> bClean{ false }; // No published version of the song has any swearing
 	int32 Changes = 0;
 	struct FVersion { std::vector<crossfade::LyricLine> Lines; double Longer; };
 	std::vector<FVersion> Versions;

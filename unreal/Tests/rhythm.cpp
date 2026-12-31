@@ -604,6 +604,31 @@ void Words()
 	const std::vector<Word> Printed{ { 1.55, 1.8, "****" }, { 5.1, 5.3, "ass" }, { 9, 9.3, "\nshit" }, { 10, 10.2, "class" } };
 	Check(SwearSpans(W, Printed).size() == 3 && SwearSpans(W, Printed)[2].Start < 8.9 && SwearSpans(W, Printed)[2].End > 9.4, "spans from published lyrics");
 	Check(SwearStarts(W, Printed).size() == 4 && SwearStarts(W, {}).size() == 3, "swear words counted twice");
+	// A title that was heard as swearing is put back, but real swearing beside a title's words stays.
+	const char* RockFile = "Someone - Rock Your Body (Official Video) [TSVHoHyErBQ].m4a";
+	std::vector<Word> Rock{ { 1, 1.2, " wanna" }, { 1.2, 1.5, " Fuck" }, { 1.5, 1.7, " your" }, { 1.7, 2, " body," }, { 3, 3.2, " me" }, { 3.2, 3.5, " fuck" }, { 3.5, 3.7, " you" }, { 4, 4.2, " shit" }, { 4.2, 4.4, " my" }, { 5, 5.2, " fuck" }, { 5.2, 5.4, " that" } };
+	Check(FixTitle(Rock, RockFile) && Rock[1].Text == " rock" && Rock[5].Text == " rock" && Rock[7].Text == " shit" && Rock[9].Text == " fuck", "a title heard as swearing");
+	Check(!FixTitle(Rock, RockFile), "a title fixed twice");
+	std::vector<Word> Short{ { 1, 2, " fuck" }, { 2, 3, " your" }, { 3, 4, " body" } };
+	Check(FixTitle(Short, "Rock Your Body.m4a") && Short[0].Text == " rock", "a title without an id");
+	auto Kept = [](const char* Title, std::vector<Word> Heard) { const auto Was = Heard; return !FixTitle(Heard, Title) && std::equal(Heard.begin(), Heard.end(), Was.begin(), [](const Word& A, const Word& B) { return A.Text == B.Text; }); };
+	Check(Kept("Can I Get A... [xSCR9wkvvJE].m4a", { { 1, 2, " can" }, { 2, 3, " I" }, { 3, 4, " get" }, { 4, 5, " a" }, { 5, 6, " fuck" }, { 6, 7, " you" } }), "swearing after a title");
+	Check(Kept(RockFile, { { 1, 2, " fuck" }, { 2, 3, " you" }, { 3, 4, " all" } }) && Kept("Fuck You Now", { { 1, 2, " fuck" }, { 2, 3, " you" }, { 3, 4, " now" } }) && Kept("", { { 1, 2, " shit" } }), "real swearing changed");
+	// Lyrics overrule a swear word that they show was something else, but not where they are silent, censored or for another version.
+	std::vector<Word> Heard, Sheet;
+	for (int I = 0; I < 200; I++) { Heard.push_back({ I * 0.5, I * 0.5 + 0.4, " la" }); Sheet.push_back({ I * 0.5 + 0.1, I * 0.5 + 0.4, " la" }); }
+	Heard[40].Text = " shit";
+	Heard[100].Text = " fuck";
+	auto Left = [&](const std::vector<Word>& Print, bool bClean) { int Count = 0; for (const Word& Each : Believed(Heard, Print, bClean)) Count += IsSwear(Each.Text); return Count; };
+	Check(Left({}, true) == 2 && Left(Sheet, true) == 0 && Left(Sheet, false) == 2, "believing lyrics without swearing");
+	std::vector<Word> Rude = Sheet, Gap = Sheet;
+	Rude[102].Text = " f***";
+	Check(Left(Rude, false) == 1, "believing lyrics with swearing");
+	Gap.erase(Gap.begin() + 38, Gap.begin() + 43);
+	Check(Left(Gap, true) == 1, "a swear word that the lyrics leave out");
+	for (int I = 0; I < 10; I++) Heard[size_t(I * 5)].Text = " damn";
+	Check(Left(Sheet, true) == 12 - 1, "censored lyrics believed");
+	Check(HasSwear("what the **** now") && HasSwear("shit") && !HasSwear("a class act") && !HasSwear(""), "swearing in a line");
 	const auto Lines = LyricLines(W);
 	Check(Lines.size() == 2 && Lines[0].second == 4 && Lines[1].first == 4 && Lines[1].second == 6, "lyric lines");
 	// Cutting or reversing the voice stays off the words on either side, and a word that was both heard and published counts once.
@@ -917,6 +942,21 @@ void Sweeps()
 
 void Test()
 {
+	{
+		// A combo changes the world at every 50 in a row, always along with the wave that every tenth hit in a row sends out.
+		int Last = 0;
+		bool bInStep = true, bUp = true;
+		for (int Combo = 0; Combo <= 400; Combo++)
+		{
+			const int Now = Game::StageOf(Combo);
+			bUp &= Now == Last || Now == Last + 1;
+			if (Now != Last) bInStep &= Combo % 50 == 0;
+			Last = Now;
+		}
+		Check(Game::StageOf(0) == 0 && Game::StageOf(49) == 0 && Game::StageOf(50) == 1, "a short combo leaves the world alone");
+		Check(bUp && Last == 8, "a combo goes on changing the world one stage at a time");
+		Check(bInStep, "each stage lands on 50 in a row, and so on a wave of light");
+	}
 	Sweeps();
 	Tunes();
 	TestLoudness();

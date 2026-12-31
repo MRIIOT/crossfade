@@ -194,6 +194,10 @@ public:
 	int AverageCut() const { return Hits ? int(double(Quality) / Hits + 0.5) : 0; }
 	int Accuracy() const { return Hits + Misses ? int(100.0 * Hits / (Hits + Misses) + 0.5) : 0; }
 	int Multiplier() const { return Combo / 8 >= 3 ? 4 : 1 + Combo / 8; }
+	/** How many times a combo has changed the world: once for every 50 in a row, for as long as it lasts.
+	 *  Each change is larger than the one before, up to the last of the Stages. */
+	static constexpr int StageLength = 50, Stages = 5;
+	static int StageOf(int Combo) { return Combo > 0 ? Combo / StageLength : 0; }
 
 	struct Trail { crossfade::Note Note; double Held = 0, Paid = 0, Grip = 0, Off = 0, Seen = 0; bool bOn = false; }; // Grip fades from 1 to 0 across its reach
 

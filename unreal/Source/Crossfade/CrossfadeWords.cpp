@@ -7,6 +7,7 @@
 #include "HAL/RunnableThread.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #if PLATFORM_ANDROID
 #include <dlfcn.h>
 #include <sys/resource.h>
@@ -35,6 +36,13 @@ void* RuntimeApi()
 }
 }
 
+namespace
+{
+// Said on the first line of fitted lyrics: no published version has any swearing, and none fitted but the voice wasn't tried.
+const TCHAR* const CleanNote = TEXT(" clean");
+const TCHAR* const HalfNote = TEXT(" words only");
+}
+
 bool FCrossfadeWords::HasWordModel(int32 Which)
 {
 	return crossfade::Listener::IsAvailable() && (!Which || FPlatformFileManager::Get().GetPlatformFile().FileExists(*WordModel(Which)));
@@ -49,11 +57,11 @@ bool FCrossfadeWords::HasVoiceModel()
 FCrossfadeWords::FCrossfadeWords(std::shared_ptr<FCrossfadeTrack> InTrack, const FCrossfadeModels& InModels) : Models(InModels), Track(InTrack)
 {
 	bChanges = Models.Filter() || Models.HasKaraoke();
-	if (Models.HasLyrics()) LoadLyrics();
+	if (Models.UsesLyrics()) LoadLyrics();
 	bPublished = IFileManager::Get().FileSize(*FoundFile(Track->Id)) > 0;
 	// Published lyrics that already fit don't need the words that were heard.
-	const bool bKnown = (Models.HasLyrics() || Models.Filter()) && LoadWords();
-	bLearning = !bKnown && (Models.Filter() || (Models.HasLyrics() && Lyrics.empty()));
+	const bool bKnown = (Models.HasLyrics() || Models.Filter() || Models.bAhead) && LoadWords();
+	bLearning = !bKnown && (Models.Filter() || Models.bAhead || (Models.HasLyrics() && Lyrics.empty()));
 	Thread = FRunnableThread::Create(this, TEXT("CrossfadeWords"), 0, TPri_BelowNormal);
 }
 
@@ -100,11 +108,12 @@ FString FCrossfadeWords::CacheFile() const
 
 namespace
 {
-/** Reads saved words, and returns how much of the song they cover. */
-double ReadWords(const FString& File, std::vector<crossfade::Word>& Out)
+/** Reads saved words, and returns how much of the song they cover. Notes are what the first line says besides that. */
+double ReadWords(const FString& File, std::vector<crossfade::Word>& Out, FString* Notes = nullptr)
 {
 	TArray<FString> Lines;
 	if (!FFileHelper::LoadFileToStringArray(Lines, *File) || Lines.IsEmpty() || !Lines[0].StartsWith(TEXT("heard "))) return 0;
+	if (Notes) *Notes = Lines[0];
 	for (int32 I = 1; I < Lines.Num(); I++)
 	{
 		FString Start, Rest, End, Text;
@@ -122,7 +131,9 @@ std::vector<crossfade::Word> FCrossfadeWords::PublishedWords()
 		if (Lyrics.size()) return Lyrics;
 	}
 	std::vector<crossfade::Word> Out;
-	ReadWords(LyricFile(), Out);
+	FString Notes;
+	ReadWords(LyricFile(), Out, &Notes);
+	bClean = Notes.Contains(CleanNote);
 	return Out;
 }
 
@@ -177,8 +188,9 @@ std::vector<crossfade::Span> FCrossfadeWords::KnownSwears(const FString& Id, int
 	if (Files.Num()) ReadWords(Folder / Files[0], Words);
 	std::vector<crossfade::Word> Published;
 	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*_lyrics_v3.txt"), GetTypeHash(Id))), true, false);
-	if (Files.Num()) ReadWords(Folder / Files[0], Published);
-	return crossfade::SwearSpans(Words, Published);
+	FString Notes;
+	if (Files.Num()) ReadWords(Folder / Files[0], Published, &Notes);
+	return Hidden(Words, Published, Notes.Contains(CleanNote), true);
 }
 
 namespace
@@ -193,6 +205,54 @@ FString CopyKind(const FCrossfadeModels& Models)
 {
 	return FString::FromInt(Models.Words) + (Models.Filter() != 3 ? TEXT("c2") : Models.Voice ? TEXT("r2") : TEXT("w2"));
 }
+
+void DropCopies(const FString& Id)
+{
+	for (const TCHAR* Kind : { TEXT("1c2"), TEXT("2c2"), TEXT("1"), TEXT("2"), TEXT("1r2"), TEXT("2r2"), TEXT("1w2"), TEXT("2w2"), TEXT("1r"), TEXT("2r"), TEXT("1w"), TEXT("2w") })
+	{
+		const FString Path = CopyFile(Id, Kind);
+#if PLATFORM_ANDROID
+		unlink(TCHAR_TO_UTF8(*Path));
+#else
+		IFileManager::Get().Delete(*Path, false, false, true);
+#endif
+	}
+}
+
+void WriteWords(const FString& File, double HeardTo, const std::vector<crossfade::Word>& Words)
+{
+	FString Text = FString::Printf(TEXT("heard %.3f\n"), HeardTo);
+	for (const crossfade::Word& W : Words) Text += FString::Printf(TEXT("%.2f\t%.2f\t%s\n"), W.Start, W.End, UTF8_TO_TCHAR(W.Text.c_str()));
+	FFileHelper::SaveStringToFile(Text, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+}
+
+/** Reads what a model heard. A title it had taken for swearing is put right for good, along with the preview made from it. */
+double ReadHeard(const FString& Id, const FString& File, std::vector<crossfade::Word>& Out)
+{
+	const double HeardTo = ReadWords(File, Out);
+	if (crossfade::FixTitle(Out, TCHAR_TO_UTF8(*Id)))
+	{
+		WriteWords(File, HeardTo, Out);
+		DropCopies(Id);
+		UE_LOG(LogCrossfadeWords, Display, TEXT("Put the title back in the words of '%s'"), *Id);
+	}
+	return HeardTo;
+}
+}
+
+bool FCrossfadeWords::IsLearned(const FString& Id, int32 Model)
+{
+	const FString Folder = FPaths::ProjectSavedDir() / TEXT("Words");
+	TArray<FString> Files;
+	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*_%d_v3.txt"), GetTypeHash(Id), Model)), true, false);
+	for (const FString& File : Files)
+	{
+		std::vector<crossfade::Word> Words;
+		const double HeardTo = ReadHeard(Id, Folder / File, Words);
+		// The name says how many samples the song has, and no song has more than 48000 a second.
+		if (HeardTo > 0 && FCString::Atod(*File.Mid(9)) / HeardTo < 48001) return true;
+	}
+	return false;
 }
 
 FString FCrossfadeWords::CleanCopy(const FString& Id, const FCrossfadeModels& Models)
@@ -251,15 +311,7 @@ void FCrossfadeWords::Forget(const FString& Id)
 	TArray<FString> Files;
 	IFileManager::Get().FindFiles(Files, *(Folder / FString::Printf(TEXT("%08x_*"), GetTypeHash(Id))), true, false);
 	for (const FString& File : Files) IFileManager::Get().Delete(*(Folder / File));
-	for (const TCHAR* Kind : { TEXT("1c2"), TEXT("2c2"), TEXT("1"), TEXT("2"), TEXT("1r2"), TEXT("2r2"), TEXT("1w2"), TEXT("2w2"), TEXT("1r"), TEXT("2r"), TEXT("1w"), TEXT("2w") })
-	{
-		const FString Path = CopyFile(Id, Kind);
-#if PLATFORM_ANDROID
-		unlink(TCHAR_TO_UTF8(*Path));
-#else
-		IFileManager::Get().Delete(*Path, false, false, true);
-#endif
-	}
+	DropCopies(Id);
 }
 
 std::vector<double> FCrossfadeWords::SwearTimes()
@@ -267,34 +319,33 @@ std::vector<double> FCrossfadeWords::SwearTimes()
 	std::vector<double> Out;
 	std::lock_guard<std::mutex> Guard(Lock);
 	if (bLearning || !Models.Filter()) return Out;
-	return crossfade::SwearStarts(Words, Lyrics);
+	return crossfade::SwearStarts(crossfade::Believed(Words, Lyrics, bClean), Lyrics);
 }
 
 /** Read what is already known. Returns whether that is the whole song. */
 bool FCrossfadeWords::LoadWords()
 {
-	HeardTo = ReadWords(CacheFile(), Words);
+	HeardTo = ReadHeard(Track->Id, CacheFile(), Words);
 	Changes++;
 	return HeardTo > 0 && HeardTo >= Track->Duration - 0.01;
 }
 
-void FCrossfadeWords::SaveWords() const
-{
-	FString Text = FString::Printf(TEXT("heard %.3f\n"), HeardTo);
-	for (const crossfade::Word& W : Words) Text += FString::Printf(TEXT("%.2f\t%.2f\t%s\n"), W.Start, W.End, UTF8_TO_TCHAR(W.Text.c_str()));
-	FFileHelper::SaveStringToFile(Text, *CacheFile(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-}
+void FCrossfadeWords::SaveWords() const { WriteWords(CacheFile(), HeardTo, Words); }
 
 FString FCrossfadeWords::FoundFile(const FString& Id)
 {
 	return FPaths::ProjectSavedDir() / TEXT("Words") / FString::Printf(TEXT("%08x_found.txt"), GetTypeHash(Id));
 }
 
-bool FCrossfadeWords::IsFitted(const FString& Id)
+bool FCrossfadeWords::IsFitted(const FString& Id, bool bVoice)
 {
 	TArray<FString> Files;
 	IFileManager::Get().FindFiles(Files, *(FPaths::ProjectSavedDir() / TEXT("Words") / FString::Printf(TEXT("%08x_*_lyrics_v3.txt"), GetTypeHash(Id))), true, false);
-	return Files.Num() > 0;
+	if (Files.IsEmpty() || !bVoice) return Files.Num() > 0;
+	std::vector<crossfade::Word> Read;
+	FString Notes;
+	ReadWords(FPaths::ProjectSavedDir() / TEXT("Words") / Files[0], Read, &Notes);
+	return !Notes.Contains(HalfNote);
 }
 
 FString FCrossfadeWords::LyricFile() const
@@ -306,7 +357,9 @@ FString FCrossfadeWords::LyricFile() const
 bool FCrossfadeWords::LoadLyrics()
 {
 	std::vector<crossfade::Word> Read;
-	const bool bRead = ReadWords(LyricFile(), Read) > 0;
+	FString Notes;
+	const bool bRead = ReadWords(LyricFile(), Read, &Notes) > 0 && !(Models.HasLyrics() && Models.Voice && Notes.Contains(HalfNote));
+	bClean = Notes.Contains(CleanNote);
 	// A line feed at the start of a line's first word is saved as a bar.
 	for (crossfade::Word& W : Read) if (W.Text.size() && W.Text[0] == '|') W.Text[0] = '\n';
 	std::lock_guard<std::mutex> Guard(Lock);
@@ -417,7 +470,7 @@ void FCrossfadeWords::FitSoFar()
 
 void FCrossfadeWords::Fit()
 {
-	if (!Models.HasLyrics() || LoadLyrics()) return;
+	if (!Models.UsesLyrics() || LoadLyrics()) return;
 	ReadFound();
 	bPublished = Versions.size() || IFileManager::Get().FileSize(*FoundFile(Track->Id)) > 0;
 	if (!FPaths::FileExists(FoundFile(Track->Id))) return;
@@ -431,6 +484,8 @@ void FCrossfadeWords::Fit()
 		// Listening for the voice takes much longer, so only do it when the words weren't enough.
 		// Once the song is being changed, its own sound is no longer there to listen to.
 		if (Try && bChanges && !bLearning) return;
+		// It is also too much work for lyrics that aren't shown.
+		if (Try && !Models.HasLyrics()) break;
 		// The voice alone says too little about a version that is much too long.
 		if (Try && Versions[0].Longer >= 15) break;
 		if (Try && !FindVoice(Starts)) { if (bStop) return; break; }
@@ -448,10 +503,18 @@ void FCrossfadeWords::Fit()
 	if (Chosen) Made = crossfade::TimeLyrics(*Chosen, Best, Words, Track->Duration);
 	UE_LOG(LogCrossfadeWords, Display, TEXT("Fitted %d versions of the lyrics to '%s' in %.1f s: %s, %d words, score %.2f against %.2f, moved %.1f to %.1f s, %s"), int32(Versions.size()), *Track->Title, FPlatformTime::Seconds() - Began,
 		Chosen ? TEXT("sure") : TEXT("none fit"), int32(Made.size()), Best.Score, Best.Chance, Chosen ? Best.Shift.front() : 0., Chosen ? Best.Shift.back() : 0., Starts.size() ? TEXT("with the voice") : TEXT("from the words"));
-	FString Out = TEXT("heard 1\n");
+	bool bAnySwears = false;
+	for (const FVersion& Version : Versions)
+		for (const crossfade::LyricLine& Line : Version.Lines) bAnySwears |= crossfade::HasSwear(Line.Text);
+	FString Out = FString(TEXT("heard 1")) + (Chosen && !bAnySwears ? CleanNote : TEXT("")) + (!Chosen && !(Models.HasLyrics() && Models.Voice) ? HalfNote : TEXT("")) + TEXT("\n");
 	for (const crossfade::Word& W : Made) Out += FString::Printf(TEXT("%.2f\t%.2f\t%s\n"), W.Start, W.End, *FString(UTF8_TO_TCHAR(W.Text.c_str())).Replace(TEXT("\n"), TEXT("|")));
 	FFileHelper::SaveStringToFile(Out, *LyricFile(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	LoadLyrics();
+	// A preview made without these can have the wrong words hidden.
+	if (!Chosen) return;
+	DropCopies(Track->Id);
+	UE_LOG(LogCrossfadeWords, Display, TEXT("Swears in '%s': %d heard, %d of those believed, %d after adding the lyrics' own%s"), *Track->Title, int32(crossfade::SwearStarts(Words, {}).size()),
+		int32(crossfade::SwearStarts(crossfade::Believed(Words, Made, bClean), {}).size()), int32(crossfade::SwearStarts(crossfade::Believed(Words, Made, bClean), Made).size()), bClean ? TEXT(", none published") : TEXT(""));
 }
 
 uint32 FCrossfadeWords::Run()
@@ -467,7 +530,8 @@ uint32 FCrossfadeWords::Run()
 	if (bLearning) Learn();
 	else
 	{
-		Fit();
+		// Only lyrics that will be shown are worth a wait. The menu fits the others.
+		if (Models.HasLyrics() || !bChanges) Fit();
 		if (bChanges) Change();
 		else { Original = {}; Alone = {}; bDone = true; }
 	}
@@ -496,14 +560,20 @@ void FCrossfadeWords::Learn()
 	ReadFound();
 	FitSoFar();
 	if (HeardTo > 0) Hide();
+	// Decoding and listening together leave too little for a smooth picture, so they take turns: enough of the song
+	// for the first piece, then that piece, so that its words are ready early, then the rest of the song.
+	ON_SCOPE_EXIT { Track->bHold = false; };
+	bool bFirst = true;
 	while (HeardTo < Track->Duration)
 	{
 		Part = Share * float(HeardTo / Track->Duration);
 		while (!bStop && !Track->bWhole && double(Track->Ready) / Track->SampleRate < HeardTo + crossfade::PieceLength) FPlatformProcess::Sleep(0.02f);
-		LetDecode();
+		if (!bFirst) LetDecode();
 		const double Began = FPlatformTime::Seconds(), Was = HeardTo;
 		if (bStop) return;
+		Track->bHold = bFirst;
 		if (!Listen(HeardTo)) { if (!bStop) Fail(TEXT("The word model stopped partway.")); return; }
+		Track->bHold = bFirst = false;
 		SaveWords();
 		FitSoFar();
 		Hide();
@@ -545,6 +615,7 @@ bool FCrossfadeWords::Listen(double At)
 		W.End += At;
 		Words.push_back(MoveTemp(W));
 	}
+	crossfade::FixTitle(Words, TCHAR_TO_UTF8(*Track->Id));
 	HeardTo = bLast ? Track->Duration : At + crossfade::PieceStep;
 	return true;
 }
@@ -639,7 +710,7 @@ void FCrossfadeWords::TakeIn()
 
 void FCrossfadeWords::LetDecode()
 {
-	while (!bStop && Playhead >= 0 && !Track->bWhole) FPlatformProcess::Sleep(0.05f);
+	while (!bStop && !Track->bWhole) FPlatformProcess::Sleep(0.05f);
 }
 
 bool FCrossfadeWords::WaitForAll()

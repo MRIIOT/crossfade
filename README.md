@@ -43,6 +43,8 @@ For lyrics, the swear filter and karaoke, run `pwsh tools/get-models.ps1` (Windo
 | A, X or the left Menu button | Pause and resume. A and X also select in menus |
 | B or Y | Back out of search, cancel a transfer, open or close the tuning desk during a song, or return to the library from pause or results |
 
+Open **Settings** from the song list, a song's own screen or a pause. Everything but **Voice & words** can change in the middle of a song. Those options are worked in as a song loads, so choose them before you play.
+
 Select **Quit** from the song list, pause or results screen to close the game.
 
 ### Reading the HUD
@@ -85,7 +87,7 @@ The modifiers screen can change any of these for the chosen difficulty:
 | Bombs | Touching one costs energy and your streak | No bombs |
 | Energy | Misses, bombs and walls drain the meter under the combo dial. Each further miss in a row costs less, and hits refill it. The song ends when it is empty | Every song plays to its end |
 | Trails | Long sounds join two blocks with a ribbon. Touch it with any part of the blade for extra points. A bead shows where the saber belongs, and its ring closes as you get near | Blocks only |
-| The drop | Fewer blocks as the music builds, the lights go out, then both sabers and fireworks as it lands. If the lyrics are known, it lands where a chorus begins | Blocks follow the music as usual |
+| The drop | Fewer blocks as the music builds, the lights go out, then both sabers and a show from the world around you as it lands. If the lyrics are known, it lands where a chorus begins | Blocks follow the music as usual |
 | Bleeps | A `#!` block lands as each hidden swear word is cut. Slash it with both sabers for a bonus. Needs **Swear words** on and a learned song | Swear words are hidden without a block |
 
 **Practice** plays a song at 80% or 60% speed without changing its pitch, or starts a quarter, half or three quarters of the way in. It lasts until you choose another song, and its scores aren't kept.
@@ -94,7 +96,19 @@ The game remembers your choices for each difficulty, and keeps a separate best s
 
 Settings, World & colors, shows a picture of each world. Pick one to play every song there, or Random for a different one each time.
 
-The world follows the song: darker and slower in calm parts, brighter and faster in loud ones. It holds back most for the song's biggest moment, which lights up everything once. A streak adds to that.
+The world follows the song: darker and slower in calm parts, brighter and faster in loud ones. It holds back most for the song's biggest moment, which lights up everything once.
+
+A combo adds to that. At every 50 hits in a row the whole world turns a new color, and it fades back when the combo ends. **Settings > World & Colors > Combo world** decides how much happens:
+
+| Combo world | What a combo does |
+|---|---|
+| Off | Nothing. The world follows only the song |
+| Vibrant | New colors and a great sight overhead at each stage |
+| Intense | All of that, with more speed and a show that keeps going to the beat |
+
+At each stage the world dims for five seconds while something vast crosses the sky: great comets in Nightfall, a tunnel of neon arches in Neon City, a crown of light in Aurora, a whale in Deep Reef and a phoenix in Sky Temple. It is larger each time, up to 250 in a row, and stays at that size for every 50 after that.
+
+The worlds also celebrate drops in their own way: comets in Nightfall, lasers and holograms in Neon City, curtains of light in Aurora, glowing jellyfish in Deep Reef and golden suns in Sky Temple.
 
 With swing scoring, each cut earns up to 100 points: 40 for timing, 40 for the swing and 20 for passing through the centre. Turn the blade 60 degrees on its way to the block for a full swing. A perfect cut has at least 85 points and lands within 60 ms of the beat. A great one has 65 and lands within 110 ms. Arrows allow 70 degrees either way. After two wrong swings in a row, that hand may cut in any direction for half points until it follows an arrow again, so one slip doesn't put every swing after it out of step. The multiplier increases every eight hits up to 4×. A miss resets the streak. Accuracy counts hits divided by judged blocks.
 
@@ -136,15 +150,15 @@ Open **Settings**, then **Voice & words**. Each model unlocks the options beside
 | Word model | Off, Fast (Whisper tiny) or Accurate (Whisper base) | **Lyrics** and **Swear words** |
 | Voice model | Off or Spleeter | **Karaoke**, and cutting or reversing only the voice in swear words |
 
-- **Lyrics** shows the words as you play, with the current one lit up. While the menu is open, the game sends each song's artist and title to [LRCLIB](https://lrclib.net), a free collection of timed lyrics, once. It then moves the lyrics it finds to match your recording, using the words it hears and, for other languages, when the voice comes in. If none fit your recording, it shows none. If nothing is published for a song, it shows the words it heard, and mishears some, especially in rap.
+- **Lyrics** shows the words as you play, with the current one lit up. While the menu is open and **Lyrics** or **Swear words** is on, the game sends each song's artist and title to [LRCLIB](https://lrclib.net), a free collection of timed lyrics, once. It then moves the lyrics it finds to match your recording, using the words it hears and, for other languages, when the voice comes in. If none fit your recording, it shows none. If nothing is published for a song, it shows the words it heard, and mishears some, especially in rap.
 - **Swear words** can **Cut voice**, which keeps the music going, **Mute** everything for a moment, or **Reverse** them. **Reverse** plays only the voice backwards when the voice model is on, and that whole moment of the song when it's off. **Cut voice** and **Reverse** leave the words on either side alone, so they're more likely than **Mute** to let part of a swear word through. It uses the words it hears and the published lyrics, if they fit. Some get through, because the model misses words in fast songs. Don't rely on it to make a song safe for children. Once a song is learned, its preview hides those words the same way.
 - **Karaoke** takes the singer out of the whole song.
 
 **Choruses.** Lines that come back together mark the chorus. The lights pulse with the beat while it lasts, at most two and a half times a second.
 
-**Learning a song.** The first time you play a song with **Lyrics** or **Swear words** on, the game learns its words in the background and shows **LEARNING** beside the track. That play has no karaoke. It starts right away. With **Swear words** on, they are muted as the game finds them, even if you chose **Cut voice**, or played backwards along with the music if you chose **Reverse**, so the first several seconds may still have some. Its lyrics fade in as soon as the first part of the song has been matched, usually well under a minute in. Songs that need the voice model, such as Spanish ones, can take longer. Leave early and it carries on from there next time. Once it shows **LEARNED**, everything you turned on works from the next play, without a wait. With **Lyrics** on, the game also learns songs while the menu is open, starting with the selected one, so that most have lyrics from the first play. Each word model learns for itself. **Fast**, **Spleeter** and **Cut voice** are on by default. Blocks always follow the original song.
+**Learning a song.** The first time you play a song with **Lyrics** or **Swear words** on, the game learns its words in the background and shows **LEARNING** beside the track. That play has no karaoke. It starts right away. With **Swear words** on, they are muted as the game finds them, even if you chose **Cut voice**, or played backwards along with the music if you chose **Reverse**, so the first several seconds may still have some. Its lyrics fade in as soon as the first part of the song has been matched, usually well under a minute in. Songs that need the voice model, such as Spanish ones, can take longer. Leave early and it carries on from there next time. Once it shows **LEARNED**, everything you turned on works from the next play, without a wait. With **Lyrics** or **Swear words** on, the game also learns songs while the menu is open, one at a time, starting with the selected one, so that most are ready before their first play. If a song's own title was heard as swearing, the game puts the title back and leaves it in. Published lyrics that fit the recording also correct swear words that were misheard, and add ones that were missed, even with **Lyrics** off. Each word model learns for itself. **Fast**, **Spleeter** and **Cut voice** are on by default. Blocks always follow the original song.
 
-**Relearning a song.** Select a song and choose **Relearn**, then confirm. This clears its words, its clean preview and its beat, including a beat you tapped. The game finds the beat again right away and learns the words on the next play. Best scores stay.
+**Relearning a song.** Select a song and choose **Relearn**, then confirm. This clears its words, its clean preview and its beat, including a beat you tapped. The game finds the beat again right away, then learns the words while the menu is open or on the next play. Best scores stay.
 
 ## Sound effects
 

@@ -12,6 +12,18 @@ struct Word { double Start = 0, End = 0; std::string Text; };
 struct Span { double Start = 0, End = 0; };
 
 bool IsSwear(const std::string& Text);
+/** Whether any word of a line is one. */
+bool HasSwear(const std::string& Line);
+/**
+ * The model can hear a song's own title as swearing: "rock your body" is one. Puts the title's word back where the words
+ * after it, or on both sides of it, are the title's as well. Title can be a file's name. Returns whether anything changed.
+ */
+bool FixTitle(std::vector<Word>& Words, const std::string& Title);
+/**
+ * What was heard, without the swear words that fitted lyrics say were never sung. bClean is whether no published version
+ * of the song has any. A version can also be censored, so when much more was heard than was printed, the model is believed.
+ */
+std::vector<Word> Believed(std::vector<Word> Heard, const std::vector<Word>& Published, bool bClean);
 /** A word to show on screen, with swearing starred out. Slurs always are, because the model can mishear one. */
 std::string Shown(const std::string& Text, bool bClean);
 /** Short lines to sing along to. Each is a first word and one past its last. */

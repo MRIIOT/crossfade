@@ -32,6 +32,92 @@ bool IsSwear(const std::string& Text)
 	return false;
 }
 
+bool HasSwear(const std::string& Line)
+{
+	for (size_t At = 0; At < Line.size();)
+	{
+		const size_t End = std::min(Line.find(' ', At), Line.size());
+		if (IsSwear(Line.substr(At, End - At))) return true;
+		At = End + 1;
+	}
+	return false;
+}
+
+bool FixTitle(std::vector<Word>& Words, const std::string& Title)
+{
+	auto Plain = [](const std::string& Text)
+	{
+		std::string Out;
+		for (const char C : Text) if (std::isalnum(static_cast<unsigned char>(C))) Out += char(std::tolower(static_cast<unsigned char>(C)));
+		return Out;
+	};
+	// Leave out a file's id and ending. An empty word is a break, which nothing matches: brackets, and " - " after the artist.
+	std::vector<std::string> Name;
+	std::string Piece;
+	auto Take = [&] { if (Piece.size()) Name.push_back(Plain(Piece)); Piece.clear(); };
+	const size_t Id = Title.rfind('['), Dot = Title.rfind('.');
+	for (const char C : Title.substr(0, Id != std::string::npos ? Id : Dot != std::string::npos && Title.size() - Dot < 6 ? Dot : Title.size()))
+	{
+		if (C == ' ' || C == '(' || C == ')') Take();
+		else Piece += C;
+		if (C == '(' || C == ')') Name.push_back({});
+	}
+	Take();
+	std::vector<std::string> Said;
+	for (const Word& W : Words) Said.push_back(Plain(W.Text));
+	auto Same = [&](size_t N, size_t S) { return N < Name.size() && S < Said.size() && Name[N].size() && Name[N] == Said[S]; };
+	auto Put = [&](size_t S, const std::string& Right)
+	{
+		std::string& Text = Words[S].Text;
+		auto IsLetter = [](char C) { return std::isalpha(static_cast<unsigned char>(C)) || C == '*'; };
+		const size_t From = size_t(std::find_if(Text.begin(), Text.end(), IsLetter) - Text.begin());
+		const size_t To = size_t(Text.rend() - std::find_if(Text.rbegin(), Text.rend(), IsLetter));
+		Text.replace(From, To - From, Right);
+	};
+	struct Slip { std::string Heard, Right, Next; };
+	std::vector<Slip> Slips;
+	for (size_t S = 0; S < Said.size(); S++)
+	{
+		if (!IsSwear(Words[S].Text)) continue;
+		for (size_t N = 0; N < Name.size(); N++)
+		{
+			if (Name[N].empty() || IsSwear(Name[N]) || !Same(N + 1, S + 1)) continue;
+			if (!Same(N + 2, S + 2) && !(N && S && Same(N - 1, S - 1))) continue;
+			Slips.push_back({ Said[S], Name[N], Name[N + 1] });
+			Put(S, Name[N]);
+			break;
+		}
+	}
+	// Having got it wrong once, the model does so where the title is only half sung too: "rock you" for "rock your body".
+	for (size_t S = 0; S + 1 < Said.size(); S++)
+		for (const Slip& Each : Slips)
+			if (Said[S] == Each.Heard && IsSwear(Words[S].Text) && Said[S + 1].size() > 2 && Each.Next.starts_with(Said[S + 1])) Put(S, Each.Right);
+	return Slips.size() > 0;
+}
+
+std::vector<Word> Believed(std::vector<Word> Heard, const std::vector<Word>& Published, bool bClean)
+{
+	auto Swears = [](const Word& W) { return IsSwear(W.Text); };
+	const auto Count = std::count_if(Heard.begin(), Heard.end(), Swears), Printed = std::count_if(Published.begin(), Published.end(), Swears);
+	if (Published.empty() || !Count) return Heard;
+	// Lyrics without any swearing are only trusted if no other version has some, and the model heard little.
+	if (!Printed && (!bClean || Count > 8 || Count * 50 > std::ptrdiff_t(Heard.size()))) return Heard;
+	std::erase_if(Heard, [&](const Word& W)
+	{
+		if (!Swears(W)) return false;
+		// Something else has to be printed for that moment. Shouts are often left out.
+		bool bCovered = false;
+		for (const Word& P : Published)
+		{
+			const double Off = std::abs(P.Start - W.Start);
+			if (Off < 4 && Swears(P)) return false;
+			bCovered |= Off < 0.6;
+		}
+		return bCovered;
+	});
+	return Heard;
+}
+
 std::string Shown(const std::string& Text, bool bClean)
 {
 	const size_t From = Text.find_first_not_of(" \n");

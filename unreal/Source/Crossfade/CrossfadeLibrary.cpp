@@ -89,6 +89,7 @@ void ACrossfadePawn::DeleteSong()
 	ForgetSong(Selected);
 	if (PrepWords && PrepFile == Selected) { DropPrepared(); PrepRetired.Wait(); }
 	FCrossfadeWords::Forget(Selected);
+	PrepLearned.Reset();
 	FCrossfadeAudio::Forget(Selected);
 	Tune = {};
 	SaveTune();
@@ -107,6 +108,7 @@ void ACrossfadePawn::RelearnSong()
 	DropPrepared();
 	if (PrepRetired.IsValid()) PrepRetired.Wait();
 	FCrossfadeWords::Forget(Selected);
+	PrepLearned.Reset();
 	LyricsAsked.Remove(Selected);
 	FCrossfadeAudio::Forget(Selected);
 	PrepSkip.Remove(Selected);
@@ -371,7 +373,7 @@ void ACrossfadePawn::ScrollLibrary(float Dt)
 void ACrossfadePawn::DrawLibrary()
 {
 	auto& C = Menu;
-	OrbitButton(1062, 81, 88, TEXT("Settings"), TEXT("Gear"), [this] { bDeleting = false; bSettings = true; });
+	OrbitButton(1062, 81, 88, TEXT("Settings"), TEXT("Gear"), [this] { OpenSettings(); });
 	OrbitButton(1200, 81, 88, TEXT("Quit"), TEXT("Power"), [this] { Quit(); });
 
 	if (Songs.IsEmpty())
@@ -497,18 +499,18 @@ void ACrossfadePawn::DrawLibrary()
 	}
 }
 
-bool ACrossfadePawn::Dial(double X, double Y, const TCHAR* Name, const TCHAR* Label, const TCHAR* Icon, double IconSize, bool bOn, const TCHAR* Value, bool bUsable, TFunction<void()> Run)
+bool ACrossfadePawn::Dial(double X, double Y, const TCHAR* Name, const TCHAR* Label, const TCHAR* Icon, double IconSize, bool bOn, const TCHAR* Value, bool bUsable, TFunction<void()> Run, double Scale)
 {
 	auto& C = Menu;
-	const double Reach = 196;
 	const FLinearColor Dim(FColor(108, 104, 146));
+	const double Reach = 196 * Scale, Back = 88 * Scale;
 	const bool bOver = C.Hover(X - Reach / 2, Y - Reach / 2, Reach, Reach);
-	const double Size = bOver && bUsable ? 238 : 222;
-	C.Box(X - 88, Y - 88, 176, 176, Ink, 88);
+	const double Size = (bOver && bUsable ? 238 : 222) * Scale;
+	C.Box(X - Back, Y - Back, 2 * Back, 2 * Back, Ink, Back);
 	C.Image(Orbit[TEXT("Dial")], X, Y, Size, Size, bOn || (bOver && bUsable) ? Snow : Dim);
-	if (Icon) C.Image(Orbit[Icon], X, Y - 37, IconSize, IconSize, !bUsable ? Dim.CopyWithNewOpacity(.55f) : bOn ? Cyan : Dim);
-	C.Text(Label, X, Y + 22, 18, bUsable ? Lilac : Dim, 160);
-	C.Text(Value ? Value : bOn ? TEXT("On") : TEXT("Off"), X, Y + 53, 30, bOn || (Value && bUsable) ? Snow : Dim, 124);
+	if (Icon) C.Image(Orbit[Icon], X, Y - 37 * Scale, IconSize, IconSize, !bUsable ? Dim.CopyWithNewOpacity(.55f) : bOn ? Cyan : Dim);
+	C.Text(Label, X, Y + 22 * Scale, 18, bUsable ? Lilac : Dim, 160);
+	C.Text(Value ? Value : bOn ? TEXT("On") : TEXT("Off"), X, Y + 53 * Scale, 30 * Scale, bOn || (Value && bUsable) ? Snow : Dim, 124);
 	if (bUsable) C.Target(Name, X, Y, Reach, Reach, MoveTemp(Run));
 	return bOver;
 }
@@ -595,6 +597,12 @@ void ACrossfadePawn::DrawModifiers()
 		C.Box(1157, 430, 114, 40, Ink, 20);
 		C.Text(Names[Page], 1214, 449, 23, Snow, 104);
 		C.Target(TEXT("More"), 1214, 400, 118, 160, [this] { Page = (Page + 1) % 4; });
+		const double Gear = C.Hover(1155, 142, 118, 160) ? 124 : 112;
+		C.Image(Orbit[TEXT("Dial")], 1214, 196, Gear, Gear);
+		C.Image(Orbit[TEXT("Gear")], 1214, 196, Gear * .5, Gear * .5);
+		C.Box(1157, 250, 114, 40, Ink, 20);
+		C.Text(TEXT("Settings"), 1214, 269, 23, Snow, 104);
+		C.Target(TEXT("Settings"), 1214, 220, 118, 160, [this] { OpenSettings(); });
 	}
 
 	// The same round buttons as the pause menu.
@@ -644,6 +652,7 @@ void ACrossfadePawn::DrawModifiers()
 void ACrossfadePawn::DrawSettings()
 {
 	auto& C = Menu;
+	C.Box(500, 144, 280, 58, Ink, 29);
 	C.Text(TEXT("SETTINGS"), 640, 173, 46, Snow);
 	if (!Selected.IsEmpty()) Record(185, 370, 250, Selected, true, false);
 	C.Box(43, 505, 284, 76, Ink, 38);
@@ -729,10 +738,11 @@ void ACrossfadePawn::DrawSettingsTab()
 		C.Text(Label, X, 726, Size, Snow);
 		C.Target(Name, X, 726, W, H, MoveTemp(Run));
 	};
-	Pill(640, 350, 92, TEXT("Done"), TEXT("DONE"), 37, [this] { bSettings = false; });
+	Pill(640, 350, 92, TEXT("Done"), TEXT("DONE"), 37, [this] { CloseSettings(); });
 	if (!bLookPage) Pill(234, 290, 70, TEXT("Look"), TEXT("WORLD & COLORS"), 27, [this] { bLookPage = true; });
 	if (bLookPage) Pill(1046, 290, 70, TEXT("Sound"), TEXT("SOUND"), 27, [this] { bLookPage = bModelPage = false; });
-	else Pill(1046, 290, 70, bModelPage ? TEXT("Sound") : TEXT("Models"), bModelPage ? TEXT("SOUND") : TEXT("VOICE & WORDS"), 27, [this] { bModelPage = !bModelPage; });
+	// A song that has begun was prepared with these, so they wait until it's over.
+	else if (Mode != EMode::Paused) Pill(1046, 290, 70, bModelPage ? TEXT("Sound") : TEXT("Models"), bModelPage ? TEXT("SOUND") : TEXT("VOICE & WORDS"), 27, [this] { bModelPage = !bModelPage; });
 }
 
 /** Choose the world around the player, and a color for each saber and its blocks. */
@@ -759,13 +769,17 @@ void ACrossfadePawn::DrawLooks()
 	}
 	for (int32 H = 0; H < 2; H++)
 	{
-		const double X = 1070, Y = H ? 495 : 285;
-		if (Dial(X, Y, H ? TEXT("Right saber") : TEXT("Left saber"), H ? TEXT("RIGHT SABER") : TEXT("LEFT SABER"), nullptr, 0, true, DyeName(H), true, [this, H] { DyeSaber(H); SavePrefs(); }))
+		const double X = 1070, Y = H ? 396 : 202;
+		if (Dial(X, Y, H ? TEXT("Right saber") : TEXT("Left saber"), H ? TEXT("RIGHT SABER") : TEXT("LEFT SABER"), nullptr, 0, true, DyeName(H), true, [this, H] { DyeSaber(H); SavePrefs(); }, .9))
 			Detail = TEXT("Pull the trigger for the next color");
 		C.Box(X - 28, Y - 65, 56, 56, Snow, 16);
 		const FLinearColor& Color = BladeTint[H];
 		C.Box(X - 24, Y - 61, 48, 48, FLinearColor(FMath::Pow(Color.R, 2.2f), FMath::Pow(Color.G, 2.2f), FMath::Pow(Color.B, 2.2f)), 13);
 	}
+	const TCHAR* Reactions[] = { TEXT("Off"), TEXT("Vibrant"), TEXT("Intense") };
+	const TCHAR* Meanings[] = { TEXT("The world follows only the song"), TEXT("A long combo turns the world new colors"), TEXT("New colors, more speed and a bigger show") };
+	if (Dial(1070, 590, TEXT("Combo world"), TEXT("COMBO WORLD"), TEXT("Swing"), 50, ComboWorld > 0, Reactions[ComboWorld], true, [this] { ComboWorld = (ComboWorld + 1) % 3; SavePrefs(); }, .9))
+		Detail = Meanings[ComboWorld];
 	C.Box(330, 622, 620, 44, Ink, 22);
 	C.Text(Detail, 640, 644, 24, Snow, 590);
 	DrawSettingsTab();
@@ -775,6 +789,7 @@ void ACrossfadePawn::DrawLooks()
 void ACrossfadePawn::DrawModels()
 {
 	auto& C = Menu;
+	C.Box(440, 146, 400, 54, Ink, 27);
 	C.Text(TEXT("VOICE & WORDS"), 640, 173, 42, Snow);
 	const bool bWords = FCrossfadeWords::HasWordModel(1) && FCrossfadeWords::HasWordModel(2), bVoice = FCrossfadeWords::HasVoiceModel();
 	const TCHAR* WordNames[] = { TEXT("Off"), TEXT("Fast"), TEXT("Accurate") };
@@ -783,7 +798,7 @@ void ACrossfadePawn::DrawModels()
 	auto Changed = [this]
 	{
 		SavePrefs();
-		PreviewSelected();
+		if (Mode == EMode::Menu) PreviewSelected();
 	};
 	// Each row is a model, then what it unlocks.
 	for (int32 Row = 0; Row < 2; Row++) C.Box(330, (Row ? 520 : 315) - 3, Row ? 310 : 620, 6, (Row ? Models.Voice : Models.Words) ? Violet : Ink, 3);
@@ -918,9 +933,10 @@ void ACrossfadePawn::Rechart()
 	}
 	if (!bTuneDirty || TunePending.IsValid() || !Track || !Game) return;
 	bTuneDirty = false;
-	TunePending = Async(EAsyncExecution::Thread, [Options = LevelSetup(), Play = PlayCount]
+	TunePending = Async(EAsyncExecution::Thread, [Options = LevelSetup(), Song = Track, Play = PlayCount]() mutable
 	{
 		FRetuned Made;
+		Options.Choruses = FCrossfadeWords::Choruses(Song->Id, Song->Duration);
 		Made.Chart = crossfade::MakeLevel(Options);
 		Made.Slow = Options.Slow;
 		Made.Play = Play;
