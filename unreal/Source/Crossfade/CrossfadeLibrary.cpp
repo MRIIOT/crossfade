@@ -56,22 +56,14 @@ void ACrossfadePawn::RefreshLibrary(const FString& NewFile)
 		Order.Insert(File, 0);
 		PrepSkip.Remove(File);
 	}
-	// Recover earlier downloads made before the menu kept its own index.
-	for (const FString& File : Files)
-	{
-		const FString Base = FPaths::GetBaseFilename(File);
-		if (Base.EndsWith(TEXT("]")) && Base.Contains(TEXT(" ["))) Order.AddUnique(File);
-	}
+	// Every song in the folder belongs in the list, even when the saved order doesn't know it.
+	for (const FString& File : Files) Order.AddUnique(File);
 	FString Last;
 	GConfig->GetString(TEXT("Crossfade"), TEXT("LastPlayed"), Last, GGameUserSettingsIni);
 	if (!Last.IsEmpty() && !Files.Contains(Last)) GConfig->RemoveKey(TEXT("Crossfade"), TEXT("LastPlayed"), GGameUserSettingsIni);
 	GConfig->SetArray(TEXT("Crossfade"), TEXT("Downloads"), Order, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
 	Songs = MoveTemp(Order);
-#if !PLATFORM_ANDROID
-	// The desktop test harness uses local WAV fixtures.
-	for (const FString& File : Files) Songs.AddUnique(File);
-#endif
 	SortSongs();
 	ClearCovers();
 	if (SongPage) SongPage->Publish(Songs);
