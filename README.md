@@ -9,7 +9,7 @@ CROSSFADE is a VR rhythm game for Meta Quest, made with Unreal Engine 5.9. It pl
 ## Install on Quest
 
 1. [Enable Developer Mode and connect your Quest over USB](docs/quest.md#set-up-the-headset). Allow USB debugging in the headset.
-2. Download the APK from the [latest release](https://github.com/MRIIOT/crossfade/releases/latest). From the download folder, run `adb install -r CROSSFADE-1.5.0-Quest.apk`. You can also [build it from source](#build-from-source).
+2. Download the APK from the [latest release](https://github.com/MRIIOT/crossfade/releases/latest). From the download folder, run `adb install -r CROSSFADE-1.5.1-Quest.apk`. You can also [build it from source](#build-from-source).
 3. Open **CROSSFADE** under **Unknown Sources**. The APK contains no songs. [Drop songs from your PC](#songs) to start your library.
 
 **Upgrading from the previous name?** Android installs `com.crossfade.game` as a separate app. Your earlier install keeps its music and settings. [Copy your saved tracks](docs/quest.md#bring-your-library-across) before uninstalling it.
