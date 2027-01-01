@@ -89,15 +89,20 @@ void ACrossfadePawn::TakeDropped()
 	if (Selected.IsEmpty() && !bSettings) Select(Songs[0]);
 }
 
-// Whether the main screen offers the search. Without it, songs come from the song page.
-static constexpr bool bShowAddMusic = false;
+bool ACrossfadePawn::HasAddMusic() const
+{
+#if PLATFORM_ANDROID
+	return Songs.Contains(TEXT("yt.mp3"));
+#else
+	return Songs.Contains(TEXT("yt.wav")); // The desktop harness only plays WAV files
+#endif
+}
 
 void ACrossfadePawn::DrawAddress(double Y)
 {
 	const FString Address = SongPage ? SongPage->Address() : FString();
 	const bool bNetwork = SongPage && SongPage->HasNetwork();
 	FString Lead = !bSongPage ? TEXT("Song page is off") : !bNetwork ? TEXT("Connect to Wi-Fi to add songs from your PC") : Songs.IsEmpty() ? TEXT("Drop songs from your PC at") : TEXT("Add songs from your PC:");
-	if (bShowAddMusic && bSongPage && bNetwork && Songs.IsEmpty()) Lead = TEXT("or drop songs from your PC at");
 	if (!Address.IsEmpty()) Lead += TEXT("  ");
 	constexpr double Size = 28, Rail = 84, Gap = 26;
 	const double First = SCrossfadePanel::WidthOf(Lead, Size), Second = Address.IsEmpty() ? 0 : SCrossfadePanel::WidthOf(Address, Size);
@@ -430,29 +435,16 @@ void ACrossfadePawn::DrawLibrary()
 
 	if (Songs.IsEmpty())
 	{
-		// Make the first action easy to hit, including after removing the last song.
-		const bool Hot = bShowAddMusic && C.Hover(430, 267, 420, 300);
-		Record(640, 360, 235, bShowAddMusic ? FString() : TEXT("Empty"), false, Hot); // The plus sign belongs to the button
-		if (!bShowAddMusic)
-		{
-			C.Box(488, 488, 304, 68, Ink, 34);
-			C.Text(TEXT("No songs yet"), 640, 522, 38, Snow);
-			DrawAddress(617);
-			if (!Message.IsEmpty()) C.Text(Message, 640, 690, 27, Snow, 940);
-			return;
-		}
-		C.Box(484, 484, 312, 76, Hot ? Snow : Cyan, 38);
-		C.Box(488, 488, 304, 68, Hot ? Violet : Ink, 34);
-		C.Text(TEXT("Add Music"), 640, 522, 38, Snow);
-		C.Target(TEXT("Add Music"), 640, 417, 420, 300, [this] { ToggleSearch(); });
-		C.Box(378, 589, 524, 56, Ink, 28);
-		C.Text(Message.IsEmpty() ? TEXT("Search for a song to get started") : Message, 640, 617, 27, Snow, 490);
-		DrawAddress(690);
+		Record(640, 360, 235, TEXT("Empty"), false, false);
+		C.Box(488, 488, 304, 68, Ink, 34);
+		C.Text(TEXT("No songs yet"), 640, 522, 38, Snow);
+		DrawAddress(617);
+		if (!Message.IsEmpty()) C.Text(Message, 640, 690, 27, Snow, 940);
 		return;
 	}
 	DrawAddress(834);
 	// Keep search accessible from every scroll position without using a song slot.
-	if (bShowAddMusic)
+	if (HasAddMusic())
 	{
 		const bool bAddHover = C.Hover(26, 28, 282, 110);
 		Record(85, 83, 102, {}, false, bAddHover);

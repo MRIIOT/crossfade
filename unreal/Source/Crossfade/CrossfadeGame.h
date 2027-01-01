@@ -109,6 +109,7 @@ private:
 	/** Clear everything learned about the selected song. Its scores stay. */
 	void RelearnSong();
 	void ToggleSearch();
+	bool HasAddMusic() const;
 	void EditQuery(FString Value);
 	void SearchPage();
 	void Download();
