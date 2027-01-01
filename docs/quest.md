@@ -80,7 +80,7 @@ The APK contains no music. The build script installs the app without copying any
 
 To send your own files, open the address on the main screen in a browser on the same Wi-Fi, then drop them on the page. The game must be open. It keeps the headset awake for five minutes after you take it off in the menu, and for as long as songs are arriving. The page is in `unreal/Content/Web` and its server in `CrossfadeDrop.cpp`. A file can be up to 1 GB, and 500 MB of the headset stays free.
 
-The in-headset search and its **Add Music** button are hidden. `bShowAddMusic` in `CrossfadeLibrary.cpp` brings the button back.
+The in-headset search and its **Add Music** button are hidden by default.
 
 To remove any saved song, select its cover, choose **Delete**, then confirm. Uninstalling the app removes the library.
 
