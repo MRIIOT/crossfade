@@ -76,6 +76,10 @@ FCrossfadeMesh MakeHilt(const FLinearColor& Color)
 }
 const FVector2D MenuPixels(1280, 800), HudPixels(960, 260), LyricPixels(960, 116), ConsolePixels(1280, 560);
 constexpr double MenuWidth = 3.12, MenuDistance = 2.35, MenuHeight = -0.05;
+// The menu card goes past the library: above for the logo, and below for the song page's address and switch.
+constexpr double MenuAbove = 160, MenuBelow = 90;
+// Everything that can be pointed at must be in here.
+const FBox2D MenuReach(FVector2D(0), MenuPixels + FVector2D(0, MenuBelow));
 const TCHAR* Prefs = TEXT("Crossfade");
 const TCHAR* Levels[] = { TEXT("Easy"), TEXT("Normal"), TEXT("Hard") };
 
@@ -304,8 +308,7 @@ void ACrossfadePawn::BeginPlay()
 	if (Brand)
 	{
 		// Extend above the library while keeping its original center at the laser plane origin.
-		// The space below is for the song page's address.
-		constexpr float Top = 160, Bottom = 70;
+		constexpr float Top = MenuAbove, Bottom = MenuBelow;
 		MenuCard->SetDrawSize(MenuPixels + FVector2D(0, Top + Bottom));
 		MenuCard->SetPivot(FVector2D(.5, (MenuPixels.Y * .5 + Top) / (MenuPixels.Y + Top + Bottom)));
 		MenuCard->SetSlateWidget(SNew(SBox).Padding(FMargin(0, Top, 0, Bottom))[MenuPanel.ToSharedRef()]);
@@ -1106,7 +1109,7 @@ void ACrossfadePawn::PointAtMenu()
 			const FVector Hit = From + Along * Reach;
 			const double Scale = MenuPixels.X / (MenuWidth * 100);
 			const FVector2D At(MenuPixels.X / 2 + Hit.Y * Scale, MenuPixels.Y / 2 - (Hit.Z - MenuHeight * 100) * Scale);
-			if (Reach > 0 && FBox2D(FVector2D(0), MenuPixels).IsInside(At))
+			if (Reach > 0 && MenuReach.IsInside(At))
 			{
 				Distance = Reach;
 				Tips[H] = At;
@@ -1266,7 +1269,15 @@ void ACrossfadePawn::PressButtons(float Dt)
 	else if (Step.Label)
 		for (const FCrossfadeCanvas::FButton& Button : Menu.Buttons)
 			if (Step.Label[0] == '*' ? Button.Label != FCrossfadeAudio::TitleOf(Selected) && Songs.ContainsByPredicate([&](const FString& File) { return FCrossfadeAudio::TitleOf(File) == Button.Label; })
-				: Button.Label == Step.Label) { Pointer = Button.Area.GetCenter(); Pointing = Step.Button; bFound = true; }
+				: Button.Label == Step.Label)
+			{
+				Pointer = Button.Area.GetCenter();
+				Pointing = Step.Button;
+				bFound = true;
+				// A controller must be able to reach all of it.
+				ensureAlwaysMsgf(MenuReach.IsInsideOrOn(Button.Area.Min) && MenuReach.IsInsideOrOn(Button.Area.Max), TEXT("%s is out of the pointer's reach"), *Button.Label);
+				MenuPanel->SetTips(FVector2D(-1), Pointer);
+			}
 	// Some controls appear once the song is ready.
 	if (!bFound && TestAge < Step.Wait) TestAge = FMath::Min(TestAge, 0.5f);
 #if !UE_BUILD_SHIPPING && !PLATFORM_ANDROID
