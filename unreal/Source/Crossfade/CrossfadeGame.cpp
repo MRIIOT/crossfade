@@ -450,8 +450,25 @@ void ACrossfadePawn::DyeSaber(int32 H)
 const TCHAR* ACrossfadePawn::DyeName(int32 H) const { return Dyes[Dyed[H]].Name; }
 const TCHAR* ACrossfadePawn::WorldName(int32 Which) { return Which ? Worlds[Which - 1] : TEXT("Random"); }
 
+/**
+ * A settings file copied here over USB belongs to another user. The game can read it, but everything it
+ * saves would be lost. The folder is the game's own, so put a copy that it owns in the file's place.
+ */
+static void OwnSettings()
+{
+	IFileManager& Files = IFileManager::Get();
+	const FString Path = FConfigCacheIni::GetDestIniFilename(TEXT("GameUserSettings"), nullptr, *FPaths::GeneratedConfigDir()), Copy = Path + TEXT(".own");
+	if (!Files.FileExists(*Path) && Files.FileExists(*Copy)) Files.Move(*Path, *Copy); // Cut off halfway last time
+	if (!Files.FileExists(*Path) || !Files.IsReadOnly(*Path)) return;
+	TArray<uint8> Bytes;
+	const bool bDone = FFileHelper::LoadFileToArray(Bytes, *Path) && FFileHelper::SaveArrayToFile(Bytes, *Copy) && Files.Delete(*Path, false, true) && Files.Move(*Path, *Copy);
+	if (bDone && !Files.IsReadOnly(*Path)) { UE_LOG(LogCrossfade, Display, TEXT("The settings file was locked. It can be saved again.")); }
+	else { UE_LOG(LogCrossfade, Error, TEXT("The settings file is locked, so scores and settings can't be saved")); }
+}
+
 void ACrossfadePawn::LoadPrefs()
 {
+	OwnSettings();
 	auto Int = [](const TCHAR* Key, int32& Value) { GConfig->GetInt(Prefs, Key, Value, GGameUserSettingsIni); };
 	// "Level" held the old difficulties, whose Hard is now Easy.
 	Int(TEXT("Difficulty"), Level);
